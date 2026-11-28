@@ -53,6 +53,9 @@ import {
   savePayoutWizardDraft,
   suggestRepresentativeNameFromDirectors,
   toServerPayoutWizardDraft,
+  formatIban,
+  formatIbanKeepingCaret,
+  isVerifiedPayoutAccount,
   validateIban,
   validateOwnershipPercent,
   type PayoutWizardDraft,
@@ -114,6 +117,31 @@ function ReviewSection({ title, detail, onEdit }: { title: string; detail: strin
 function presentationLocked(profile: SupplierProfileRow | null | undefined) {
   const status = (profile?.verification_status ?? '').toLowerCase();
   return status === 'verified' || (status === 'pending' && Boolean((profile?.verification_submitted_at ?? '').trim()));
+}
+
+function ibanKey(userId: string) {
+  return `traverion.onboarding.iban.${userId}`;
+}
+
+function readStoredIban(userId: string): string {
+  if (!userId || typeof window === 'undefined') return '';
+  try {
+    return formatIban(window.sessionStorage.getItem(ibanKey(userId)) ?? '');
+  } catch {
+    return '';
+  }
+}
+
+function writeStoredIban(userId: string, value: string) {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    const key = ibanKey(userId);
+    const formatted = formatIban(value);
+    if (!formatted) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, formatted);
+  } catch {
+    // Private mode can block session storage. The account stays in this view.
+  }
 }
 
 function representativeDobKey(userId: string) {
@@ -205,7 +233,7 @@ export default function SupplierOnboardingFlow({
     if (!userId) return;
     setRepDob((current) => current || readRepresentativeDob(userId));
   }, [userId]);
-  const [iban, setIban] = useState('');
+  const [iban, setIban] = useState(() => readStoredIban(userId));
   const [companyLegal, setCompanyLegal] = useState(profile?.company_legal_name ?? '');
   const [companyReg, setCompanyReg] = useState(profile?.company_registration_number ?? '');
   const [companyCity, setCompanyCity] = useState(profile?.address_city ?? '');
@@ -868,15 +896,16 @@ export default function SupplierOnboardingFlow({
       return;
     }
     if (screen === 'bank') {
-      if (!iban.trim() && draft.bankSavedAt) {
+      if (isVerifiedPayoutAccount(profile) || (!iban.trim() && draft.bankSavedAt)) {
         await advance('bank');
         return;
       }
-      const ibanError = validateIban(iban, normalizeCountryCode(profile?.address_country) || 'FI');
+      const ibanError = validateIban(iban, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
       if (ibanError) {
         revealFieldErrors({ iban: ibanError });
         return;
       }
+      writeStoredIban(userId, iban);
       await advance('bank');
       return;
     }
@@ -1012,9 +1041,11 @@ export default function SupplierOnboardingFlow({
 
   const submitBank = async (quiet = false): Promise<string | null> => {
     if (submitting.current) return 'Submission is already in progress.';
-    const country = normalizeCountryCode(profile?.address_country) || 'FI';
+    if (isVerifiedPayoutAccount(profile)) return null;
+    const country = normalizeCountryCode(companyCountry || profile?.address_country) || 'FI';
     const holder = (profile?.company_legal_name || companyLegal || '').trim();
-    const ibanError = validateIban(iban, country);
+    const storedIban = iban.trim() ? iban : readStoredIban(userId);
+    const ibanError = validateIban(storedIban, country);
     if (!holder || ibanError) return ibanError ?? 'The company legal name is missing.';
     submitting.current = true;
     setBusy(true);
@@ -1044,7 +1075,7 @@ export default function SupplierOnboardingFlow({
     const tokenized = await createBankAccountToken({
       country,
       currency: profile?.connect_default_currency || 'eur',
-      accountNumber: iban,
+      accountNumber: storedIban,
       accountHolderName: holder,
       accountHolderType: isCompany ? 'company' : 'individual',
     });
@@ -1052,8 +1083,9 @@ export default function SupplierOnboardingFlow({
     const attached = await invokeConnectSupplierOnboarding('attach_bank_token', {
       bank_token: tokenized.tokenId,
     });
-    setIban('');
     if (!attached.success) return fail(connectOnboardingUserMessage(attached.error));
+    writeStoredIban(userId, '');
+    setIban('');
     const next = await fetchSupplierProfile(userId);
     if (next) onProfile(next);
     setDraft((current) => ({
@@ -1369,7 +1401,8 @@ export default function SupplierOnboardingFlow({
     repLast: draft.rep_last_name,
     iban,
     bankSaved: Boolean(draft.bankSavedAt),
-    country: normalizeCountryCode(profile?.address_country) || 'FI',
+    payoutLocked: isVerifiedPayoutAccount(profile),
+    country: normalizeCountryCode(companyCountry || profile?.address_country) || 'FI',
     draftReview,
     reviewBlocked: Boolean(reviewBlocker),
   });
@@ -1692,9 +1725,13 @@ export default function SupplierOnboardingFlow({
           ) : null}
           {screen === 'bank' ? (
             <div className="supplier-onboarding-grid">
-              {profile?.company_legal_name ? (
-                <p className="supplier-onboarding-grid__wide text-[15px] font-semibold text-ink">{profile.company_legal_name}</p>
-              ) : null}
+              <div className="supplier-onboarding-grid__wide">
+                <p className="supplier-onboarding-field__label">Account holder</p>
+                <p className="supplier-onboarding-account-holder">{(profile?.company_legal_name || companyLegal).trim() || '—'}</p>
+              </div>
+              {isVerifiedPayoutAccount(profile) ? (
+                <p className="supplier-onboarding-note supplier-onboarding-grid__wide">This payout account is already verified.</p>
+              ) : (
               <OnboardingField
                 id="iban"
                 label="IBAN"
@@ -1702,14 +1739,48 @@ export default function SupplierOnboardingFlow({
                 className="supplier-onboarding-grid__wide"
               >
                 <input
-                  className="tv-input"
+                  id="iban"
+                  className="tv-input supplier-onboarding-iban"
                   value={iban}
                   autoComplete="off"
+                  autoCapitalize="characters"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  inputMode="text"
                   placeholder="FI00 0000 0000 0000 00"
                   aria-invalid={Boolean(fieldErrors.iban) || undefined}
-                  onChange={(event) => { clearFieldError('iban'); setIban(event.target.value); }}
+                  onChange={(event) => {
+                    const next = formatIbanKeepingCaret(event.target.value, event.target.selectionStart ?? event.target.value.length);
+                    clearFieldError('iban');
+                    writeStoredIban(userId, next.value);
+                    setIban(next.value);
+                    requestAnimationFrame(() => {
+                      const field = document.getElementById('iban');
+                      if (field instanceof HTMLInputElement && document.activeElement === field) {
+                        field.setSelectionRange(next.caret, next.caret);
+                      }
+                    });
+                  }}
+                  onPaste={(event) => {
+                    const text = event.clipboardData.getData('text');
+                    if (!text) return;
+                    event.preventDefault();
+                    const el = event.currentTarget;
+                    const start = el.selectionStart ?? el.value.length;
+                    const end = el.selectionEnd ?? start;
+                    const merged = `${el.value.slice(0, start)}${text}${el.value.slice(end)}`;
+                    const next = formatIbanKeepingCaret(merged, start + text.length);
+                    clearFieldError('iban');
+                    writeStoredIban(userId, next.value);
+                    setIban(next.value);
+                    requestAnimationFrame(() => {
+                      const field = document.getElementById('iban');
+                      if (field instanceof HTMLInputElement) field.setSelectionRange(next.caret, next.caret);
+                    });
+                  }}
                 />
               </OnboardingField>
+              )}
             </div>
           ) : null}
           {screen === 'status' && draftReview ? (
@@ -1793,6 +1864,7 @@ function screenReady(input: {
   repLast: string;
   iban: string;
   bankSaved: boolean;
+  payoutLocked: boolean;
   country: string;
   draftReview: boolean;
   reviewBlocked: boolean;
@@ -1829,6 +1901,7 @@ function screenReady(input: {
     })).length === 0;
   }
   if (input.screen === 'bank') {
+    if (input.payoutLocked) return true;
     if (!input.iban.trim() && input.bankSaved) return true;
     return validateIban(input.iban, input.country) == null;
   }

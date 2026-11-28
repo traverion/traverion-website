@@ -124,6 +124,9 @@ describe('supplier onboarding screens', () => {
     expect(flow).toContain("import { validateIsoDob } from '../../lib/date-of-birth'");
     expect(others).toMatch(/advance\('others'/);
     expect(`${person}\n${others}`).not.toMatch(/ensure_account|submitIdentity|completeSetup|submit_business/);
+    const bank = flow.slice(flow.indexOf("if (screen === 'bank')"), flow.indexOf('if (draftReview)'));
+    expect(bank).toMatch(/advance\('bank'/);
+    expect(bank).not.toMatch(/submitBank|attach_bank_token|ensure_account|createBankAccountToken/);
     const edge = readFileSync('supabase/functions/connect-supplier-onboarding/index.ts', 'utf8');
     const draftSave = edge.slice(edge.indexOf("action === 'save_wizard_draft'"), edge.indexOf("action === 'status'"));
     expect(draftSave).not.toMatch(/ensureConnectedAccount|syncAccount/);

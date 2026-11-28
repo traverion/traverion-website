@@ -86,7 +86,7 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     group: 'Bank',
     phase: 'payout',
     title: 'Payout account',
-    body: 'The company account that receives payouts.',
+    body: 'Enter the bank account where you want to receive your payouts.',
   },
   {
     id: 'terms',

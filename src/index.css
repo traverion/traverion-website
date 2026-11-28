@@ -10583,6 +10583,26 @@ details:not([open]) > :not(summary) {
   font-weight: 600;
 }
 
+.supplier-onboarding-account-holder {
+  margin: 0;
+  color: #18181b;
+  font-size: 1rem;
+  font-weight: 650;
+  line-height: 1.4;
+}
+
+.supplier-onboarding-iban {
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.01em;
+}
+
+.listing-creation-workspace .supplier-onboarding-field .tv-input:focus,
+.listing-creation-workspace .supplier-onboarding-field .tv-input:focus-visible {
+  outline: none;
+  border-color: var(--lc-accent, #073b83);
+  box-shadow: 0 0 0 3px rgba(7, 59, 131, 0.18);
+}
+
 .listing-creation-workspace .supplier-onboarding-field--invalid .tv-input {
   border-color: #b42318;
   animation: supplier-field-invalid 180ms ease;

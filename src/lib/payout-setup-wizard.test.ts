@@ -22,6 +22,9 @@ import {
   traverionBusinessVerificationLabel,
   otherOwnersIssues,
   validateBeneficialOwners,
+  formatIban,
+  formatIbanKeepingCaret,
+  isVerifiedPayoutAccount,
   validateIban,
   validateOwnershipPercent,
   validatePayoutBusinessFromProfile,
@@ -453,5 +456,15 @@ describe('ownership percent validation', () => {
     expect(validateIban('FI2112345600000785', 'FI')).toBeNull();
     expect(validateIban('FI00 0000 0000 0000 00', 'FI')).toMatch(/doesn’t look right|18 characters/);
     expect(validateIban('', 'FI')).toMatch(/Enter the IBAN/);
+    expect(validateIban('FI211234560000078', 'FI')).toMatch(/18 characters/);
+    expect(validateIban('DE89370400440532013000', 'FI')).toMatch(/Finnish IBAN/);
+    expect(validateIban('DE89370400440532013000', 'DE')).toBeNull();
+    expect(validateIban('GB82WEST12345698765432', 'GB')).toMatch(/cannot send payouts|valid IBAN/);
+    expect(formatIban('fi2112345600000785')).toBe('FI21 1234 5600 0007 85');
+    expect(formatIban('FI21 1234 5600 0007 85')).toBe('FI21 1234 5600 0007 85');
+    expect(formatIbanKeepingCaret('fi211234', 4)).toEqual({ value: 'FI21 1234', caret: 4 });
+    expect(formatIbanKeepingCaret('fi211234', 5)).toEqual({ value: 'FI21 1234', caret: 6 });
+    expect(isVerifiedPayoutAccount({ verification_status: 'verified', payout_iban: 'FI21', stripe_connected_account_id: 'acct_1' })).toBe(true);
+    expect(isVerifiedPayoutAccount({ verification_status: 'pending', payout_iban: null, stripe_connected_account_id: 'acct_1' })).toBe(false);
   });
 });

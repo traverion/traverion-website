@@ -1220,24 +1220,79 @@ export function validatePayoutWizardRepresentative(draft: PayoutWizardDraft): st
   return null;
 }
 
-/** IBAN checksum. Finnish accounts are FI plus 16 digits. The number is not stored. */
-export function validateIban(raw: string | null | undefined, country?: string | null): string | null {
-  const compact = (raw ?? '').replace(/\s+/g, '').toUpperCase();
-  if (!compact) return 'Enter the IBAN.';
-  const cc = (country ?? 'FI').trim().toUpperCase();
-  if (cc === 'FI' && !/^FI\d{16}$/.test(compact)) {
-    return 'Enter a Finnish IBAN. It starts with FI and has 18 characters.';
+/** Official IBAN length for countries Traverion can pay in euros. */
+const PAYOUT_IBAN_LENGTH: Record<string, number> = {
+  AT: 20, BE: 16, BG: 22, HR: 21, CY: 28, CZ: 24, DK: 18, EE: 20, FI: 18, FR: 27,
+  DE: 22, GR: 27, HU: 28, IE: 22, IT: 27, LV: 21, LT: 20, LU: 20, MT: 31, NL: 18,
+  PL: 28, PT: 25, RO: 24, SK: 24, SI: 19, ES: 24, SE: 24,
+};
+
+export function compactIban(raw: string | null | undefined): string {
+  return (raw ?? '').replace(/[^a-z0-9]/gi, '').toUpperCase();
+}
+
+/** Uppercase an IBAN and group it in fours. Spaces and other separators are removed. */
+export function formatIban(raw: string | null | undefined): string {
+  const compact = compactIban(raw).slice(0, 34);
+  return compact.replace(/(.{4})(?=.)/g, '$1 ');
+}
+
+/** Format an IBAN while typing and keep the caret on the same character. */
+export function formatIbanKeepingCaret(raw: string, caret: number): { value: string; caret: number } {
+  const compactBefore = compactIban(raw.slice(0, Math.max(0, caret))).length;
+  const value = formatIban(raw);
+  if (compactBefore === 0) return { value, caret: 0 };
+  let seen = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    if (/[A-Z0-9]/.test(value[index] ?? '')) seen += 1;
+    if (seen === compactBefore) return { value, caret: index + 1 };
   }
-  if (!/^[A-Z]{2}\d{2}[A-Z0-9]{10,30}$/.test(compact)) {
-    return 'Enter a valid IBAN.';
+  return { value, caret: value.length };
+}
+
+/**
+ * A verified payout account is left unchanged. Business verification alone does not lock it
+ * unless a bank account or enabled payouts are already on the profile.
+ */
+export function isVerifiedPayoutAccount(profile: {
+  verification_status?: string | null;
+  payout_verification_status?: string | null;
+  stripe_connected_account_id?: string | null;
+  payout_iban?: string | null;
+  connect_payouts_enabled?: boolean | null;
+} | null | undefined): boolean {
+  if (!profile) return false;
+  const payoutVerified = (profile.payout_verification_status ?? '').toLowerCase() === 'verified';
+  const businessVerified = (profile.verification_status ?? '').toLowerCase() === 'verified';
+  const hasBank = Boolean((profile.payout_iban ?? '').trim()) || profile.connect_payouts_enabled === true;
+  return (payoutVerified && Boolean(profile.stripe_connected_account_id || hasBank)) || (businessVerified && hasBank);
+}
+
+/** IBAN length, country, checksum, and payout eligibility. The number is not stored on the server. */
+export function validateIban(raw: string | null | undefined, country?: string | null): string | null {
+  const compact = compactIban(raw);
+  if (!compact) return 'Enter the IBAN.';
+  const supplier = (country ?? 'FI').trim().toUpperCase();
+  const finnish = 'Enter a Finnish IBAN. It starts with FI and has 18 characters.';
+  const ibanCountry = compact.slice(0, 2);
+  const expected = PAYOUT_IBAN_LENGTH[ibanCountry];
+  if (!/^[A-Z]{2}\d{2}[A-Z0-9]+$/.test(compact) || !expected) {
+    return supplier === 'FI' ? finnish : 'Enter a valid IBAN.';
+  }
+  if (compact.length !== expected) {
+    return supplier === 'FI' && ibanCountry === 'FI' ? finnish : `A ${ibanCountry} IBAN has ${expected} characters.`;
+  }
+  if (ibanCountry !== supplier) {
+    return supplier === 'FI' ? finnish : `Use an IBAN from the company's country (${supplier}).`;
+  }
+  if (!PAYOUT_IBAN_LENGTH[ibanCountry]) {
+    return 'Traverion cannot send payouts to bank accounts in this country.';
   }
   const rearranged = compact.slice(4) + compact.slice(0, 4);
   let remainder = 0;
   for (const char of rearranged) {
     const chunk = char >= 'A' && char <= 'Z' ? String(char.charCodeAt(0) - 55) : char;
-    for (const digit of chunk) {
-      remainder = (remainder * 10 + Number(digit)) % 97;
-    }
+    for (const digit of chunk) remainder = (remainder * 10 + Number(digit)) % 97;
   }
   if (remainder !== 1) return 'That IBAN doesn’t look right. Check it and try again.';
   return null;
