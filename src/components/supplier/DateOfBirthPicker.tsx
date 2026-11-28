@@ -9,8 +9,7 @@ import {
   type KeyboardEvent,
 } from 'react';
 import { createPortal } from 'react-dom';
-import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
-import PartnerSelect from './PartnerSelect';
+import { Calendar, ChevronDown, ChevronLeft, ChevronRight } from 'lucide-react';
 import {
   clampDobDay,
   daysInMonth,
@@ -42,6 +41,108 @@ const MONTHS = [
   'November',
   'December',
 ] as const;
+
+type MenuOption = { value: string; label: string };
+
+function DobMenu({
+  label,
+  value,
+  options,
+  variant,
+  open,
+  onOpenChange,
+  onChange,
+}: {
+  label: string;
+  value: string;
+  options: readonly MenuOption[];
+  variant: 'month' | 'year';
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
+  onChange: (value: string) => void;
+}) {
+  const rootRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLUListElement>(null);
+  const listId = useId();
+  const selected = options.find((option) => option.value === value) ?? null;
+
+  useEffect(() => {
+    if (!open) return;
+    const onPointer = (event: MouseEvent) => {
+      const target = event.target as Node | null;
+      if (!target || rootRef.current?.contains(target)) return;
+      onOpenChange(false);
+    };
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      event.stopPropagation();
+      onOpenChange(false);
+    };
+    document.addEventListener('mousedown', onPointer);
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('mousedown', onPointer);
+      document.removeEventListener('keydown', onKey);
+    };
+  }, [open, onOpenChange]);
+
+  useLayoutEffect(() => {
+    if (!open || !listRef.current) return;
+    const current = listRef.current.querySelector<HTMLElement>('[aria-selected="true"]');
+    if (!current) return;
+    const list = listRef.current;
+    const rows = [...list.querySelectorAll('li')];
+    const index = rows.findIndex((row) => row.contains(current));
+    const row = rows[index];
+    if (!row || index < 0) return;
+    const rowHeight = row.getBoundingClientRect().height;
+    if (rowHeight <= 0) return;
+    const visible = Math.max(1, Math.round(list.clientHeight / rowHeight));
+    const start = Math.max(0, Math.min(index - Math.floor((visible - 1) / 2), rows.length - visible));
+    list.scrollTop = start * rowHeight;
+  }, [open]);
+
+  return (
+    <div ref={rootRef} className={`tv-dob-menu tv-dob-menu--${variant}`}>
+      <button
+        type="button"
+        className="tv-dob-menu__trigger"
+        aria-label={label}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-controls={open ? listId : undefined}
+        onClick={() => onOpenChange(!open)}
+      >
+        <span>{selected?.label ?? label}</span>
+        <ChevronDown className="tv-dob-menu__chevron" aria-hidden />
+      </button>
+      {open ? (
+        <ul ref={listRef} id={listId} className="tv-dob-menu__list" role="listbox" aria-label={label}>
+          {options.map((option) => {
+            const isSelected = option.value === value;
+            return (
+              <li key={option.value} role="presentation">
+                <button
+                  type="button"
+                  role="option"
+                  aria-selected={isSelected}
+                  className={isSelected ? 'is-selected' : undefined}
+                  onClick={() => {
+                    onChange(option.value);
+                    onOpenChange(false);
+                  }}
+                >
+                  {option.label}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : null}
+    </div>
+  );
+}
 
 type Props = {
   value: string;
@@ -124,6 +225,7 @@ export default function DateOfBirthPicker({
   const selected = parseIsoDob(value);
   const [text, setText] = useState(() => formatDobNumeric(value) || readEntry(id));
   const [open, setOpen] = useState(false);
+  const [menu, setMenu] = useState<'month' | 'year' | null>(null);
   const [view, setView] = useState(() => toViewMonth(selected ?? parseDobNumeric(text)));
   const rootRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -153,6 +255,7 @@ export default function DateOfBirthPicker({
   );
 
   const close = useCallback(() => {
+    setMenu(null);
     setOpen(false);
     inputRef.current?.focus({ preventScroll: true });
   }, []);
@@ -169,7 +272,7 @@ export default function DateOfBirthPicker({
         anchorRect: rect,
         viewportWidth: window.innerWidth,
         viewportHeight: Math.max(160, window.innerHeight - inset),
-        preferredWidth: Math.max(rect.width, 320),
+        preferredWidth: Math.max(rect.width, 384),
         estimatedHeight: measured,
         sheetMaxWidth: 639,
       })
@@ -193,6 +296,10 @@ export default function DateOfBirthPicker({
     else if (!readEntry(id)) setText('');
   }, [value, id]);
 
+  useEffect(() => {
+    if (!open) setMenu(null);
+  }, [open]);
+
   useLayoutEffect(() => {
     if (!open) {
       openedRef.current = false;
@@ -211,7 +318,7 @@ export default function DateOfBirthPicker({
     if (!open) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (document.querySelector('.partner-select__menu')) return;
+      if (document.querySelector('.tv-dob-menu__list, .partner-select__menu')) return;
       e.preventDefault();
       close();
     };
@@ -222,7 +329,11 @@ export default function DateOfBirthPicker({
       if (rootRef.current?.contains(t) || panelRef.current?.contains(t)) return;
       close();
     };
-    const onResize = () => reposition();
+    const onResize = (event: Event) => {
+      const target = event.target;
+      if (target instanceof Element && target.closest('.tv-dob-menu__list, .tv-dob-picker__panel')) return;
+      reposition();
+    };
     document.addEventListener('keydown', onKey);
     document.addEventListener('mousedown', onPointer);
     document.addEventListener('touchstart', onPointer, { passive: true });
@@ -338,20 +449,22 @@ export default function DateOfBirthPicker({
             <ChevronLeft className="h-4 w-4" aria-hidden />
           </button>
           <div className="tv-dob-picker__selects">
-            <PartnerSelect
-              className="tv-dob-picker__dropdown"
-              aria-label="Month"
+            <DobMenu
+              label="Month"
+              variant="month"
               value={String(view.month)}
               options={monthOptions}
-              searchable={false}
+              open={menu === 'month'}
+              onOpenChange={(next) => setMenu(next ? 'month' : null)}
               onChange={(next) => setView((current) => ({ ...current, month: Number(next) }))}
             />
-            <PartnerSelect
-              className="tv-dob-picker__dropdown tv-dob-picker__dropdown--year"
-              aria-label="Year"
+            <DobMenu
+              label="Year"
+              variant="year"
               value={String(view.year)}
               options={yearOptions}
-              searchable
+              open={menu === 'year'}
+              onOpenChange={(next) => setMenu(next ? 'year' : null)}
               onChange={(next) => setView((current) => ({ ...current, year: Number(next) }))}
             />
           </div>

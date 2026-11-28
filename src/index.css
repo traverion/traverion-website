@@ -813,18 +813,35 @@ body {
 
   .tv-dob-picker__calendar {
     position: absolute;
-    top: 50%;
+    top: 0;
+    bottom: 0;
     right: 0.3rem;
     display: grid;
     place-items: center;
     width: 2rem;
     height: 2rem;
+    margin-top: auto;
+    margin-bottom: auto;
     border: 0;
     border-radius: 8px;
     background: transparent;
     color: #073b83;
-    transform: translateY(-50%);
-    transition: background-color 160ms ease, color 160ms ease;
+    transform: none;
+    animation: none;
+    transition: background-color 160ms ease;
+  }
+
+  .tv-dob-picker__calendar svg {
+    display: block;
+    transform: none;
+    animation: none;
+  }
+
+  .tv-dob-picker__calendar:hover:not(:disabled),
+  .tv-dob-picker__calendar:active,
+  .tv-dob-picker__calendar:focus {
+    transform: none;
+    animation: none;
   }
 
   .tv-dob-picker__calendar:hover:not(:disabled) {
@@ -847,8 +864,13 @@ body {
     background: #fff;
     box-shadow: 0 16px 40px rgba(15, 23, 42, 0.12), 0 0 0 1px rgba(15, 23, 42, 0.04);
     padding: 0.9rem 0.85rem 0.75rem;
-    overflow: auto;
-    overscroll-behavior: contain;
+    overflow: hidden;
+    animation: tv-dob-fade 160ms ease;
+  }
+
+  @keyframes tv-dob-fade {
+    from { opacity: 0; }
+    to { opacity: 1; }
   }
 
   .tv-dob-picker__panel--sheet {
@@ -916,26 +938,140 @@ body {
   .tv-dob-picker__selects {
     display: flex;
     flex: 1;
-    gap: 0.4rem;
+    align-items: center;
+    gap: 0.45rem;
     min-width: 0;
   }
 
-  .tv-dob-picker__dropdown {
-    flex: 1.4;
+  .tv-dob-menu {
+    position: relative;
     min-width: 0;
   }
 
-  .tv-dob-picker__dropdown--year {
-    flex: 0.8;
+  .tv-dob-menu--month {
+    flex: 1 1 9.75rem;
+    min-width: 9.75rem;
   }
 
-  .tv-dob-picker__dropdown .partner-select__trigger {
-    min-height: 2rem;
+  .tv-dob-menu--year {
+    flex: 0 0 5.5rem;
+    width: 5.5rem;
+  }
+
+  .tv-dob-menu__trigger {
+    display: flex;
+    width: 100%;
     height: 2rem;
-    padding: 0 0.55rem;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.4rem;
+    padding: 0 0.5rem 0 0.7rem;
+    border: 1px solid #e6eaf0;
     border-radius: 8px;
+    background: #fff;
+    color: #17191d;
     font-size: 0.8125rem;
     font-weight: 600;
+    line-height: 1;
+    white-space: nowrap;
+    transition: border-color 160ms ease, background-color 160ms ease;
+  }
+
+  .tv-dob-menu__trigger span {
+    flex: 1;
+    min-width: max-content;
+    overflow: visible;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .tv-dob-menu__trigger:hover {
+    border-color: rgba(7, 59, 131, 0.35);
+    background: rgba(7, 59, 131, 0.04);
+  }
+
+  .tv-dob-menu__trigger[aria-expanded='true'] {
+    border-color: #073b83;
+    box-shadow: 0 0 0 3px rgba(7, 59, 131, 0.12);
+  }
+
+  .tv-dob-menu__chevron {
+    width: 0.9rem;
+    height: 0.9rem;
+    flex: none;
+    color: #71717a;
+  }
+
+  .tv-dob-menu__list {
+    position: absolute;
+    top: calc(100% + 0.3rem);
+    left: 0;
+    z-index: 4;
+    width: 100%;
+    min-width: 100%;
+    /* Six whole rows. Border is included so the scrollport does not slice a name. */
+    max-height: calc(6 * 2rem + 2px);
+    margin: 0;
+    padding: 0;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    scroll-snap-type: y mandatory;
+    list-style: none;
+    border: 1px solid #e6eaf0;
+    border-radius: 10px;
+    background: #fff;
+    box-shadow: 0 10px 28px rgba(15, 23, 42, 0.1);
+    scrollbar-width: thin;
+    scrollbar-color: rgba(23, 25, 29, 0.28) transparent;
+  }
+
+  .tv-dob-menu__list::-webkit-scrollbar {
+    width: 6px;
+  }
+
+  .tv-dob-menu__list::-webkit-scrollbar-track {
+    background: transparent;
+  }
+
+  .tv-dob-menu__list::-webkit-scrollbar-thumb {
+    background: rgba(23, 25, 29, 0.22);
+    border-radius: 999px;
+  }
+
+  .tv-dob-menu__list::-webkit-scrollbar-thumb:hover {
+    background: rgba(23, 25, 29, 0.34);
+  }
+
+  .tv-dob-menu__list li {
+    height: 2rem;
+    scroll-snap-align: start;
+  }
+
+  .tv-dob-menu__list button {
+    display: flex;
+    align-items: center;
+    width: 100%;
+    height: 100%;
+    padding: 0 0.7rem;
+    border: 0;
+    border-radius: 0;
+    background: transparent;
+    color: #17191d;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    line-height: 1;
+    text-align: left;
+    white-space: nowrap;
+  }
+
+  .tv-dob-menu__list button:hover {
+    background: rgba(7, 59, 131, 0.06);
+  }
+
+  .tv-dob-menu__list button.is-selected {
+    background: rgba(7, 59, 131, 0.1);
+    color: #073b83;
   }
 
   .tv-dob-picker__weekdays {
@@ -4699,6 +4835,35 @@ a:focus-visible,
 
 ::-webkit-scrollbar-thumb:hover {
   background: #002F6C;
+}
+
+/* Date picker menus sit outside the partner shell. Unlayered rules win over the global blue bar. */
+.tv-dob-picker__panel,
+.tv-dob-menu__list {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(23, 25, 29, 0.28) transparent;
+}
+
+.tv-dob-picker__panel::-webkit-scrollbar,
+.tv-dob-menu__list::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.tv-dob-picker__panel::-webkit-scrollbar-track,
+.tv-dob-menu__list::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+.tv-dob-picker__panel::-webkit-scrollbar-thumb,
+.tv-dob-menu__list::-webkit-scrollbar-thumb {
+  background: rgba(23, 25, 29, 0.22);
+  border-radius: 999px;
+}
+
+.tv-dob-picker__panel::-webkit-scrollbar-thumb:hover,
+.tv-dob-menu__list::-webkit-scrollbar-thumb:hover {
+  background: rgba(23, 25, 29, 0.34);
 }
 
 /* Line clamp utilities */
@@ -10648,6 +10813,7 @@ details:not([open]) > :not(summary) {
 }
 
 @media (prefers-reduced-motion: reduce) {
+  .tv-dob-picker__panel,
   .tv-dob-picker__calendar,
   .tv-dob-picker__nav,
   .tv-dob-picker__cell,
@@ -10656,6 +10822,7 @@ details:not([open]) > :not(summary) {
   .supplier-onboarding-choice__mark,
   .supplier-onboarding-choices .lc-choice {
     transition: none;
+    animation: none;
   }
 }
 
