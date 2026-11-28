@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
+import { adjacentOnboardingScreen, previousOnboardingScreen } from './supplier-onboarding-nav';
 import {
   companyOnboardingPresentation,
   onboardingGroupProgress,
@@ -24,16 +25,26 @@ const open = {
 };
 
 describe('supplier onboarding screens', () => {
-  it('skips a stored registration document and unneeded owner questions', () => {
-    expect(visibleSupplierOnboardingScreens(open)).toEqual([
+  it('keeps the registration document when a file is already stored', () => {
+    const stored = visibleSupplierOnboardingScreens(open);
+    const missing = visibleSupplierOnboardingScreens({ ...open, hasRegistrationFile: false });
+    const rejected = visibleSupplierOnboardingScreens({ ...open, businessRejected: true });
+    expect(stored).toEqual(missing);
+    expect(rejected.slice(0, 4)).toEqual(['company', 'address', 'documents', 'person']);
+    expect(stored).toEqual([
       'company',
       'address',
+      'documents',
       'person',
       'director',
       'others',
       'bank',
       'status',
     ]);
+    expect(adjacentOnboardingScreen(stored, 'address', 1)).toBe('documents');
+    expect(adjacentOnboardingScreen(stored, 'documents', 1)).toBe('person');
+    expect(previousOnboardingScreen(stored, 'documents')).toBe('address');
+    expect(previousOnboardingScreen(stored, 'person')).toBe('documents');
   });
 
   it('keeps ownership on the representative screen and skips other owners at 100 percent', () => {
@@ -68,7 +79,7 @@ describe('supplier onboarding screens', () => {
       bankOpen: false,
       termsOpen: false,
     });
-    expect(screens).toEqual(['company', 'address', 'status']);
+    expect(screens).toEqual(['company', 'address', 'documents', 'status']);
   });
 
   it('resumes the requested screen', () => {
@@ -143,10 +154,11 @@ describe('supplier onboarding screens', () => {
   it('lets a supplier reopen an earlier phase and not a later one', () => {
     const visible = visibleSupplierOnboardingScreens(open);
     expect(canRevisitOnboardingPhase('business', 'representative', visible)).toBe(true);
-    expect(canRevisitOnboardingPhase('documents', 'representative', visible)).toBe(false);
+    expect(canRevisitOnboardingPhase('documents', 'representative', visible)).toBe(true);
     expect(canRevisitOnboardingPhase('payout', 'representative', visible)).toBe(false);
     expect(canRevisitOnboardingPhase('representative', 'payout', ['company', 'bank', 'status'])).toBe(false);
-    expect(onboardingOverallStep(visible, 'person')).toEqual({ index: 3, total: visible.length });
+    expect(onboardingOverallStep(visible, 'documents')).toEqual({ index: 3, total: visible.length });
+    expect(onboardingOverallStep(visible, 'person')).toEqual({ index: 4, total: visible.length });
     expect(onboardingOverallStep(['company', 'address', 'bank', 'status'], 'documents')).toEqual({
       index: 3,
       total: 5,

@@ -132,8 +132,8 @@ export type SupplierOnboardingVisibility = {
 export function visibleSupplierOnboardingScreens(
   input: SupplierOnboardingVisibility
 ): SupplierOnboardingScreenId[] {
-  const ids: SupplierOnboardingScreenId[] = ['company', 'address'];
-  if (!input.hasRegistrationFile || input.businessRejected) ids.push('documents');
+  // A stored file used to drop this screen. Keep it so Preview, Replace, and Remove stay in the journey.
+  const ids: SupplierOnboardingScreenId[] = ['company', 'address', 'documents'];
   if (input.identityOpen) {
     ids.push('person');
     if (input.isCompany) ids.push('director');
