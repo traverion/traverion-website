@@ -164,6 +164,10 @@ export default function SupplierOnboardingFlow({
 }) {
   const [draft, setDraft] = useState<PayoutWizardDraft>(() => initialDraft(userId, profile));
   const [repDob, setRepDob] = useState(() => readRepresentativeDob(userId));
+  useEffect(() => {
+    if (!userId) return;
+    setRepDob((current) => current || readRepresentativeDob(userId));
+  }, [userId]);
   const [owner, setOwner] = useState<OwnerEntry>(blankOwner);
   const [others, setOthers] = useState<boolean | null>(null);
   const [iban, setIban] = useState('');
@@ -1472,7 +1476,7 @@ export default function SupplierOnboardingFlow({
                   onChange={(event) => { draftEdited.current = true; clearFieldError('rep-last'); setDraft((current) => ({ ...current, rep_last_name: event.target.value })); }}
                 />
               </OnboardingField>
-              <OnboardingField id="rep-dob" label="Date of birth" error={fieldErrors['rep-dob']} className="supplier-onboarding-grid__wide">
+              <OnboardingField id="rep-dob" label="Date of birth" error={fieldErrors['rep-dob']}>
                 <DateOfBirthPicker id="rep-dob" value={repDob} onChange={(value) => { clearFieldError('rep-dob'); writeRepresentativeDob(userId, value); setRepDob(value); }} required aria-invalid={Boolean(fieldErrors['rep-dob'])} />
               </OnboardingField>
             </div>
@@ -1548,8 +1552,8 @@ export default function SupplierOnboardingFlow({
                   <OnboardingField id="owner-last" label="Last name" error={fieldErrors['owner-last']}>
                     <input className="tv-input" value={owner.last_name} autoComplete="family-name" aria-invalid={Boolean(fieldErrors['owner-last']) || undefined} onChange={(event) => { clearFieldError('owner-last'); setOwner((current) => ({ ...current, last_name: event.target.value })); }} />
                   </OnboardingField>
-                  <OnboardingField id="owner-dob" label="Date of birth" error={fieldErrors['owner-dob']} className="supplier-onboarding-grid__wide">
-                    <DateOfBirthPicker value={owner.dob} onChange={(value) => { clearFieldError('owner-dob'); setOwner((current) => ({ ...current, dob: value })); }} required />
+                  <OnboardingField id="owner-dob" label="Date of birth" error={fieldErrors['owner-dob']}>
+                    <DateOfBirthPicker id="owner-dob" value={owner.dob} onChange={(value) => { clearFieldError('owner-dob'); setOwner((current) => ({ ...current, dob: value })); }} required />
                   </OnboardingField>
                   <OnboardingField id="owner-share" label="Ownership percent" help="The share of the company this person owns." error={fieldErrors['owner-share']} className="supplier-onboarding-field--short">
                     <OwnershipPercentField

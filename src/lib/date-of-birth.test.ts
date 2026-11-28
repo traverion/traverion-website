@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest';
 import {
   ageYearsOn,
+  formatDobNumeric,
   formatIsoDob,
+  maskDobInput,
+  parseDobNumeric,
   parseIsoDob,
   validateIsoDob,
 } from './date-of-birth';
@@ -20,6 +23,16 @@ describe('date-of-birth', () => {
     expect(validateIsoDob('2015-11-20', { required: true })).toMatch(/18/);
     expect(validateIsoDob('2000-01-01', { required: true })).toBeNull();
     expect(ageYearsOn({ year: 2000, month: 1, day: 1 }, now)).toBe(26);
+  });
+
+  it('accepts a typed DD/MM/YYYY date and rejects an impossible one', () => {
+    expect(maskDobInput('15051990')).toBe('15/05/1990');
+    expect(maskDobInput('15/05/1990')).toBe('15/05/1990');
+    expect(parseDobNumeric('15/05/1990')).toEqual({ year: 1990, month: 5, day: 15 });
+    expect(formatDobNumeric('1990-05-15')).toBe('15/05/1990');
+    expect(parseDobNumeric('31/02/1990')).toBeNull();
+    expect(parseDobNumeric('15/05/19')).toBeNull();
+    expect(validateIsoDob(formatIsoDob(parseDobNumeric('15/05/2015')!), { required: true })).toMatch(/18/);
   });
 
   it('requires a value by default', () => {

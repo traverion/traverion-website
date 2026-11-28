@@ -44,6 +44,35 @@ export function formatDobDisplay(value: string | null | undefined): string {
   }).format(new Date(Date.UTC(parts.year, parts.month - 1, parts.day)));
 }
 
+/** `DD/MM/YYYY` for the date field. Empty when the stored value is not a real date. */
+export function formatDobNumeric(value: string | null | undefined): string {
+  const parts = parseIsoDob(value);
+  if (!parts) return '';
+  const dd = String(parts.day).padStart(2, '0');
+  const mm = String(parts.month).padStart(2, '0');
+  return `${dd}/${mm}/${parts.year}`;
+}
+
+/** Keep digits in day, month, year order while the person is still typing. */
+export function maskDobInput(raw: string): string {
+  const iso = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (iso) return `${iso[3]}/${iso[2]}/${iso[1]}`;
+  const digits = raw.replace(/\D/g, '').slice(0, 8);
+  const day = digits.slice(0, 2);
+  const month = digits.slice(2, 4);
+  const year = digits.slice(4, 8);
+  if (digits.length <= 2) return day;
+  if (digits.length <= 4) return `${day}/${month}`;
+  return `${day}/${month}/${year}`;
+}
+
+/** Parse a complete `DD/MM/YYYY` value. Incomplete or impossible dates are null. */
+export function parseDobNumeric(value: string | null | undefined): IsoDobParts | null {
+  const m = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec((value ?? '').trim());
+  if (!m) return null;
+  return parseIsoDob(`${m[3]}-${m[2]}-${m[1]}`);
+}
+
 function utcTodayParts(now = new Date()): IsoDobParts {
   return {
     year: now.getFullYear(),

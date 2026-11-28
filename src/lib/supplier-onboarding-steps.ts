@@ -30,7 +30,7 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     group: 'Identity',
     phase: 'representative',
     title: 'Personal details',
-    body: 'The person who legally represents the business.',
+    body: 'Enter the personal details of the person who legally represents the business.',
   },
   {
     id: 'dob',

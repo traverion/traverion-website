@@ -125,7 +125,7 @@ export default function PartnerSelect({
     );
     setActiveIndex(idx < 0 ? 0 : idx);
     if (showSearch) {
-      requestAnimationFrame(() => searchRef.current?.focus());
+      requestAnimationFrame(() => searchRef.current?.focus({ preventScroll: true }));
     }
   }, [open, filtered, value, showSearch]);
 
@@ -140,7 +140,7 @@ export default function PartnerSelect({
       if (e.key === 'Escape') {
         e.preventDefault();
         setOpen(false);
-        buttonRef.current?.focus();
+        buttonRef.current?.focus({ preventScroll: true });
       }
     };
     document.addEventListener('mousedown', onPointer);
@@ -155,7 +155,7 @@ export default function PartnerSelect({
     onChange(next);
     setOpen(false);
     setQuery('');
-    buttonRef.current?.focus();
+    buttonRef.current?.focus({ preventScroll: true });
   };
 
   const onTriggerKeyDown = (e: React.KeyboardEvent) => {
@@ -243,7 +243,7 @@ export default function PartnerSelect({
               style={{ maxHeight: menuBox.maxHeight }}
               onKeyDown={onListKeyDown}
               ref={(el) => {
-                if (!showSearch) el?.focus();
+                if (!showSearch) el?.focus({ preventScroll: true });
               }}
             >
               {filtered.length === 0 ? (

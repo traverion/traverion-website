@@ -10,14 +10,17 @@ import {
 } from 'react';
 import { createPortal } from 'react-dom';
 import { Calendar, ChevronLeft, ChevronRight } from 'lucide-react';
+import PartnerSelect from './PartnerSelect';
 import {
   clampDobDay,
   daysInMonth,
-  formatDobDisplay,
+  formatDobNumeric,
   formatIsoDob,
   latestDobMeetingMinAge,
+  maskDobInput,
   maxSelectableDob,
   minSelectableDob,
+  parseDobNumeric,
   parseIsoDob,
   DOB_MIN_AGE_YEARS,
   type IsoDobParts,
@@ -70,9 +73,42 @@ function isAfter(a: IsoDobParts, b: IsoDobParts): boolean {
   return a.day > b.day;
 }
 
+function entryKey(id?: string): string | null {
+  return id ? `traverion.dob-entry.${id}` : null;
+}
+
+function readEntry(id?: string): string {
+  const key = entryKey(id);
+  if (!key || typeof window === 'undefined') return '';
+  try {
+    return window.sessionStorage.getItem(key) ?? '';
+  } catch {
+    return '';
+  }
+}
+
+function writeEntry(id: string | undefined, text: string) {
+  const key = entryKey(id);
+  if (!key || typeof window === 'undefined') return;
+  try {
+    if (!text) window.sessionStorage.removeItem(key);
+    else window.sessionStorage.setItem(key, text);
+  } catch {
+    // Private mode can block session storage. The date stays in this view.
+  }
+}
+
+function footerInset(): number {
+  const footer = document.querySelector('.listing-creation-footer');
+  if (!(footer instanceof HTMLElement)) return 0;
+  const rect = footer.getBoundingClientRect();
+  if (rect.height < 8 || rect.top >= window.innerHeight) return 0;
+  return Math.max(0, window.innerHeight - rect.top);
+}
+
 /**
- * Traverion-themed date-of-birth picker.
- * Emits ISO `YYYY-MM-DD` only — no free-text entry required.
+ * Traverion date-of-birth field. Typed dates use DD/MM/YYYY.
+ * The stored value remains ISO `YYYY-MM-DD`.
  */
 export default function DateOfBirthPicker({
   value,
@@ -86,12 +122,16 @@ export default function DateOfBirthPicker({
   minAge = DOB_MIN_AGE_YEARS,
 }: Props) {
   const selected = parseIsoDob(value);
+  const [text, setText] = useState(() => formatDobNumeric(value) || readEntry(id));
   const [open, setOpen] = useState(false);
-  const [view, setView] = useState(() => toViewMonth(selected));
-  const triggerRef = useRef<HTMLButtonElement>(null);
+  const [view, setView] = useState(() => toViewMonth(selected ?? parseDobNumeric(text)));
+  const rootRef = useRef<HTMLDivElement>(null);
+  const inputRef = useRef<HTMLInputElement>(null);
   const panelRef = useRef<HTMLDivElement>(null);
+  const openedRef = useRef(false);
   const panelId = useId();
   const [box, setBox] = useState<ReturnType<typeof computeAnchoredPopoverBox> | null>(null);
+  const [sheetInset, setSheetInset] = useState(0);
 
   const minParts = useMemo(() => minSelectableDob(), []);
   const maxParts = useMemo(() => latestDobMeetingMinAge(minAge), [minAge]);
@@ -103,49 +143,83 @@ export default function DateOfBirthPicker({
     return list;
   }, [maxParts.year, minParts.year]);
 
+  const monthOptions = useMemo(
+    () => MONTHS.map((label, index) => ({ value: String(index + 1), label })),
+    []
+  );
+  const yearOptions = useMemo(
+    () => years.map((year) => ({ value: String(year), label: String(year) })),
+    [years]
+  );
+
   const close = useCallback(() => {
     setOpen(false);
-    triggerRef.current?.focus();
+    inputRef.current?.focus({ preventScroll: true });
   }, []);
 
   const reposition = useCallback(() => {
-    const el = triggerRef.current;
+    const el = rootRef.current;
     if (!el || !open) return;
     const rect = el.getBoundingClientRect();
-    const measured = panelRef.current?.getBoundingClientRect().height ?? 360;
+    const inset = footerInset();
+    const measured = panelRef.current?.getBoundingClientRect().height ?? 372;
+    setSheetInset(inset);
     setBox(
       computeAnchoredPopoverBox({
         anchorRect: rect,
         viewportWidth: window.innerWidth,
-        viewportHeight: window.innerHeight,
-        preferredWidth: 320,
+        viewportHeight: Math.max(160, window.innerHeight - inset),
+        preferredWidth: Math.max(rect.width, 320),
         estimatedHeight: measured,
         sheetMaxWidth: 639,
       })
     );
   }, [open]);
 
+  const canSelect = useCallback(
+    (parts: IsoDobParts): boolean => {
+      if (isBefore(parts, minParts)) return false;
+      if (isAfter(parts, maxParts)) return false;
+      if (isAfter(parts, todayCap)) return false;
+      return true;
+    },
+    [minParts, maxParts, todayCap]
+  );
+
+  useEffect(() => {
+    if (document.activeElement === inputRef.current) return;
+    const next = formatDobNumeric(value);
+    if (next) setText(next);
+    else if (!readEntry(id)) setText('');
+  }, [value, id]);
+
   useLayoutEffect(() => {
     if (!open) {
+      openedRef.current = false;
       setBox(null);
       return;
     }
-    setView(toViewMonth(selected));
+    if (!openedRef.current) {
+      openedRef.current = true;
+      const parts = parseIsoDob(value) ?? parseDobNumeric(text);
+      if (parts && canSelect(parts)) setView({ year: parts.year, month: parts.month });
+    }
     reposition();
-  }, [open, reposition, selected]);
+  }, [open, reposition, value, text, canSelect]);
 
   useEffect(() => {
     if (!open) return;
     const onKey = (e: globalThis.KeyboardEvent) => {
-      if (e.key === 'Escape') {
-        e.preventDefault();
-        close();
-      }
+      if (e.key !== 'Escape') return;
+      if (document.querySelector('.partner-select__menu')) return;
+      e.preventDefault();
+      close();
     };
     const onPointer = (e: globalThis.MouseEvent | globalThis.TouchEvent) => {
       const t = e.target as Node | null;
       if (!t) return;
-      if (triggerRef.current?.contains(t) || panelRef.current?.contains(t)) return;
+      if (t instanceof Element && t.closest('.partner-select__menu')) return;
+      if (rootRef.current?.contains(t) || panelRef.current?.contains(t)) return;
       close();
     };
     const onResize = () => reposition();
@@ -165,29 +239,39 @@ export default function DateOfBirthPicker({
 
   const grid = useMemo(() => {
     const first = new Date(Date.UTC(view.year, view.month - 1, 1));
-    // Monday-first: UTC Sunday=0 → 6, Monday=1 → 0
     const startOffset = (first.getUTCDay() + 6) % 7;
     const dim = daysInMonth(view.year, view.month);
     const cells: Array<IsoDobParts | null> = [];
     for (let i = 0; i < startOffset; i += 1) cells.push(null);
-    for (let d = 1; d <= dim; d += 1) {
-      cells.push({ year: view.year, month: view.month, day: d });
-    }
+    for (let d = 1; d <= dim; d += 1) cells.push({ year: view.year, month: view.month, day: d });
     while (cells.length % 7 !== 0) cells.push(null);
     return cells;
   }, [view.year, view.month]);
 
-  const canSelect = (parts: IsoDobParts): boolean => {
-    if (isBefore(parts, minParts)) return false;
-    if (isAfter(parts, maxParts)) return false;
-    if (isAfter(parts, todayCap)) return false;
-    return true;
+  const commit = (parts: IsoDobParts | null, display: string) => {
+    setText(display);
+    writeEntry(id, display);
+    if (!parts || !canSelect(parts)) {
+      if (value) onChange('');
+      return;
+    }
+    const iso = formatIsoDob(parts);
+    if (iso !== value) onChange(iso);
+  };
+
+  const onType = (raw: string) => {
+    const display = maskDobInput(raw);
+    if (display.length < 10) {
+      commit(null, display);
+      return;
+    }
+    commit(parseDobNumeric(display), display);
   };
 
   const shiftMonth = (delta: number) => {
-    setView((v) => {
-      let month = v.month + delta;
-      let year = v.year;
+    setView((current) => {
+      let month = current.month + delta;
+      let year = current.year;
       if (month < 1) {
         month = 12;
         year -= 1;
@@ -195,27 +279,31 @@ export default function DateOfBirthPicker({
         month = 1;
         year += 1;
       }
-      if (year < minParts.year) return v;
-      if (year > maxParts.year) return v;
+      if (year < minParts.year || year > maxParts.year) return current;
       return { year, month };
     });
   };
 
   const pick = (parts: IsoDobParts) => {
     if (!canSelect(parts)) return;
-    onChange(formatIsoDob(parts));
+    const iso = formatIsoDob(parts);
+    const display = formatDobNumeric(iso);
+    setText(display);
+    writeEntry(id, display);
+    if (iso !== value) onChange(iso);
     setOpen(false);
-    triggerRef.current?.focus();
+    inputRef.current?.focus({ preventScroll: true });
   };
 
-  const onTriggerKey = (e: KeyboardEvent<HTMLButtonElement>) => {
-    if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
-      e.preventDefault();
-      if (!disabled) setOpen(true);
+  const onInputKey = (event: KeyboardEvent<HTMLInputElement>) => {
+    if (event.key === 'ArrowDown' && !disabled) {
+      event.preventDefault();
+      setOpen(true);
     }
   };
 
-  const display = formatDobDisplay(value) || 'Select date';
+  const typedParts = parseDobNumeric(text);
+  const completeInvalid = text.length === 10 && (!typedParts || !canSelect(typedParts));
   const isSheet = box?.mode === 'sheet';
 
   const panel =
@@ -226,99 +314,63 @@ export default function DateOfBirthPicker({
         role="dialog"
         aria-modal="true"
         aria-label="Choose date of birth"
+        tabIndex={-1}
         className={[
           'tv-dob-picker__panel',
           isSheet ? 'tv-dob-picker__panel--sheet' : 'tv-dob-picker__panel--popover',
         ].join(' ')}
         style={
           isSheet
-            ? undefined
+            ? { bottom: sheetInset, maxHeight: `min(32rem, calc(100dvh - ${sheetInset + 16}px))` }
             : {
                 position: 'fixed',
                 top: box.top,
                 left: box.left,
                 width: box.width,
+                maxHeight: box.maxHeight,
                 zIndex: 80,
               }
         }
       >
-        {isSheet ? (
-          <div className="tv-dob-picker__sheet-handle" aria-hidden />
-        ) : null}
+        {isSheet ? <div className="tv-dob-picker__sheet-handle" aria-hidden /> : null}
         <div className="tv-dob-picker__toolbar">
-          <button
-            type="button"
-            className="tv-dob-picker__nav"
-            aria-label="Previous month"
-            onClick={() => shiftMonth(-1)}
-          >
+          <button type="button" className="tv-dob-picker__nav" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
             <ChevronLeft className="h-4 w-4" aria-hidden />
           </button>
           <div className="tv-dob-picker__selects">
-            <label className="sr-only" htmlFor={`${panelId}-month`}>
-              Month
-            </label>
-            <select
-              id={`${panelId}-month`}
-              className="tv-dob-picker__select"
-              value={view.month}
-              onChange={(e) => setView((v) => ({ ...v, month: Number(e.target.value) }))}
-            >
-              {MONTHS.map((label, i) => (
-                <option key={label} value={i + 1}>
-                  {label}
-                </option>
-              ))}
-            </select>
-            <label className="sr-only" htmlFor={`${panelId}-year`}>
-              Year
-            </label>
-            <select
-              id={`${panelId}-year`}
-              className="tv-dob-picker__select tv-dob-picker__select--year"
-              value={view.year}
-              onChange={(e) => {
-                const year = Number(e.target.value);
-                setView((v) => ({
-                  year,
-                  month: v.month,
-                }));
-              }}
-            >
-              {years.map((y) => (
-                <option key={y} value={y}>
-                  {y}
-                </option>
-              ))}
-            </select>
+            <PartnerSelect
+              className="tv-dob-picker__dropdown"
+              aria-label="Month"
+              value={String(view.month)}
+              options={monthOptions}
+              searchable={false}
+              onChange={(next) => setView((current) => ({ ...current, month: Number(next) }))}
+            />
+            <PartnerSelect
+              className="tv-dob-picker__dropdown tv-dob-picker__dropdown--year"
+              aria-label="Year"
+              value={String(view.year)}
+              options={yearOptions}
+              searchable
+              onChange={(next) => setView((current) => ({ ...current, year: Number(next) }))}
+            />
           </div>
-          <button
-            type="button"
-            className="tv-dob-picker__nav"
-            aria-label="Next month"
-            onClick={() => shiftMonth(1)}
-          >
+          <button type="button" className="tv-dob-picker__nav" aria-label="Next month" onClick={() => shiftMonth(1)}>
             <ChevronRight className="h-4 w-4" aria-hidden />
           </button>
         </div>
-
         <div className="tv-dob-picker__weekdays" aria-hidden>
-          {WEEKDAYS.map((d) => (
-            <span key={d}>{d}</span>
+          {WEEKDAYS.map((day) => (
+            <span key={day}>{day}</span>
           ))}
         </div>
-
         <div className="tv-dob-picker__grid" role="grid" aria-label={`${MONTHS[view.month - 1]} ${view.year}`}>
-          {grid.map((cell, idx) => {
-            if (!cell) {
-              return <span key={`e-${idx}`} className="tv-dob-picker__cell tv-dob-picker__cell--empty" />;
-            }
+          {grid.map((cell, index) => {
+            if (!cell) return <span key={`empty-${index}`} className="tv-dob-picker__cell tv-dob-picker__cell--empty" />;
             const enabled = canSelect(cell);
-            const isSelected =
-              selected &&
-              selected.year === cell.year &&
-              selected.month === cell.month &&
-              selected.day === cell.day;
+            const isSelected = Boolean(
+              selected && selected.year === cell.year && selected.month === cell.month && selected.day === cell.day
+            );
             return (
               <button
                 key={`${cell.year}-${cell.month}-${cell.day}`}
@@ -340,57 +392,52 @@ export default function DateOfBirthPicker({
             );
           })}
         </div>
-
         <p className="tv-dob-picker__hint">Must be at least {minAge} years old</p>
       </div>
     ) : null;
 
   return (
-    <div className={['tv-dob-picker', className].filter(Boolean).join(' ')}>
-      <button
-        ref={triggerRef}
-        type="button"
-        id={id}
-        disabled={disabled}
-        aria-haspopup="dialog"
-        aria-expanded={open}
-        aria-controls={open ? panelId : undefined}
-        aria-invalid={ariaInvalid || undefined}
-        aria-describedby={ariaDescribedBy}
-        aria-required={required || undefined}
-        className={[
-          'tv-dob-picker__trigger',
-          !selected ? 'tv-dob-picker__trigger--placeholder' : '',
-          ariaInvalid ? 'tv-dob-picker__trigger--invalid' : '',
-        ]
-          .filter(Boolean)
-          .join(' ')}
-        onClick={() => {
-          if (disabled) return;
-          setOpen((o) => !o);
-        }}
-        onKeyDown={onTriggerKey}
-      >
-        <span>{display}</span>
-        <Calendar className="h-4 w-4 shrink-0 opacity-70" aria-hidden />
-      </button>
-      {/* Keep a hidden ISO field for form serialization / autofill tooling. */}
-      <input
-        type="hidden"
-        name={id ? `${id}-iso` : undefined}
-        value={value}
-        readOnly
-      />
+    <div ref={rootRef} className={['tv-dob-picker', className].filter(Boolean).join(' ')}>
+      <div className="tv-dob-picker__field">
+        <input
+          ref={inputRef}
+          id={id}
+          type="text"
+          inputMode="numeric"
+          autoComplete="bday"
+          placeholder="DD/MM/YYYY"
+          disabled={disabled}
+          required={required || undefined}
+          aria-required={required || undefined}
+          aria-invalid={ariaInvalid || completeInvalid || undefined}
+          aria-describedby={ariaDescribedBy}
+          aria-expanded={open}
+          aria-controls={open ? panelId : undefined}
+          className="tv-dob-picker__input tv-input"
+          value={text}
+          onChange={(event) => onType(event.target.value)}
+          onKeyDown={onInputKey}
+        />
+        <button
+          type="button"
+          className="tv-dob-picker__calendar"
+          disabled={disabled}
+          aria-label="Open calendar"
+          aria-haspopup="dialog"
+          aria-expanded={open}
+          onClick={() => {
+            if (!disabled) setOpen((current) => !current);
+          }}
+        >
+          <Calendar className="h-4 w-4" aria-hidden />
+        </button>
+      </div>
+      <input type="hidden" name={id ? `${id}-iso` : undefined} value={value} readOnly />
       {typeof document !== 'undefined' && panel
         ? createPortal(
             isSheet ? (
               <div className="tv-dob-picker__sheet-root" role="presentation">
-                <button
-                  type="button"
-                  className="tv-dob-picker__backdrop"
-                  aria-label="Close calendar"
-                  onClick={close}
-                />
+                <button type="button" className="tv-dob-picker__backdrop" aria-label="Close calendar" onClick={close} />
                 {panel}
               </div>
             ) : (
