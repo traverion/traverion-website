@@ -23,6 +23,7 @@ import {
   otherOwnersIssues,
   validateBeneficialOwners,
   formatIban,
+  maskIban,
   formatIbanKeepingCaret,
   isVerifiedPayoutAccount,
   validateIban,
@@ -461,6 +462,8 @@ describe('ownership percent validation', () => {
     expect(validateIban('DE89370400440532013000', 'DE')).toBeNull();
     expect(validateIban('GB82WEST12345698765432', 'GB')).toMatch(/cannot send payouts|valid IBAN/);
     expect(formatIban('fi2112345600000785')).toBe('FI21 1234 5600 0007 85');
+    expect(maskIban('FI2112345600000785')).toBe('FI21 •••• •••• ••07 85');
+    expect(maskIban('')).toBe('');
     expect(formatIban('FI21 1234 5600 0007 85')).toBe('FI21 1234 5600 0007 85');
     expect(formatIbanKeepingCaret('fi211234', 4)).toEqual({ value: 'FI21 1234', caret: 4 });
     expect(formatIbanKeepingCaret('fi211234', 5)).toEqual({ value: 'FI21 1234', caret: 6 });

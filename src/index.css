@@ -11029,7 +11029,7 @@ details:not([open]) > :not(summary) {
 
 .supplier-review__section {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   justify-content: space-between;
   gap: 1rem;
   padding: 1rem 1.1rem;
@@ -11053,6 +11053,110 @@ details:not([open]) > :not(summary) {
   margin: 0.2rem 0 0;
   color: #52525b;
   font-size: 0.9rem;
+}
+
+.supplier-review__body {
+  min-width: 0;
+  flex: 1;
+}
+
+.supplier-review__facts {
+  display: grid;
+  gap: 0.7rem;
+  margin: 0.75rem 0 0;
+}
+
+.supplier-review__facts dt {
+  color: #71717a;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.supplier-review__facts dd {
+  margin: 0.12rem 0 0;
+  color: #18181b;
+  font-size: 0.9375rem;
+  line-height: 1.4;
+  overflow-wrap: anywhere;
+}
+
+.supplier-review__empty {
+  margin: 0.75rem 0 0;
+}
+
+.supplier-review__file {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.65rem 0.85rem;
+  margin-top: 0.75rem;
+}
+
+.supplier-review__filename {
+  margin: 0;
+  color: #18181b;
+  font-size: 0.9375rem;
+  font-weight: 600;
+}
+
+.supplier-review__edit {
+  flex: none;
+  min-height: 2.25rem;
+  padding: 0.35rem 0.7rem;
+  border: 0;
+  border-radius: 0.6rem;
+  background: transparent;
+  color: #073b83;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.supplier-review__edit:hover {
+  background: rgba(7, 59, 131, 0.08);
+}
+
+.supplier-review__edit:focus-visible {
+  outline: 2px solid #073b83;
+  outline-offset: 2px;
+}
+
+.supplier-review__terms {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem;
+  color: #18181b;
+  font-size: 0.9375rem;
+}
+
+.supplier-review__agree {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.6rem;
+}
+
+.supplier-review__terms a {
+  color: #073b83;
+  font-weight: 650;
+  text-decoration: underline;
+  text-underline-offset: 0.15em;
+}
+
+.supplier-review__terms a:hover {
+  color: #052a5c;
+}
+
+.supplier-review__note {
+  margin: 0;
+  color: #71717a;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+@media (max-width: 640px) {
+  .supplier-review__section {
+    flex-direction: column;
+  }
 }
 
 .supplier-onboarding-footer__actions {

@@ -9,6 +9,30 @@ import {
   registrationDocumentIsImage,
 } from '../../lib/onboarding-document';
 
+/** Open the stored registration file in a new tab. Returns an error message, or null when it opens. */
+export async function previewOnboardingDocument(path: string): Promise<string | null> {
+  const tab = window.open('about:blank', '_blank');
+  if (!tab) return 'Allow popups for this site to preview the document.';
+  tab.opener = null;
+  const fail = (message: string) => {
+    tab.close();
+    return message;
+  };
+  try {
+    const signed = await getSignedVerificationDocumentUrl(path, 300);
+    if (!signed) return fail('Could not open the document. Try Preview again.');
+    const probe = await fetch(signed, { method: 'GET', headers: { Range: 'bytes=0-0' } });
+    if (probe.status === 400 || probe.status === 401 || probe.status === 403) {
+      return fail('This preview link expired. Try Preview again.');
+    }
+    if (!probe.ok && probe.status !== 206) return fail('Could not open the document. Try Preview again.');
+    tab.location.replace(signed);
+    return null;
+  } catch {
+    return fail('Could not open the document. Try Preview again.');
+  }
+}
+
 type Props = {
   country: string | null;
   path: string | null;
@@ -81,39 +105,11 @@ export default function OnboardingDocumentCard({
 
   async function preview() {
     if (!path || previewBusy) return;
-    const tab = window.open('about:blank', '_blank');
-    if (!tab) {
-      setLocalError('Allow popups for this site to preview the document.');
-      return;
-    }
-    tab.opener = null;
     setPreviewBusy(true);
     setLocalError(null);
-    const fail = (message: string) => {
-      tab.close();
-      setLocalError(message);
-    };
-    try {
-      const signed = await getSignedVerificationDocumentUrl(path, 300);
-      if (!signed) {
-        fail('Could not open the document. Try Preview again.');
-        return;
-      }
-      const probe = await fetch(signed, { method: 'GET', headers: { Range: 'bytes=0-0' } });
-      if (probe.status === 400 || probe.status === 401 || probe.status === 403) {
-        fail('This preview link expired. Try Preview again.');
-        return;
-      }
-      if (!probe.ok && probe.status !== 206) {
-        fail('Could not open the document. Try Preview again.');
-        return;
-      }
-      tab.location.replace(signed);
-    } catch {
-      fail('Could not open the document. Try Preview again.');
-    } finally {
-      setPreviewBusy(false);
-    }
+    const message = await previewOnboardingDocument(path);
+    if (message) setLocalError(message);
+    setPreviewBusy(false);
   }
 
   async function remove() {

@@ -1237,6 +1237,14 @@ export function formatIban(raw: string | null | undefined): string {
   return compact.replace(/(.{4})(?=.)/g, '$1 ');
 }
 
+/** Show the country and the last four characters. The middle of the account stays hidden. */
+export function maskIban(raw: string | null | undefined): string {
+  const compact = compactIban(raw);
+  if (compact.length < 8) return compact ? `Account ending ${compact.slice(-4)}` : '';
+  const masked = `${compact.slice(0, 4)}${'•'.repeat(compact.length - 8)}${compact.slice(-4)}`;
+  return masked.replace(/(.{4})(?=.)/g, '$1 ');
+}
+
 /** Format an IBAN while typing and keep the caret on the same character. */
 export function formatIbanKeepingCaret(raw: string, caret: number): { value: string; caret: number } {
   const compactBefore = compactIban(raw.slice(0, Math.max(0, caret))).length;

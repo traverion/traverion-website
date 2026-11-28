@@ -100,7 +100,7 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     group: 'Verification',
     phase: 'status',
     title: 'Review',
-    body: 'Check the details before you continue.',
+    body: 'Review your information before submitting for verification.',
   },
 ] as const;
 

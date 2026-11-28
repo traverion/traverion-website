@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useConfirmPrompt } from '../feedback/useConfirmPrompt';
 import DateOfBirthPicker from './DateOfBirthPicker';
-import OnboardingDocumentCard from './OnboardingDocumentCard';
+import OnboardingDocumentCard, { previewOnboardingDocument } from './OnboardingDocumentCard';
 import OnboardingStepper from './OnboardingStepper';
 import RegisteredBusinessAddress from './RegisteredBusinessAddress';
 import { ListingCreationWorkspace } from './listing-creation/ListingCreationWorkspace';
@@ -12,6 +12,7 @@ import {
   removeSupplierVerificationDocumentFile,
   updateSupplierCompanyProfile,
   updateSupplierSetupProgress,
+  getVerificationDocumentFileInfo,
   uploadSupplierVerificationDocument,
   type SupplierProfileRow,
 } from '../../data/supabase-supplier-profile';
@@ -26,7 +27,7 @@ import {
   type StructuredBusinessAddress,
 } from '../../lib/business-address';
 import { feedback } from '../../lib/feedback';
-import { validateIsoDob } from '../../lib/date-of-birth';
+import { formatDobNumeric, validateIsoDob } from '../../lib/date-of-birth';
 import { onboardingBusinessReviewDraft, onboardingReviewBlocker } from '../../lib/onboarding-final-submission';
 import { submitSupplierBusinessForReview } from '../../lib/submitSupplierBusinessForReview';
 import { PARTNER_AFTER_EMAIL_CONFIRM_PATH, PARTNER_TERMS_OF_SERVICE_PATH, PARTNER_TERMS_VERSION } from '../../lib/partnerPortalPaths';
@@ -56,6 +57,7 @@ import {
   formatIban,
   formatIbanKeepingCaret,
   isVerifiedPayoutAccount,
+  maskIban,
   validateIban,
   validateOwnershipPercent,
   type PayoutWizardDraft,
@@ -100,17 +102,63 @@ function finishSupplierSetupStep(
   });
 }
 
-function ReviewSection({ title, detail, onEdit }: { title: string; detail: string; onEdit: () => void }) {
+function ReviewSection({ title, onEdit, children }: { title: string; onEdit: () => void; children: ReactNode }) {
   return (
     <section className="supplier-review__section">
-      <div>
+      <div className="supplier-review__body">
         <h2>{title}</h2>
-        <p>{detail}</p>
+        {children}
       </div>
-      <button type="button" className="tv-btn-ghost min-h-11 px-3 text-sm" onClick={onEdit}>
+      <button type="button" className="supplier-review__edit no-lux-interaction" onClick={onEdit}>
         Edit
       </button>
     </section>
+  );
+}
+
+function ReviewFact({ label, value }: { label: string; value: string }) {
+  return (
+    <div>
+      <dt>{label}</dt>
+      <dd>{value.trim() || 'Not added yet'}</dd>
+    </div>
+  );
+}
+
+function ReviewDocument({ path }: { path: string }) {
+  const fallback = path.split('/').filter(Boolean).pop() || 'Registration document';
+  const [name, setName] = useState(fallback);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  useEffect(() => {
+    let cancelled = false;
+    void getVerificationDocumentFileInfo(path).then((info) => {
+      if (!cancelled && info.name) setName(info.name);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [path]);
+  return (
+    <div className="supplier-review__file">
+      <p className="supplier-review__filename" title={name}>{name}</p>
+      <button
+        type="button"
+        className="supplier-document__action no-lux-interaction"
+        disabled={busy}
+        onClick={() => {
+          setBusy(true);
+          setError(null);
+          void previewOnboardingDocument(path).then((message) => {
+            if (message) setError(message);
+            setBusy(false);
+          });
+        }}
+      >
+        Preview
+      </button>
+      {error ? <p className="supplier-onboarding-field__error">{error}</p> : null}
+    </div>
   );
 }
 
@@ -251,6 +299,17 @@ export default function SupplierOnboardingFlow({
   const submitting = useRef(false);
   const finalizing = useRef(false);
   const navLock = useRef(false);
+  const reviewReturn = useRef(false);
+  const reviewEditStart = useRef<SupplierOnboardingScreenId | null>(null);
+  const [reviewBusy, setReviewBusy] = useState(false);
+  useEffect(() => {
+    const submitted = Boolean((profile?.verification_submitted_at ?? '').trim());
+    const status = (profile?.verification_status ?? '').toLowerCase();
+    if (screenRef.current === 'status' && submitted && status === 'pending') {
+      finalizing.current = false;
+      setReviewBusy(false);
+    }
+  }, [profile?.verification_submitted_at, profile?.verification_status]);
   const historyPending = useRef(false);
   const journeyRef = useRef<SupplierOnboardingScreenId[]>([]);
   const companyEdited = useRef(false);
@@ -565,6 +624,15 @@ export default function SupplierOnboardingFlow({
     journeyRef.current = nextJourney;
     setJourney(nextJourney);
     const next = adjacentOnboardingScreen(nextJourney, id, 1);
+    if (
+      reviewReturn.current &&
+      (!next || supplierOnboardingScreen(next).group !== supplierOnboardingScreen(id).group)
+    ) {
+      reviewReturn.current = false;
+      reviewEditStart.current = null;
+      publish('status', 'forward');
+      return;
+    }
     if (!next) {
       setError('The next step could not be opened. Your answers are still on this page.');
       return;
@@ -709,6 +777,12 @@ export default function SupplierOnboardingFlow({
   exitRef.current = exitAndSave;
 
   const back = async () => {
+    if (reviewReturn.current && screen && screen === reviewEditStart.current) {
+      reviewReturn.current = false;
+      reviewEditStart.current = null;
+      publish('status', 'back');
+      return;
+    }
     const route = journeyRef.current.length ? journeyRef.current : visible;
     const previous = previousOnboardingScreen(route, screen);
     if (!previous || busy || documentBusy || navLock.current) return;
@@ -761,6 +835,8 @@ export default function SupplierOnboardingFlow({
 
   const editStep = (next: SupplierOnboardingScreenId) => {
     if (navLock.current) return;
+    reviewReturn.current = true;
+    reviewEditStart.current = next;
     const route = journeyRef.current.length ? journeyRef.current : visible;
     const nextJourney = initialOnboardingJourney(route, next);
     journeyRef.current = nextJourney;
@@ -769,7 +845,7 @@ export default function SupplierOnboardingFlow({
   };
 
   const onContinue = async () => {
-    if (busy || documentBusy || submitting.current || finalizing.current || navLock.current) return;
+    if (busy || documentBusy || submitting.current || finalizing.current || reviewBusy || navLock.current) return;
     navLock.current = true;
     try {
     await continueFromScreen();
@@ -1115,7 +1191,7 @@ export default function SupplierOnboardingFlow({
     const representativeName = [draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ').trim();
     const supplierTermsAccepted =
       draft.supplier_terms_version === PARTNER_TERMS_VERSION && Boolean(draft.supplier_terms_accepted_at);
-    const blocker = onboardingReviewBlocker({
+    const baseBlocker = onboardingReviewBlocker({
       legalName: companyLegal,
       registrationNumber: companyReg,
       street: companyStreet,
@@ -1133,11 +1209,29 @@ export default function SupplierOnboardingFlow({
       ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt),
       dateOfBirthPresent: Boolean(parsePayoutWizardDob(repDob)),
     });
+    const roleError = !isCompany
+      ? null
+      : !draft.rep_director_answered || !draft.rep_owner_answered
+        ? 'Confirm the representative’s role and ownership.'
+        : draft.rep_is_owner && validateOwnershipPercent(draft.rep_percent_ownership, { required: true })
+          ? validateOwnershipPercent(draft.rep_percent_ownership, { required: true })
+          : Object.values(otherOwnersIssues({
+            otherOwners: draft.other_owners,
+            repIsOwner: draft.rep_is_owner,
+            repPercent: draft.rep_percent_ownership,
+            repFirst: draft.rep_first_name,
+            repLast: draft.rep_last_name,
+            owners: draft.beneficial_owners,
+          }))[0] ?? null;
+    const payoutError = isVerifiedPayoutAccount(profile) || (!iban.trim() && draft.bankSavedAt)
+      ? null
+      : validateIban(iban, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
+    const blocker = baseBlocker || roleError || payoutError;
     if (blocker) {
-      if (/supplier terms/i.test(blocker)) revealFieldErrors({ 'supplier-terms': blocker });
-      else setError(blocker);
+      if (!/supplier terms/i.test(blocker)) setError(blocker);
       return;
     }
+    setReviewBusy(true);
     const saved = await persistDraft();
     if (saved === 'failed') return;
     const transitionId = beginAuthTransition({
@@ -1186,21 +1280,15 @@ export default function SupplierOnboardingFlow({
     if (review.profile) onProfile(review.profile);
     writeRepresentativeDob(userId, '');
     setRepDob('');
-    const verified = Boolean(review.profile && onboardingLanesVerified(supplierOnboardingSnapshot(review.profile)));
-    const copy = supplierSetupCompletionCopy(
-      verified,
-      'Setup submitted',
-      'Your details were sent for review. This does not verify the company or enable payouts.',
-    );
     done = true;
     succeedAuthTransition(transitionId, {
-      title: copy.title,
-      message: copy.message,
+      title: 'Verification pending',
+      message: "Your information has been submitted. We're reviewing your account. No action is needed right now.",
       page: 'partner',
-      navigate: onExit,
     });
     } finally {
       if (!done) finalizing.current = false;
+      if (!done) setReviewBusy(false);
     }
   };
 
@@ -1286,7 +1374,7 @@ export default function SupplierOnboardingFlow({
         ? companyPresentation.title
         : meta.title;
   const body = draftReview
-    ? 'Check the company, documents, representative, and payout details.'
+    ? 'Review your information before submitting for verification.'
     : screen === 'status'
       ? verification.summary
       : screen === 'company'
@@ -1313,10 +1401,28 @@ export default function SupplierOnboardingFlow({
         representativeName: [draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ').trim(),
         consent: supplierTermsAccepted,
         termsAccepted: supplierTermsAccepted,
-        ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt),
+        ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt) || isVerifiedPayoutAccount(profile),
         dateOfBirthPresent: Boolean(parsePayoutWizardDob(repDob)),
       })
     : null;
+  const identityBlocker = !isCompany
+    ? null
+    : !draft.rep_director_answered || !draft.rep_owner_answered
+      ? 'Confirm the representative’s role and ownership.'
+      : draft.rep_is_owner && validateOwnershipPercent(draft.rep_percent_ownership, { required: true })
+        ? validateOwnershipPercent(draft.rep_percent_ownership, { required: true })
+        : Object.values(otherOwnersIssues({
+            otherOwners: draft.other_owners,
+            repIsOwner: draft.rep_is_owner,
+            repPercent: draft.rep_percent_ownership,
+            repFirst: draft.rep_first_name,
+            repLast: draft.rep_last_name,
+            owners: draft.beneficial_owners,
+          }))[0] ?? null;
+  const payoutBlocker = isVerifiedPayoutAccount(profile) || (!iban.trim() && draft.bankSavedAt)
+    ? null
+    : validateIban(iban, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
+  const submissionBlocker = reviewBlocker || identityBlocker || payoutBlocker;
   const updateOwner = (id: string, patch: Partial<PayoutWizardDraft['beneficial_owners'][number]>, errorKey?: string) => {
     draftEdited.current = true;
     if (errorKey) clearFieldError(errorKey);
@@ -1404,7 +1510,7 @@ export default function SupplierOnboardingFlow({
     payoutLocked: isVerifiedPayoutAccount(profile),
     country: normalizeCountryCode(companyCountry || profile?.address_country) || 'FI',
     draftReview,
-    reviewBlocked: Boolean(reviewBlocker),
+    reviewBlocked: Boolean(submissionBlocker),
   });
 
   return (
@@ -1469,9 +1575,10 @@ export default function SupplierOnboardingFlow({
                 type="button"
                 className={`stay-nav-btn stay-nav-btn--end touch-manipulation tv-btn-primary !min-h-11 disabled:opacity-50${primary === 'Continue' ? ' supplier-onboarding-continue' : ''}`}
                 onClick={() => void onContinue()}
-                disabled={busy || documentBusy || !mandatoryReady}
+                disabled={busy || documentBusy || reviewBusy || !mandatoryReady}
+                aria-busy={reviewBusy || busy || undefined}
               >
-                {busy ? 'Saving…' : primary}
+                {reviewBusy ? 'Submitting…' : busy ? 'Saving…' : primary}
               </button>
               </div>
             </div>
@@ -1785,40 +1892,105 @@ export default function SupplierOnboardingFlow({
           ) : null}
           {screen === 'status' && draftReview ? (
             <div className="supplier-review">
-              <ReviewSection title="Company" detail={[profile?.company_legal_name, profile?.company_registration_number, addressLine].filter(Boolean).join(' · ') || 'Not added yet'} onEdit={() => editStep('company')} />
-              <ReviewSection title="Documents" detail={profile?.company_registration_document_path ? 'Registration extract uploaded' : 'Not uploaded'} onEdit={() => editStep('documents')} />
-              <ReviewSection title="Identity" detail={[draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ') || 'Not added yet'} onEdit={() => editStep('person')} />
-              <ReviewSection title="Payouts" detail={iban.trim() ? `IBAN ending ${iban.replace(/\s/g, '').slice(-4)}` : draft.bankLast4 ? `Account ending ${draft.bankLast4}` : draft.bankSavedAt ? 'Payout account saved' : 'Not added yet'} onEdit={() => editStep('bank')} />
-              <label className={`supplier-onboarding-choice${fieldErrors['supplier-terms'] ? ' supplier-onboarding-field--invalid' : ''}`} data-field="supplier-terms">
-                <input
-                  type="checkbox"
-                  checked={supplierTermsAccepted}
-                  onChange={(event) => {
-                    const checked = event.target.checked;
-                    draftEdited.current = true;
-                    clearFieldError('supplier-terms');
-                    setDraft((current) => {
-                      const updated = {
-                        ...current,
-                        verification_consent: checked,
-                        supplier_terms_version: checked ? PARTNER_TERMS_VERSION : null,
-                        supplier_terms_accepted_at: checked ? new Date().toISOString() : null,
-                      };
-                      draftRef.current = updated;
-                      return updated;
-                    });
-                  }}
-                />
-                <span>
-                  I have read and agree to the{' '}
-                  <a href={PARTNER_TERMS_OF_SERVICE_PATH} target="_blank" rel="noreferrer">
-                    Traverion Supplier Terms
-                  </a>
-                  .
-                </span>
-              </label>
-              {fieldErrors['supplier-terms'] ? <p className="supplier-onboarding-field__error">{fieldErrors['supplier-terms']}</p> : null}
-              {reviewBlocker && !fieldErrors['supplier-terms'] ? <p className="text-sm text-ink/70">{reviewBlocker}</p> : null}
+              <ReviewSection title="Company" onEdit={() => editStep('company')}>
+                <dl className="supplier-review__facts">
+                  <ReviewFact label="Registered legal business name" value={companyLegal || profile?.company_legal_name || ''} />
+                  <ReviewFact label="Business ID" value={companyReg || profile?.company_registration_number || ''} />
+                  <ReviewFact label="Registered business address" value={addressLine} />
+                  <ReviewFact label="Contact phone" value={profile?.contact_phone || ''} />
+                </dl>
+              </ReviewSection>
+              <ReviewSection title="Documents" onEdit={() => editStep('documents')}>
+                {profile?.company_registration_document_path ? (
+                  <ReviewDocument path={profile.company_registration_document_path} />
+                ) : (
+                  <p className="supplier-review__empty">Not uploaded</p>
+                )}
+              </ReviewSection>
+              <ReviewSection title="Identity" onEdit={() => editStep('person')}>
+                <dl className="supplier-review__facts">
+                  <ReviewFact label="Representative" value={[draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ')} />
+                  <ReviewFact label="Date of birth" value={formatDobNumeric(repDob)} />
+                  {isCompany ? (
+                    <ReviewFact label="Director" value={draft.rep_director_answered ? (draft.rep_is_director ? 'Yes' : 'No') : ''} />
+                  ) : null}
+                  {isCompany ? (
+                    <ReviewFact
+                      label="Ownership"
+                      value={
+                        !draft.rep_owner_answered
+                          ? ''
+                          : draft.rep_is_owner
+                            ? `${draft.rep_percent_ownership.trim()}%`
+                            : 'No'
+                      }
+                    />
+                  ) : null}
+                  {isCompany ? (
+                    <div>
+                      <dt>Additional owners</dt>
+                      {draft.other_owners === false ? <dd>None</dd> : null}
+                      {draft.other_owners == null || (draft.other_owners && draft.beneficial_owners.length === 0) ? <dd>Not added yet</dd> : null}
+                      {draft.other_owners ? draft.beneficial_owners.map((owner) => (
+                        <dd key={owner.id}>
+                          {[owner.first_name, owner.last_name].filter(Boolean).join(' ') || 'Owner'}
+                          {owner.percent_ownership.trim() ? ` · ${owner.percent_ownership.trim()}%` : ''}
+                          {formatDobNumeric(owner.dob) ? ` · ${formatDobNumeric(owner.dob)}` : ''}
+                          {owner.controls ? ' · Controls the company' : ''}
+                        </dd>
+                      )) : null}
+                    </div>
+                  ) : null}
+                </dl>
+              </ReviewSection>
+              <ReviewSection title="Payouts" onEdit={() => editStep('bank')}>
+                <dl className="supplier-review__facts">
+                  <ReviewFact label="Account holder" value={(profile?.company_legal_name || companyLegal).trim()} />
+                  <ReviewFact
+                    label="IBAN"
+                    value={
+                      iban.trim()
+                        ? maskIban(iban)
+                        : draft.bankLast4
+                          ? `Account ending ${draft.bankLast4}`
+                          : isVerifiedPayoutAccount(profile) || draft.bankSavedAt
+                            ? 'Payout account saved'
+                            : ''
+                    }
+                  />
+                </dl>
+              </ReviewSection>
+              <div className="supplier-review__terms" data-field="supplier-terms">
+                <label className="supplier-review__agree">
+                  <input
+                    type="checkbox"
+                    checked={supplierTermsAccepted}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      draftEdited.current = true;
+                      clearFieldError('supplier-terms');
+                      setDraft((current) => {
+                        const updated = {
+                          ...current,
+                          verification_consent: checked,
+                          supplier_terms_version: checked ? PARTNER_TERMS_VERSION : null,
+                          supplier_terms_accepted_at: checked ? new Date().toISOString() : null,
+                        };
+                        draftRef.current = updated;
+                        return updated;
+                      });
+                    }}
+                  />
+                  <span>I have read and agree to the</span>
+                </label>
+                <a href={PARTNER_TERMS_OF_SERVICE_PATH} target="_blank" rel="noreferrer">
+                  Traverion Supplier Terms
+                </a>
+                <span>.</span>
+              </div>
+              {submissionBlocker && !/supplier terms/i.test(submissionBlocker) ? (
+                <p className="supplier-review__note">{submissionBlocker}</p>
+              ) : null}
             </div>
           ) : null}
           {screen === 'status' && !draftReview ? (

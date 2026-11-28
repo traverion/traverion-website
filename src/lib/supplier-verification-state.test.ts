@@ -68,6 +68,19 @@ describe('supplier verification state', () => {
     expect(view.requirements[0]).toBe('Replace the registration document.');
   });
 
+  it('stays pending after submission even when payout checks are still open', () => {
+    const view = supplierVerificationState({
+      verification_status: 'pending',
+      verification_submitted_at: '2026-11-22T00:00:00.000Z',
+      company_legal_name: 'Nordic Oy',
+      stripe_connected_account_id: 'acct_test',
+      connect_requirements_currently_due: ['external_account'],
+    });
+    expect(view.status).toBe('verification_pending');
+    expect(view.title).toBe('Verification pending');
+    expect(view.requirements).toEqual([]);
+  });
+
   it('stays pending after submission until the payout account is approved', () => {
     const view = supplierVerificationState({
       ...verifiedAccount,

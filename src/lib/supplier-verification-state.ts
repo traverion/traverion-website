@@ -100,9 +100,10 @@ export function supplierVerificationState(
 
   let status: SupplierVerificationStatus;
   if (payoutAccountVerified) status = 'verified';
+  else if (company === 'pending' && submittedForReview && !feedback) status = 'verification_pending';
   else if (!started) status = 'not_verified';
   else if (providerNeedsInput) status = 'action_required';
-  else if ((company === 'pending' && submittedForReview) || details) status = 'verification_pending';
+  else if (details) status = 'verification_pending';
   else status = 'action_required';
 
   const copy = COPY[status];
