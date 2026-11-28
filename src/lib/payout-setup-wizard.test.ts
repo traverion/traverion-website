@@ -129,6 +129,58 @@ describe('ownership percent validation', () => {
     expect(ownershipPercentForDraft('33.5', false)).toBe('');
   });
 
+  it('keeps explicit role answers and ignores untouched defaults', () => {
+    const fresh = mergeServerPayoutWizardDraft(
+      emptyPayoutWizardDraft(),
+      {
+        version: 1,
+        step: 'business',
+        rep: { is_director: true, is_owner: false, percent_ownership: '' },
+        markers: { businessSavedAt: '2026-01-02T00:00:00.000Z' },
+      },
+      { serverUpdatedAt: '2026-01-03T00:00:00.000Z' }
+    );
+    expect(fresh.rep_director_answered).toBe(false);
+    expect(fresh.rep_owner_answered).toBe(false);
+
+    const chosen = mergeServerPayoutWizardDraft(
+      emptyPayoutWizardDraft(),
+      {
+        version: 1,
+        step: 'business',
+        rep: {
+          is_director: false,
+          is_owner: true,
+          percent_ownership: '33.5',
+          director_answered: true,
+          owner_answered: true,
+        },
+        markers: {},
+      },
+      { serverUpdatedAt: '2026-01-03T00:00:00.000Z' }
+    );
+    expect(chosen.rep_is_director).toBe(false);
+    expect(chosen.rep_is_owner).toBe(true);
+    expect(chosen.rep_percent_ownership).toBe('33.5');
+    expect(chosen.rep_director_answered).toBe(true);
+    expect(chosen.rep_owner_answered).toBe(true);
+
+    const completed = mergeServerPayoutWizardDraft(
+      emptyPayoutWizardDraft(),
+      {
+        version: 1,
+        step: 'business',
+        rep: { is_director: true, is_owner: false },
+        markers: { representativeSavedAt: '2026-01-02T00:00:00.000Z' },
+      },
+      { serverUpdatedAt: '2026-01-03T00:00:00.000Z' }
+    );
+    expect(completed.rep_director_answered).toBe(true);
+    expect(completed.rep_owner_answered).toBe(true);
+    expect(completed.rep_is_director).toBe(true);
+    expect(completed.rep_is_owner).toBe(false);
+  });
+
   it('requires ownership when representative is an owner', () => {
     const draft = emptyPayoutWizardDraft({
       rep_first_name: 'Ada',

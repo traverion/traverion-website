@@ -785,7 +785,9 @@ export default function SupplierOnboardingFlow({
     }
     if (screen === 'director') {
       const errors: Record<string, string> = {};
-      if (isCompany && draft.rep_is_owner) {
+      if (!draft.rep_director_answered) errors['rep-director'] = 'Choose yes or no.';
+      if (!draft.rep_owner_answered) errors['rep-owner'] = 'Choose yes or no.';
+      if (isCompany && draft.rep_owner_answered && draft.rep_is_owner) {
         const percentErr = validateOwnershipPercent(draft.rep_percent_ownership, { required: true });
         if (percentErr) errors['rep-share'] = percentErr;
       }
@@ -798,6 +800,8 @@ export default function SupplierOnboardingFlow({
         ...draftRef.current,
         rep_is_director: draft.rep_is_director,
         rep_is_owner: draft.rep_is_owner,
+        rep_director_answered: true,
+        rep_owner_answered: true,
         rep_percent_ownership: ownershipPercentForDraft(draft.rep_percent_ownership, draft.rep_is_owner),
         representativeSavedAt: new Date().toISOString(),
       };
@@ -1286,6 +1290,8 @@ export default function SupplierOnboardingFlow({
     lastName: draft.rep_last_name,
     repDob,
     isCompany,
+    directorAnswered: draft.rep_director_answered,
+    ownerAnswered: draft.rep_owner_answered,
     owns: draft.rep_is_owner,
     shareInput: draft.rep_percent_ownership,
     others,
@@ -1487,48 +1493,57 @@ export default function SupplierOnboardingFlow({
                 <p className="supplier-onboarding-field__label">Is this person a director?</p>
                 <Choice
                   label="Is this person a director?"
-                  value={draft.rep_is_director ? 'yes' : 'no'}
-                  yes="Yes, a director"
-                  no="No"
-                  onChange={(yes) => { draftEdited.current = true; setDraft((current) => ({ ...current, rep_is_director: yes })); }}
+                  value={draft.rep_director_answered ? (draft.rep_is_director ? 'yes' : 'no') : ''}
+                  onChange={(yes) => {
+                    draftEdited.current = true;
+                    clearFieldError('rep-director');
+                    setDraft((current) => ({ ...current, rep_is_director: yes, rep_director_answered: true }));
+                  }}
                 />
+                {fieldErrors['rep-director'] ? <p className="supplier-onboarding-field__error">{fieldErrors['rep-director']}</p> : null}
               </div>
               <div className="supplier-onboarding-grid__wide" data-field="rep-owner">
                 <p className="supplier-onboarding-field__label">Do they own part of the company?</p>
                 <Choice
                   label="Do they own part of the company?"
-                  value={draft.rep_is_owner ? 'yes' : 'no'}
-                  yes="Yes, they own a share"
-                  no="No"
+                  value={draft.rep_owner_answered ? (draft.rep_is_owner ? 'yes' : 'no') : ''}
                   onChange={(yes) => {
                     draftEdited.current = true;
+                    clearFieldError('rep-owner');
                     if (!yes) clearFieldError('rep-share');
                     setDraft((current) => ({
                       ...current,
                       rep_is_owner: yes,
+                      rep_owner_answered: true,
                       rep_percent_ownership: yes ? current.rep_percent_ownership : '',
                     }));
                   }}
                 />
+                {fieldErrors['rep-owner'] ? <p className="supplier-onboarding-field__error">{fieldErrors['rep-owner']}</p> : null}
+                <div
+                  className={`supplier-onboarding-share${draft.rep_owner_answered && draft.rep_is_owner ? ' is-open' : ''}`}
+                  inert={!(draft.rep_owner_answered && draft.rep_is_owner) || undefined}
+                >
+                  <div className="supplier-onboarding-share__clip">
+                    <OnboardingField id="rep-share" label="Ownership percent" help="The share of the company this person owns. Use 100 if they own it outright." error={fieldErrors['rep-share']} className="supplier-onboarding-field--short">
+                      <OwnershipPercentField
+                        value={draft.rep_percent_ownership}
+                        invalid={Boolean(fieldErrors['rep-share'])}
+                        onChange={(next, error) => {
+                          draftEdited.current = true;
+                          setFieldErrors((current) => {
+                            const updated = { ...current };
+                            if (error) updated['rep-share'] = error;
+                            else delete updated['rep-share'];
+                            return updated;
+                          });
+                          setDraft((current) => ({ ...current, rep_percent_ownership: next }));
+                        }}
+                      />
+                    </OnboardingField>
+                  </div>
+                </div>
               </div>
-              {draft.rep_is_owner ? (
-                <OnboardingField id="rep-share" label="Ownership percent" help="The share of the company this person owns. Use 100 if they own it outright." error={fieldErrors['rep-share']} className="supplier-onboarding-field--short">
-                  <OwnershipPercentField
-                    value={draft.rep_percent_ownership}
-                    invalid={Boolean(fieldErrors['rep-share'])}
-                    onChange={(next, error) => {
-                      draftEdited.current = true;
-                      setFieldErrors((current) => {
-                        const updated = { ...current };
-                        if (error) updated['rep-share'] = error;
-                        else delete updated['rep-share'];
-                        return updated;
-                      });
-                      setDraft((current) => ({ ...current, rep_percent_ownership: next }));
-                    }}
-                  />
-                </OnboardingField>
-              ) : null}
             </div>
           ) : null}
           {screen === 'others' ? (
@@ -1666,6 +1681,8 @@ function screenReady(input: {
   lastName: string;
   repDob: string;
   isCompany: boolean;
+  directorAnswered: boolean;
+  ownerAnswered: boolean;
   owns: boolean;
   shareInput: string;
   others: boolean | null;
@@ -1693,6 +1710,7 @@ function screenReady(input: {
     );
   }
   if (input.screen === 'director') {
+    if (!input.directorAnswered || !input.ownerAnswered) return false;
     if (!(input.isCompany && input.owns)) return true;
     return validateOwnershipPercent(input.shareInput, { required: true }) == null;
   }
@@ -1824,14 +1842,14 @@ function OnboardingField({
 function Choice({
   label,
   value,
-  yes,
-  no,
+  yes = 'Yes',
+  no = 'No',
   onChange,
 }: {
   label: string;
   value: 'yes' | 'no' | '';
-  yes: string;
-  no: string;
+  yes?: string;
+  no?: string;
   onChange: (yes: boolean) => void;
 }) {
   return (
@@ -1846,6 +1864,7 @@ function Choice({
             className={`lc-choice supplier-onboarding-choice min-h-11 rounded-xl px-3.5 text-left text-sm font-semibold text-ink ${selected ? 'lc-choice--selected' : ''}`}
             aria-checked={selected}
             data-selected={selected ? 'true' : 'false'}
+            onMouseDown={(event) => event.preventDefault()}
             onClick={() => onChange(isYes)}
           >
             <span className="supplier-onboarding-choice__mark" aria-hidden />

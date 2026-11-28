@@ -101,6 +101,9 @@ export type PayoutWizardDraft = {
   rep_is_owner: boolean;
   /** Company director flag. Collected explicitly; defaults on for companies until the supplier changes it. */
   rep_is_director: boolean;
+  /** The supplier chose Yes or No. A stored default is not an answer. */
+  rep_director_answered: boolean;
+  rep_owner_answered: boolean;
   /** Supplier agreed Traverion may send the verified company record and this person’s identity. */
   verification_consent: boolean;
   /** Published Partner Terms of Service version the supplier accepted, or null. */
@@ -459,6 +462,8 @@ export function emptyPayoutWizardDraft(
     // Never assume the representative owns shares — collect ownership explicitly.
     rep_is_owner: false,
     rep_is_director: true,
+    rep_director_answered: false,
+    rep_owner_answered: false,
     verification_consent: false,
     supplier_terms_version: null,
     supplier_terms_accepted_at: null,
@@ -676,6 +681,8 @@ export function toServerPayoutWizardDraft(draft: PayoutWizardDraft): Record<stri
       title: draft.rep_title,
       is_owner: draft.rep_is_owner,
       is_director: draft.rep_is_director,
+      director_answered: draft.rep_director_answered,
+      owner_answered: draft.rep_owner_answered,
       verification_consent: draft.verification_consent,
       percent_ownership: ownershipPercentForDraft(draft.rep_percent_ownership, draft.rep_is_owner),
       dob_year: dobYear(draft.rep_dob),
@@ -741,6 +748,46 @@ export function serverDraftSupersedesLocal(
   if (!Number.isFinite(serverMs)) return false;
   const localMs = localUpdatedAt ? Date.parse(localUpdatedAt) : NaN;
   return !Number.isFinite(localMs) || serverMs > localMs;
+}
+
+function savedStep(value: unknown): boolean {
+  return typeof value === 'string' && value.length > 0;
+}
+
+/**
+ * Older drafts stored the director default without a choice. A false flag, or a
+ * completed representative step, is an explicit answer.
+ */
+export function inferDirectorAnswered(
+  rep: Record<string, unknown>,
+  markers: Record<string, unknown>
+): boolean {
+  if (typeof rep.director_answered === 'boolean') return rep.director_answered;
+  if (savedStep(markers.representativeSavedAt)) return true;
+  return rep.is_director === false;
+}
+
+/** A true owner flag, a saved percentage, or a completed step is an explicit answer. */
+export function inferOwnerAnswered(
+  rep: Record<string, unknown>,
+  markers: Record<string, unknown>
+): boolean {
+  if (typeof rep.owner_answered === 'boolean') return rep.owner_answered;
+  if (savedStep(markers.representativeSavedAt)) return true;
+  if (rep.is_owner === true) return true;
+  const percent = typeof rep.percent_ownership === 'string' ? parseOwnershipPercent(rep.percent_ownership) : null;
+  return percent != null && percent > 0;
+}
+
+function answeredFlag(
+  explicit: unknown,
+  inferred: boolean,
+  local: boolean,
+  serverSupersedes: boolean
+): boolean {
+  if (typeof explicit === 'boolean') return explicit;
+  if (serverSupersedes) return inferred;
+  return local || inferred;
 }
 
 /** A reset draft has no saved-step markers and still sits on the first step. */
@@ -831,6 +878,18 @@ export function mergeServerPayoutWizardDraft(
     rep_title: text(rep.title, local.rep_title),
     rep_is_owner: flag(rep.is_owner, serverSupersedes ? false : local.rep_is_owner),
     rep_is_director: flag(rep.is_director, serverSupersedes ? true : local.rep_is_director),
+    rep_director_answered: answeredFlag(
+      rep.director_answered,
+      inferDirectorAnswered(rep, markers),
+      local.rep_director_answered,
+      serverSupersedes
+    ),
+    rep_owner_answered: answeredFlag(
+      rep.owner_answered,
+      inferOwnerAnswered(rep, markers),
+      local.rep_owner_answered,
+      serverSupersedes
+    ),
     verification_consent: flag(
       rep.verification_consent,
       serverSupersedes ? false : local.verification_consent

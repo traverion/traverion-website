@@ -10770,13 +10770,64 @@ details:not([open]) > :not(summary) {
   background: radial-gradient(circle, #073b83 0 42%, #fff 46%);
 }
 
-.supplier-onboarding-choices .lc-choice:hover:not(:disabled) {
-  border-color: rgba(7, 59, 131, 0.45);
+.listing-creation-workspace .supplier-onboarding-choices .lc-choice,
+.supplier-onboarding-choices .lc-choice {
+  border-color: #e5e7eb;
+  background: #fff;
+  box-shadow: none;
 }
 
+.supplier-onboarding-choices .lc-choice:hover:not(:disabled):not(.lc-choice--selected) {
+  border-color: rgba(7, 59, 131, 0.4);
+  background: rgba(7, 59, 131, 0.04);
+  box-shadow: none;
+}
+
+.listing-creation-workspace .supplier-onboarding-choices .lc-choice--selected,
+.listing-creation-workspace .supplier-onboarding-choices .lc-choice--selected:hover,
+.supplier-onboarding-choices .lc-choice--selected,
+.supplier-onboarding-choices .lc-choice--selected:hover {
+  border-color: #073b83;
+  background: rgba(7, 59, 131, 0.06);
+  box-shadow: none;
+}
+
+.listing-creation-workspace .supplier-onboarding-choices .lc-choice:focus,
+.listing-creation-workspace .supplier-onboarding-choices .lc-choice:focus-within,
+.supplier-onboarding-choices .lc-choice:focus,
+.supplier-onboarding-choices .lc-choice:focus-within {
+  outline: none;
+}
+
+.listing-creation-workspace .supplier-onboarding-choices .lc-choice:focus-visible,
 .supplier-onboarding-choices .lc-choice:focus-visible {
   outline: 2px solid #073b83;
   outline-offset: 2px;
+}
+
+.supplier-onboarding-share {
+  display: grid;
+  grid-template-rows: 0fr;
+  transition: grid-template-rows 160ms ease;
+}
+
+.supplier-onboarding-share.is-open {
+  grid-template-rows: 1fr;
+}
+
+.supplier-onboarding-share__clip {
+  min-height: 0;
+  overflow: hidden;
+  opacity: 0;
+  transition: opacity 160ms ease;
+}
+
+.supplier-onboarding-share.is-open .supplier-onboarding-share__clip {
+  opacity: 1;
+}
+
+.supplier-onboarding-share.is-open .supplier-onboarding-field {
+  margin-top: 0.85rem;
 }
 
 .supplier-onboarding-field--short {
@@ -10820,7 +10871,9 @@ details:not([open]) > :not(summary) {
   .supplier-onboarding-help__tip,
   .supplier-onboarding-choice,
   .supplier-onboarding-choice__mark,
-  .supplier-onboarding-choices .lc-choice {
+  .supplier-onboarding-choices .lc-choice,
+  .supplier-onboarding-share,
+  .supplier-onboarding-share__clip {
     transition: none;
     animation: none;
   }

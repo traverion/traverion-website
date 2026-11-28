@@ -44,7 +44,7 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     group: 'Identity',
     phase: 'representative',
     title: 'Role and ownership',
-    body: 'Whether this person is a director, and whether they own part of the company.',
+    body: 'Confirm this person\'s role and ownership in the company.',
   },
   {
     id: 'ownership',
