@@ -88,6 +88,28 @@ export function computeAnchoredPopoverBox(params: {
 }
 
 /**
+ * Date field calendar. Always opens below the input, left-aligned, and never flips
+ * upward. Height is capped to the space above the footer so the panel can scroll.
+ */
+export function computeDateFieldPopover(params: {
+  anchorRect: AnchorRectLike;
+  viewportWidth: number;
+  /** Viewport bottom already reduced by the fixed footer, if one is visible. */
+  viewportHeight: number;
+  preferredWidth: number;
+  gap?: number;
+  edge?: number;
+}): { top: number; left: number; width: number; maxHeight: number } {
+  const gap = params.gap ?? 8;
+  const edge = params.edge ?? 8;
+  const top = params.anchorRect.bottom + gap;
+  const left = Math.max(edge, params.anchorRect.left);
+  const width = Math.max(1, Math.min(params.preferredWidth, params.viewportWidth - left - edge));
+  const maxHeight = Math.max(0, params.viewportHeight - top - edge);
+  return { top, left, width, maxHeight };
+}
+
+/**
  * Compact action / suggestion menu box in viewport coordinates.
  * Always stays a fixed popover (no mobile sheet). Flips above when space below
  * is insufficient. Use align: 'end' for kebab menus tied to a trigger's right edge.

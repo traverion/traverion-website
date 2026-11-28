@@ -24,7 +24,7 @@ import {
   DOB_MIN_AGE_YEARS,
   type IsoDobParts,
 } from '../../lib/date-of-birth';
-import { computeAnchoredPopoverBox } from '../../lib/anchored-popover';
+import { computeDateFieldPopover } from '../../lib/anchored-popover';
 
 const WEEKDAYS = ['Mo', 'Tu', 'We', 'Th', 'Fr', 'Sa', 'Su'] as const;
 const MONTHS = [
@@ -207,6 +207,16 @@ function footerInset(): number {
   return Math.max(0, window.innerHeight - rect.top);
 }
 
+function scrollParent(el: HTMLElement): HTMLElement | null {
+  let node = el.parentElement;
+  while (node) {
+    const style = getComputedStyle(node);
+    if (/(auto|scroll)/.test(style.overflowY) && node.scrollHeight > node.clientHeight + 1) return node;
+    node = node.parentElement;
+  }
+  return document.scrollingElement instanceof HTMLElement ? document.scrollingElement : null;
+}
+
 /**
  * Traverion date-of-birth field. Typed dates use DD/MM/YYYY.
  * The stored value remains ISO `YYYY-MM-DD`.
@@ -232,8 +242,7 @@ export default function DateOfBirthPicker({
   const panelRef = useRef<HTMLDivElement>(null);
   const openedRef = useRef(false);
   const panelId = useId();
-  const [box, setBox] = useState<ReturnType<typeof computeAnchoredPopoverBox> | null>(null);
-  const [sheetInset, setSheetInset] = useState(0);
+  const [box, setBox] = useState<ReturnType<typeof computeDateFieldPopover> | null>(null);
 
   const minParts = useMemo(() => minSelectableDob(), []);
   const maxParts = useMemo(() => latestDobMeetingMinAge(minAge), [minAge]);
@@ -263,18 +272,29 @@ export default function DateOfBirthPicker({
   const reposition = useCallback(() => {
     const el = rootRef.current;
     if (!el || !open) return;
-    const rect = el.getBoundingClientRect();
     const inset = footerInset();
-    const measured = panelRef.current?.getBoundingClientRect().height ?? 372;
-    setSheetInset(inset);
+    const footerTop = window.innerHeight - inset;
+    let rect = el.getBoundingClientRect();
+    const usable = 240;
+    let space = footerTop - rect.bottom - 16;
+    if (space < usable) {
+      const scroller = scrollParent(el);
+      if (scroller) {
+        const remaining = scroller.scrollHeight - scroller.clientHeight - scroller.scrollTop;
+        const delta = Math.min(usable - space, remaining);
+        if (delta > 1) {
+          scroller.style.overflowAnchor = 'none';
+          scroller.scrollTop += delta;
+          rect = el.getBoundingClientRect();
+        }
+      }
+    }
     setBox(
-      computeAnchoredPopoverBox({
+      computeDateFieldPopover({
         anchorRect: rect,
         viewportWidth: window.innerWidth,
-        viewportHeight: Math.max(160, window.innerHeight - inset),
+        viewportHeight: footerTop,
         preferredWidth: Math.max(rect.width, 384),
-        estimatedHeight: measured,
-        sheetMaxWidth: 639,
       })
     );
   }, [open]);
@@ -339,7 +359,11 @@ export default function DateOfBirthPicker({
     document.addEventListener('touchstart', onPointer, { passive: true });
     window.addEventListener('resize', onResize);
     window.addEventListener('scroll', onResize, true);
+    const scroller = rootRef.current ? scrollParent(rootRef.current) : null;
+    const observer = new ResizeObserver(() => reposition());
+    if (scroller) observer.observe(scroller);
     return () => {
+      observer.disconnect();
       document.removeEventListener('keydown', onKey);
       document.removeEventListener('mousedown', onPointer);
       document.removeEventListener('touchstart', onPointer);
@@ -415,7 +439,6 @@ export default function DateOfBirthPicker({
 
   const typedParts = parseDobNumeric(text);
   const completeInvalid = text.length === 10 && (!typedParts || !canSelect(typedParts));
-  const isSheet = box?.mode === 'sheet';
 
   const panel =
     open && box ? (
@@ -426,24 +449,17 @@ export default function DateOfBirthPicker({
         aria-modal="true"
         aria-label="Choose date of birth"
         tabIndex={-1}
-        className={[
-          'tv-dob-picker__panel',
-          isSheet ? 'tv-dob-picker__panel--sheet' : 'tv-dob-picker__panel--popover',
-        ].join(' ')}
-        style={
-          isSheet
-            ? { bottom: sheetInset, maxHeight: `min(32rem, calc(100dvh - ${sheetInset + 16}px))` }
-            : {
-                position: 'fixed',
-                top: box.top,
-                left: box.left,
-                width: box.width,
-                maxHeight: box.maxHeight,
-                zIndex: 80,
-              }
-        }
+        className="tv-dob-picker__panel tv-dob-picker__panel--popover"
+        style={{
+          position: 'fixed',
+          top: box.top,
+          left: box.left,
+          width: box.width,
+          maxHeight: box.maxHeight,
+          boxSizing: 'border-box',
+          zIndex: 80,
+        }}
       >
-        {isSheet ? <div className="tv-dob-picker__sheet-handle" aria-hidden /> : null}
         <div className="tv-dob-picker__toolbar">
           <button type="button" className="tv-dob-picker__nav" aria-label="Previous month" onClick={() => shiftMonth(-1)}>
             <ChevronLeft className="h-4 w-4" aria-hidden />
@@ -533,7 +549,7 @@ export default function DateOfBirthPicker({
         />
         <button
           type="button"
-          className="tv-dob-picker__calendar"
+          className="tv-dob-picker__calendar no-lux-interaction"
           disabled={disabled}
           aria-label="Open calendar"
           aria-haspopup="dialog"
@@ -546,19 +562,7 @@ export default function DateOfBirthPicker({
         </button>
       </div>
       <input type="hidden" name={id ? `${id}-iso` : undefined} value={value} readOnly />
-      {typeof document !== 'undefined' && panel
-        ? createPortal(
-            isSheet ? (
-              <div className="tv-dob-picker__sheet-root" role="presentation">
-                <button type="button" className="tv-dob-picker__backdrop" aria-label="Close calendar" onClick={close} />
-                {panel}
-              </div>
-            ) : (
-              panel
-            ),
-            document.body
-          )
-        : null}
+      {typeof document !== 'undefined' && panel ? createPortal(panel, document.body) : null}
     </div>
   );
 }

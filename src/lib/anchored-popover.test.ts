@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { computeAnchoredActionMenuBox, computeAnchoredPopoverBox } from './anchored-popover';
+import { computeAnchoredActionMenuBox, computeAnchoredPopoverBox, computeDateFieldPopover } from './anchored-popover';
 
 function rect(x: number, y: number, w: number, h: number): DOMRect {
   return {
@@ -14,6 +14,43 @@ function rect(x: number, y: number, w: number, h: number): DOMRect {
     toJSON: () => ({}),
   };
 }
+
+describe('computeDateFieldPopover', () => {
+  it('opens below the field, left-aligned, and never flips upward', () => {
+    const box = computeDateFieldPopover({
+      anchorRect: rect(40, 700, 280, 44),
+      viewportWidth: 1280,
+      viewportHeight: 760,
+      preferredWidth: 384,
+    });
+    expect(box.top).toBe(752);
+    expect(box.left).toBe(40);
+    expect(box.width).toBe(384);
+    expect(box.maxHeight).toBe(0);
+  });
+
+  it('shrinks to the space above the footer and the right edge', () => {
+    const low = computeDateFieldPopover({
+      anchorRect: rect(16, 620, 350, 48),
+      viewportWidth: 390,
+      viewportHeight: 744,
+      preferredWidth: 384,
+    });
+    expect(low.left).toBe(16);
+    expect(low.top).toBe(676);
+    expect(low.width).toBe(366);
+    expect(low.maxHeight).toBe(60);
+    const room = computeDateFieldPopover({
+      anchorRect: rect(24, 180, 320, 44),
+      viewportWidth: 1440,
+      viewportHeight: 820,
+      preferredWidth: 384,
+    });
+    expect(room.top).toBe(232);
+    expect(room.left).toBe(24);
+    expect(room.maxHeight).toBe(580);
+  });
+});
 
 describe('computeAnchoredPopoverBox', () => {
   it('uses a sheet on narrow viewports', () => {
