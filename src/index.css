@@ -10826,8 +10826,80 @@ details:not([open]) > :not(summary) {
   opacity: 1;
 }
 
-.supplier-onboarding-share.is-open .supplier-onboarding-field {
+.supplier-onboarding-share.is-open .supplier-onboarding-field,
+.supplier-onboarding-share.is-open .supplier-onboarding-owners {
   margin-top: 0.85rem;
+}
+
+.supplier-onboarding-note {
+  margin: 0.55rem 0 0;
+  color: #71717a;
+  font-size: 0.8125rem;
+  line-height: 1.45;
+}
+
+.supplier-onboarding-owner + .supplier-onboarding-owner {
+  margin-top: 1rem;
+  padding-top: 1rem;
+  border-top: 1px solid #e6eaf0;
+}
+
+.supplier-onboarding-owner__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.7rem;
+}
+
+.supplier-onboarding-owner__head p {
+  margin: 0;
+  color: #18181b;
+  font-size: 0.8125rem;
+  font-weight: 700;
+}
+
+.supplier-onboarding-owner__remove,
+.supplier-onboarding-owner__add {
+  min-height: 2.25rem;
+}
+
+.supplier-onboarding-owner__remove {
+  border: 0;
+  background: transparent;
+  color: #9f1239;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.supplier-onboarding-owner__remove:focus-visible,
+.supplier-onboarding-owner__add:focus-visible {
+  outline: 2px solid #073b83;
+  outline-offset: 2px;
+}
+
+.supplier-onboarding-owner__add {
+  margin-top: 0.9rem;
+}
+
+.supplier-onboarding-control {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  margin-top: 0.15rem;
+  color: #18181b;
+  font-size: 0.875rem;
+  font-weight: 600;
+}
+
+.supplier-onboarding-control input {
+  width: 1rem;
+  height: 1rem;
+  accent-color: #073b83;
+}
+
+.supplier-onboarding-control input:focus:not(:focus-visible) {
+  outline: none;
 }
 
 .supplier-onboarding-field--short {

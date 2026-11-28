@@ -65,7 +65,7 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     group: 'Identity',
     phase: 'representative',
     title: 'Other owners',
-    body: 'Add anyone else who owns 25% or more.',
+    body: 'Add anyone else who owns 25% or more, directly or indirectly, or who controls the company.',
   },
   {
     id: 'owner',

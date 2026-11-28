@@ -77,6 +77,8 @@ export type PayoutBeneficialOwnerDraft = {
   dob: string;
   email: string;
   percent_ownership: string;
+  /** True when this person controls the company without holding 25% or more. */
+  controls: boolean;
 };
 
 export type PayoutWizardDraft = {
@@ -115,6 +117,8 @@ export type PayoutWizardDraft = {
   rep_person_id: string;
   /** Extra beneficial owners — separate from company directors and from the representative. */
   beneficial_owners: PayoutBeneficialOwnerDraft[];
+  /** Null until the supplier says whether anyone else owns 25% or more, or controls the company. */
+  other_owners: boolean | null;
   tos_accepted: boolean;
   payment_cycle: '' | 'monthly' | 'biweekly';
   payout_threshold_min: string;
@@ -431,6 +435,7 @@ export function emptyBeneficialOwner(
     dob: '',
     email: '',
     percent_ownership: '',
+    controls: false,
     ...partial,
   };
 }
@@ -481,6 +486,7 @@ export function emptyPayoutWizardDraft(
     bankLast4: null,
     preferencesSavedAt: null,
     wizardCompletedAt: null,
+    other_owners: null,
     updatedAt: new Date().toISOString(),
     ...rest,
     beneficial_owners: owners,
@@ -694,7 +700,9 @@ export function toServerPayoutWizardDraft(draft: PayoutWizardDraft): Record<stri
       email: o.email,
       percent_ownership: ownershipPercentForDraft(o.percent_ownership, true),
       dob_year: dobYear(o.dob),
+      controls: o.controls,
     })),
+    other_owners: draft.other_owners,
     tos_accepted_intent: draft.tos_accepted,
     stripe_auth_acknowledged: draft.stripeAuthAcknowledged,
     payment_cycle: draft.payment_cycle,
@@ -777,6 +785,18 @@ export function inferOwnerAnswered(
   if (rep.is_owner === true) return true;
   const percent = typeof rep.percent_ownership === 'string' ? parseOwnershipPercent(rep.percent_ownership) : null;
   return percent != null && percent > 0;
+}
+
+function readOtherOwners(
+  value: unknown,
+  ownerCount: number,
+  local: boolean | null,
+  serverSupersedes: boolean
+): boolean | null {
+  if (typeof value === 'boolean') return value;
+  if (ownerCount > 0) return true;
+  if (serverSupersedes) return null;
+  return local;
 }
 
 function answeredFlag(
@@ -923,10 +943,12 @@ export function mergeServerPayoutWizardDraft(
               last_name: typeof o.last_name === 'string' ? o.last_name : '',
               email: typeof o.email === 'string' ? o.email : '',
               percent_ownership: typeof o.percent_ownership === 'string' ? o.percent_ownership : '',
+              controls: o.controls === true,
               dob: serverSupersedes ? '' : (existing?.dob ?? ''),
             });
           })
         : local.beneficial_owners,
+    other_owners: readOtherOwners(server.other_owners, ownersRaw.length, local.other_owners, serverSupersedes),
     tos_accepted: flag(server.tos_accepted_intent, serverSupersedes ? false : local.tos_accepted),
     stripeAuthAcknowledged: flag(
       server.stripe_auth_acknowledged,
@@ -1125,6 +1147,63 @@ export function validateBeneficialOwners(draft: PayoutWizardDraft): string | nul
     return `Ownership adds up to ${total}%. Total declared ownership cannot exceed 100%.`;
   }
   return null;
+}
+
+/** People at or above this share, directly or indirectly, are beneficial owners. */
+export const BENEFICIAL_OWNERSHIP_THRESHOLD = 25;
+
+/**
+ * Step 6. Yes requires each additional person to meet the 25% threshold
+ * (including indirect ownership) or to control the company. Combined
+ * ownership, including the representative, cannot exceed 100%.
+ */
+export function otherOwnersIssues(input: {
+  otherOwners: boolean | null;
+  repIsOwner: boolean;
+  repPercent: string;
+  repFirst: string;
+  repLast: string;
+  owners: PayoutBeneficialOwnerDraft[];
+}): Record<string, string> {
+  if (input.otherOwners == null) return { 'other-owners': 'Choose yes or no.' };
+  if (!input.otherOwners) return {};
+  if (input.owners.length === 0) return { 'other-owners': 'Add the owner.' };
+  const errors: Record<string, string> = {};
+  let declared = 0;
+  if (input.repIsOwner) {
+    const repShare = parseOwnershipPercent(input.repPercent);
+    if (repShare == null || repShare <= 0) {
+      errors['other-owners'] = 'Enter the representative’s ownership before adding other owners.';
+    } else {
+      declared += repShare;
+    }
+  }
+  const repName = `${input.repFirst} ${input.repLast}`.trim().toLowerCase();
+  for (const owner of input.owners) {
+    const key = owner.id;
+    if (!owner.first_name.trim()) errors[`owner-${key}-first`] = 'Enter the first name.';
+    if (!owner.last_name.trim()) errors[`owner-${key}-last`] = 'Enter the last name.';
+    const name = `${owner.first_name} ${owner.last_name}`.trim().toLowerCase();
+    if (repName && name === repName) errors[`owner-${key}-first`] = 'This person is already the representative.';
+    const dobErr = validateIsoDob(owner.dob, { required: true });
+    if (dobErr) errors[`owner-${key}-dob`] = dobErr;
+    const percentErr = validateOwnershipPercent(owner.percent_ownership, { required: true });
+    if (percentErr) {
+      errors[`owner-${key}-share`] = percentErr;
+      continue;
+    }
+    const share = parseOwnershipPercent(owner.percent_ownership) ?? 0;
+    if (share < BENEFICIAL_OWNERSHIP_THRESHOLD && !owner.controls) {
+      errors[`owner-${key}-share`] =
+        'Enter at least 25%, including indirect ownership, or confirm that this person controls the company.';
+    }
+    declared += share;
+  }
+  const total = Math.round(declared * 100) / 100;
+  if (total > 100) {
+    errors['other-owners'] = `Ownership adds up to ${total}%. Together with the representative, declared ownership cannot exceed 100%.`;
+  }
+  return errors;
 }
 
 export function validatePayoutWizardRepresentative(draft: PayoutWizardDraft): string | null {

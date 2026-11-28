@@ -20,6 +20,7 @@ import {
   summarizePayoutWizardLocalProgress,
   toServerPayoutWizardDraft,
   traverionBusinessVerificationLabel,
+  otherOwnersIssues,
   validateBeneficialOwners,
   validateIban,
   validateOwnershipPercent,
@@ -251,6 +252,52 @@ describe('ownership percent validation', () => {
         ],
       })
     ).toMatch(/cannot exceed 100/i);
+  });
+
+  it('checks other owners against the representative and the 25% threshold', () => {
+    const base = {
+      otherOwners: true as boolean | null,
+      repIsOwner: true,
+      repPercent: '40',
+      repFirst: 'Ada',
+      repLast: 'Lovelace',
+      owners: [
+        emptyBeneficialOwner({
+          id: 'grace',
+          first_name: 'Grace',
+          last_name: 'Hopper',
+          dob: '1985-05-05',
+          percent_ownership: '35',
+        }),
+      ],
+    };
+    expect(otherOwnersIssues(base)).toEqual({});
+    expect(otherOwnersIssues({ ...base, otherOwners: null })).toMatchObject({ 'other-owners': expect.any(String) });
+    expect(otherOwnersIssues({ ...base, otherOwners: false, owners: [] })).toEqual({});
+    expect(
+      otherOwnersIssues({
+        ...base,
+        owners: [{ ...base.owners[0], percent_ownership: '10', controls: false }],
+      })['owner-grace-share']
+    ).toMatch(/25%/);
+    expect(
+      otherOwnersIssues({
+        ...base,
+        owners: [{ ...base.owners[0], percent_ownership: '10', controls: true }],
+      })
+    ).toEqual({});
+    expect(
+      otherOwnersIssues({
+        ...base,
+        owners: [{ ...base.owners[0], percent_ownership: '70' }],
+      })['other-owners']
+    ).toMatch(/cannot exceed 100/);
+    expect(
+      otherOwnersIssues({
+        ...base,
+        owners: [{ ...base.owners[0], first_name: 'Ada', last_name: 'Lovelace' }],
+      })['owner-grace-first']
+    ).toMatch(/representative/);
   });
 
   it('allows representative without ownership and no owners', () => {

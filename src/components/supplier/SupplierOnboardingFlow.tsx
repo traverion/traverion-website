@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useConfirmPrompt } from '../feedback/useConfirmPrompt';
 import DateOfBirthPicker from './DateOfBirthPicker';
 import OnboardingDocumentCard from './OnboardingDocumentCard';
 import OnboardingStepper from './OnboardingStepper';
@@ -47,6 +48,7 @@ import {
   nextOwnershipPercentInput,
   ownershipPercentForDraft,
   parseOwnershipPercent,
+  otherOwnersIssues,
   parsePayoutWizardDob,
   savePayoutWizardDraft,
   suggestRepresentativeNameFromDirectors,
@@ -95,12 +97,6 @@ function finishSupplierSetupStep(
   });
 }
 
-type OwnerEntry = { first_name: string; last_name: string; dob: string; percent_ownership: string };
-
-function blankOwner(): OwnerEntry {
-  return { first_name: '', last_name: '', dob: '', percent_ownership: '' };
-}
-
 function ReviewSection({ title, detail, onEdit }: { title: string; detail: string; onEdit: () => void }) {
   return (
     <section className="supplier-review__section">
@@ -145,6 +141,46 @@ function writeRepresentativeDob(userId: string, value: string) {
   }
 }
 
+function ownerDobsKey(userId: string) {
+  return `traverion.onboarding.owner-dobs.${userId}`;
+}
+
+function readOwnerDobs(userId: string): Record<string, string> {
+  if (!userId || typeof window === 'undefined') return {};
+  try {
+    const raw = window.sessionStorage.getItem(ownerDobsKey(userId));
+    const parsed = raw ? (JSON.parse(raw) as Record<string, unknown>) : {};
+    return Object.fromEntries(
+      Object.entries(parsed).filter((entry): entry is [string, string] => {
+        return typeof entry[1] === 'string' && !validateIsoDob(entry[1], { required: true });
+      })
+    );
+  } catch {
+    return {};
+  }
+}
+
+function writeOwnerDob(userId: string, id: string, value: string) {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    const current = readOwnerDobs(userId);
+    if (validateIsoDob(value, { required: true })) delete current[id];
+    else current[id] = value;
+    window.sessionStorage.setItem(ownerDobsKey(userId), JSON.stringify(current));
+  } catch {
+    // The date stays in this view when storage is blocked.
+  }
+}
+
+function clearOwnerDobs(userId: string) {
+  if (!userId || typeof window === 'undefined') return;
+  try {
+    window.sessionStorage.removeItem(ownerDobsKey(userId));
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
 export default function SupplierOnboardingFlow({
   userId,
   profile,
@@ -164,12 +200,11 @@ export default function SupplierOnboardingFlow({
 }) {
   const [draft, setDraft] = useState<PayoutWizardDraft>(() => initialDraft(userId, profile));
   const [repDob, setRepDob] = useState(() => readRepresentativeDob(userId));
+  const { ask, dialog } = useConfirmPrompt();
   useEffect(() => {
     if (!userId) return;
     setRepDob((current) => current || readRepresentativeDob(userId));
   }, [userId]);
-  const [owner, setOwner] = useState<OwnerEntry>(blankOwner);
-  const [others, setOthers] = useState<boolean | null>(null);
   const [iban, setIban] = useState('');
   const [companyLegal, setCompanyLegal] = useState(profile?.company_legal_name ?? '');
   const [companyReg, setCompanyReg] = useState(profile?.company_registration_number ?? '');
@@ -185,7 +220,6 @@ export default function SupplierOnboardingFlow({
   const [busy, setBusy] = useState(false);
   const [documentBusy, setDocumentBusy] = useState(false);
   const booted = useRef(false);
-  const ownerHydrated = useRef(false);
   const submitting = useRef(false);
   const finalizing = useRef(false);
   const navLock = useRef(false);
@@ -218,32 +252,18 @@ export default function SupplierOnboardingFlow({
       identityOpen: flags.identityOpen,
       owns: draft.rep_is_owner,
       share,
-      others,
-      hasExtraOwner: Boolean(owner.first_name.trim()),
+      others: draft.other_owners,
+      hasExtraOwner: draft.beneficial_owners.some((row) => row.first_name.trim().length > 0),
       bankOpen: flags.bankOpen,
       termsOpen: flags.termsOpen,
     }),
-    [isCompany, hasFile, profile?.verification_status, flags, draft.rep_is_owner, share, others, owner.first_name]
+    [isCompany, hasFile, profile?.verification_status, flags, draft.rep_is_owner, share, draft.other_owners, draft.beneficial_owners]
   );
   const visible = useMemo(() => visibleSupplierOnboardingScreens(visibility), [visibility]);
   const snapshot = useMemo(() => supplierOnboardingSnapshot(profile), [profile]);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   screenRef.current = screen;
-
-  useEffect(() => {
-    if (ownerHydrated.current) return;
-    const row = draft.beneficial_owners[0];
-    if (!row?.first_name.trim() && !row?.last_name.trim()) return;
-    ownerHydrated.current = true;
-    setOwner({
-      first_name: row.first_name,
-      last_name: row.last_name,
-      dob: '',
-      percent_ownership: row.percent_ownership,
-    });
-    setOthers(true);
-  }, [draft.beneficial_owners]);
 
   useEffect(() => {
     if (companyEdited.current || !profile) return;
@@ -795,7 +815,8 @@ export default function SupplierOnboardingFlow({
         revealFieldErrors(errors);
         return;
       }
-      if (isCompany && draft.rep_is_owner && share === 100) setOthers(false);
+      const soleOwner = isCompany && draft.rep_is_owner && share === 100;
+      if (soleOwner) clearOwnerDobs(userId);
       const updated = {
         ...draftRef.current,
         rep_is_director: draft.rep_is_director,
@@ -804,52 +825,46 @@ export default function SupplierOnboardingFlow({
         rep_owner_answered: true,
         rep_percent_ownership: ownershipPercentForDraft(draft.rep_percent_ownership, draft.rep_is_owner),
         representativeSavedAt: new Date().toISOString(),
+        ...(soleOwner ? { other_owners: false as const, beneficial_owners: [] } : {}),
       };
       draftRef.current = updated;
       setDraft(updated);
       await advance('director', {
         owns: draft.rep_is_owner,
         share,
-        others: isCompany && draft.rep_is_owner && share === 100 ? false : others,
+        others: soleOwner ? false : draft.other_owners,
       });
       return;
     }
     if (screen === 'others') {
-      if (others == null) {
-        revealFieldErrors({ 'other-owners': 'Choose yes or no.' });
+      const errors = otherOwnersIssues({
+        otherOwners: draft.other_owners,
+        repIsOwner: draft.rep_is_owner,
+        repPercent: draft.rep_percent_ownership,
+        repFirst: draft.rep_first_name,
+        repLast: draft.rep_last_name,
+        owners: draft.beneficial_owners,
+      });
+      if (Object.keys(errors).length > 0) {
+        revealFieldErrors(errors);
         return;
       }
-      if (others) {
-        const percentErr = validateOwnershipPercent(owner.percent_ownership, { required: true });
-        const dobErr = validateIsoDob(owner.dob, { required: true });
-        const errors: Record<string, string> = {};
-        if (!owner.first_name.trim()) errors['owner-first'] = 'Enter the first name.';
-        if (!owner.last_name.trim()) errors['owner-last'] = 'Enter the last name.';
-        if (dobErr) errors['owner-dob'] = dobErr;
-        if (percentErr || parseOwnershipPercent(owner.percent_ownership) == null || (parseOwnershipPercent(owner.percent_ownership) ?? 0) <= 0) {
-          errors['owner-share'] = percentErr ?? 'Enter an ownership percentage greater than 0 and up to 100.';
-        }
-        if (Object.keys(errors).length > 0) {
-          revealFieldErrors(errors);
-          return;
-        }
-        setDraft((current) => {
-          const updated = {
-            ...current,
-            beneficial_owners: [
-              emptyBeneficialOwner({
-                first_name: owner.first_name.trim(),
-                last_name: owner.last_name.trim(),
-                percent_ownership: ownershipPercentForDraft(owner.percent_ownership, true),
-                dob: '',
-              }),
-            ],
-          };
-          draftRef.current = updated;
-          return updated;
-        });
-      }
-      await advance('others', { others, hasExtraOwner: others });
+      const kept = draft.other_owners
+        ? draft.beneficial_owners.map((row) => ({
+            ...row,
+            first_name: row.first_name.trim(),
+            last_name: row.last_name.trim(),
+            percent_ownership: ownershipPercentForDraft(row.percent_ownership, true),
+          }))
+        : [];
+      if (!draft.other_owners) clearOwnerDobs(userId);
+      const updated = { ...draftRef.current, other_owners: draft.other_owners, beneficial_owners: kept };
+      draftRef.current = updated;
+      setDraft(updated);
+      await advance('others', {
+        others: draft.other_owners,
+        hasExtraOwner: kept.some((row) => row.first_name.length > 0),
+      });
       return;
     }
     if (screen === 'bank') {
@@ -953,28 +968,29 @@ export default function SupplierOnboardingFlow({
       },
     });
     if (!person.success) return fail(connectOnboardingUserMessage(person.error));
-    if (others && owner.first_name.trim()) {
-      const ownerDob = parsePayoutWizardDob(owner.dob);
-      const ownerShare = parseOwnershipPercent(owner.percent_ownership);
-      if (!ownerDob || ownerShare == null) {
-        return fail('Check the additional owner’s date of birth and share, then try again.');
-      }
-      const owners = await invokeConnectSupplierOnboarding('submit_beneficial_owners', {
-        owners: [
-          {
-            first_name: owner.first_name.trim(),
-            last_name: owner.last_name.trim(),
-            dob: ownerDob,
-            percent_ownership: ownerShare,
-            address: {
-              line1: (profile?.address_street ?? '').trim(),
-              city: (profile?.address_city ?? '').trim(),
-              postal_code: (profile?.address_postal_code ?? '').trim(),
-              country,
-            },
+    const extraOwners = draft.other_owners ? draft.beneficial_owners.filter((row) => row.first_name.trim()) : [];
+    if (extraOwners.length > 0) {
+      const payload = [];
+      for (const row of extraOwners) {
+        const ownerDob = parsePayoutWizardDob(row.dob);
+        const ownerShare = parseOwnershipPercent(row.percent_ownership);
+        if (!ownerDob || ownerShare == null) {
+          return fail('Check each additional owner’s date of birth and share, then try again.');
+        }
+        payload.push({
+          first_name: row.first_name.trim(),
+          last_name: row.last_name.trim(),
+          dob: ownerDob,
+          percent_ownership: ownerShare,
+          address: {
+            line1: (profile?.address_street ?? '').trim(),
+            city: (profile?.address_city ?? '').trim(),
+            postal_code: (profile?.address_postal_code ?? '').trim(),
+            country,
           },
-        ],
-      });
+        });
+      }
+      const owners = await invokeConnectSupplierOnboarding('submit_beneficial_owners', { owners: payload });
       if (!owners.success) return fail(connectOnboardingUserMessage(owners.error));
     }
     const next = await fetchSupplierProfile(userId);
@@ -1269,6 +1285,59 @@ export default function SupplierOnboardingFlow({
         dateOfBirthPresent: Boolean(parsePayoutWizardDob(repDob)),
       })
     : null;
+  const updateOwner = (id: string, patch: Partial<PayoutWizardDraft['beneficial_owners'][number]>, errorKey?: string) => {
+    draftEdited.current = true;
+    if (errorKey) clearFieldError(errorKey);
+    setDraft((current) => ({
+      ...current,
+      beneficial_owners: current.beneficial_owners.map((row) => (row.id === id ? { ...row, ...patch } : row)),
+    }));
+  };
+  const addOwner = () => {
+    draftEdited.current = true;
+    setDraft((current) => ({ ...current, other_owners: true, beneficial_owners: [...current.beneficial_owners, emptyBeneficialOwner()] }));
+  };
+  const removeOwner = (id: string) => {
+    draftEdited.current = true;
+    writeOwnerDob(userId, id, '');
+    setDraft((current) => ({
+      ...current,
+      beneficial_owners: current.beneficial_owners.filter((row) => row.id !== id),
+    }));
+  };
+  const chooseOtherOwners = async (yes: boolean) => {
+    draftEdited.current = true;
+    clearFieldError('other-owners');
+    if (!yes) {
+      const filled = draft.beneficial_owners.some((row) => row.first_name.trim() || row.last_name.trim() || row.dob || row.percent_ownership || row.controls);
+      if (filled) {
+        const confirmed = await ask({
+          title: 'Remove additional owners?',
+          description: 'Choosing No clears the other owners entered on this step.',
+          confirmLabel: 'Remove owners',
+          destructive: true,
+        });
+        if (!confirmed) return;
+      }
+      clearOwnerDobs(userId);
+      setDraft((current) => ({ ...current, other_owners: false, beneficial_owners: [] }));
+      return;
+    }
+    setDraft((current) => ({
+      ...current,
+      other_owners: true,
+      beneficial_owners: current.beneficial_owners.length > 0 ? current.beneficial_owners : [emptyBeneficialOwner()],
+    }));
+  };
+  const combinedOwnershipError = otherOwnersIssues({
+    otherOwners: draft.other_owners,
+    repIsOwner: draft.rep_is_owner,
+    repPercent: draft.rep_percent_ownership,
+    repFirst: draft.rep_first_name,
+    repLast: draft.rep_last_name,
+    owners: draft.beneficial_owners,
+  })['other-owners'];
+  const combinedOwnershipMessage = combinedOwnershipError?.includes('cannot exceed') ? combinedOwnershipError : null;
   const primary = draftReview
     ? 'Submit for verification'
     : screen === 'status'
@@ -1294,8 +1363,10 @@ export default function SupplierOnboardingFlow({
     ownerAnswered: draft.rep_owner_answered,
     owns: draft.rep_is_owner,
     shareInput: draft.rep_percent_ownership,
-    others,
-    owner,
+    otherOwners: draft.other_owners,
+    owners: draft.beneficial_owners,
+    repFirst: draft.rep_first_name,
+    repLast: draft.rep_last_name,
     iban,
     bankSaved: Boolean(draft.bankSavedAt),
     country: normalizeCountryCode(profile?.address_country) || 'FI',
@@ -1552,41 +1623,71 @@ export default function SupplierOnboardingFlow({
                 <p className="supplier-onboarding-field__label">Does anyone else own 25% or more?</p>
                 <Choice
                   label="Does anyone else own 25% or more?"
-                  value={others == null ? '' : others ? 'yes' : 'no'}
-                  yes="Yes, add them"
-                  no="No one else"
-                  onChange={(yes) => { clearFieldError('other-owners'); setOthers(yes); }}
+                  value={draft.other_owners == null ? '' : draft.other_owners ? 'yes' : 'no'}
+                  onChange={(yes) => { void chooseOtherOwners(yes); }}
                 />
-                {fieldErrors['other-owners'] ? <p className="supplier-onboarding-field__error">{fieldErrors['other-owners']}</p> : null}
+                <p className="supplier-onboarding-note">Include direct and indirect ownership. Also include anyone who controls the company even if their share is under 25%.</p>
+                {combinedOwnershipMessage || fieldErrors['other-owners'] ? (
+                  <p className="supplier-onboarding-field__error">{combinedOwnershipMessage || fieldErrors['other-owners']}</p>
+                ) : null}
+                <div className={`supplier-onboarding-share${draft.other_owners ? ' is-open' : ''}`}>
+                  <div className="supplier-onboarding-share__clip">
+                    <div className="supplier-onboarding-owners">
+                      {draft.beneficial_owners.map((row, index) => (
+                        <section key={row.id} className="supplier-onboarding-owner">
+                          <div className="supplier-onboarding-owner__head">
+                            <p>Owner {index + 1}</p>
+                            <button type="button" className="supplier-onboarding-owner__remove" onClick={() => removeOwner(row.id)}>
+                              Remove
+                            </button>
+                          </div>
+                          <div className="supplier-onboarding-grid">
+                            <OnboardingField id={`owner-${row.id}-first`} label="First name" error={fieldErrors[`owner-${row.id}-first`]}>
+                              <input className="tv-input" value={row.first_name} autoComplete="given-name" aria-invalid={Boolean(fieldErrors[`owner-${row.id}-first`]) || undefined} onChange={(event) => updateOwner(row.id, { first_name: event.target.value }, `owner-${row.id}-first`)} />
+                            </OnboardingField>
+                            <OnboardingField id={`owner-${row.id}-last`} label="Last name" error={fieldErrors[`owner-${row.id}-last`]}>
+                              <input className="tv-input" value={row.last_name} autoComplete="family-name" aria-invalid={Boolean(fieldErrors[`owner-${row.id}-last`]) || undefined} onChange={(event) => updateOwner(row.id, { last_name: event.target.value }, `owner-${row.id}-last`)} />
+                            </OnboardingField>
+                            <OnboardingField id={`owner-${row.id}-dob`} label="Date of birth" error={fieldErrors[`owner-${row.id}-dob`]}>
+                              <DateOfBirthPicker id={`owner-dob-${row.id}`} value={row.dob} onChange={(value) => { writeOwnerDob(userId, row.id, value); updateOwner(row.id, { dob: value }, `owner-${row.id}-dob`); }} required />
+                            </OnboardingField>
+                            <OnboardingField id={`owner-${row.id}-share`} label="Ownership percent" help="Total share, including ownership through another company." error={fieldErrors[`owner-${row.id}-share`]} className="supplier-onboarding-field--short">
+                              <OwnershipPercentField
+                                value={row.percent_ownership}
+                                invalid={Boolean(fieldErrors[`owner-${row.id}-share`])}
+                                onChange={(next, error) => {
+                                  const share = parseOwnershipPercent(next);
+                                  const threshold = !error && share != null && share < 25 && !row.controls
+                                    ? 'Enter at least 25%, including indirect ownership, or confirm that this person controls the company.'
+                                    : error;
+                                  setFieldErrors((current) => {
+                                    const updated = { ...current };
+                                    if (threshold) updated[`owner-${row.id}-share`] = threshold;
+                                    else delete updated[`owner-${row.id}-share`];
+                                    return updated;
+                                  });
+                                  updateOwner(row.id, { percent_ownership: next });
+                                }}
+                              />
+                            </OnboardingField>
+                            <label className="supplier-onboarding-control supplier-onboarding-grid__wide">
+                              <input
+                                type="checkbox"
+                                checked={row.controls}
+                                onChange={(event) => updateOwner(row.id, { controls: event.target.checked }, `owner-${row.id}-share`)}
+                              />
+                              <span>This person controls the company</span>
+                            </label>
+                          </div>
+                        </section>
+                      ))}
+                      <button type="button" className="tv-btn-secondary supplier-onboarding-owner__add" onClick={addOwner}>
+                        Add owner
+                      </button>
+                    </div>
+                  </div>
+                </div>
               </div>
-              {others ? (
-                <>
-                  <OnboardingField id="owner-first" label="First name" error={fieldErrors['owner-first']}>
-                    <input className="tv-input" value={owner.first_name} autoComplete="given-name" aria-invalid={Boolean(fieldErrors['owner-first']) || undefined} onChange={(event) => { clearFieldError('owner-first'); setOwner((current) => ({ ...current, first_name: event.target.value })); }} />
-                  </OnboardingField>
-                  <OnboardingField id="owner-last" label="Last name" error={fieldErrors['owner-last']}>
-                    <input className="tv-input" value={owner.last_name} autoComplete="family-name" aria-invalid={Boolean(fieldErrors['owner-last']) || undefined} onChange={(event) => { clearFieldError('owner-last'); setOwner((current) => ({ ...current, last_name: event.target.value })); }} />
-                  </OnboardingField>
-                  <OnboardingField id="owner-dob" label="Date of birth" error={fieldErrors['owner-dob']}>
-                    <DateOfBirthPicker id="owner-dob" value={owner.dob} onChange={(value) => { clearFieldError('owner-dob'); setOwner((current) => ({ ...current, dob: value })); }} required />
-                  </OnboardingField>
-                  <OnboardingField id="owner-share" label="Ownership percent" help="The share of the company this person owns." error={fieldErrors['owner-share']} className="supplier-onboarding-field--short">
-                    <OwnershipPercentField
-                      value={owner.percent_ownership}
-                      invalid={Boolean(fieldErrors['owner-share'])}
-                      onChange={(next, error) => {
-                        setFieldErrors((current) => {
-                          const updated = { ...current };
-                          if (error) updated['owner-share'] = error;
-                          else delete updated['owner-share'];
-                          return updated;
-                        });
-                        setOwner((current) => ({ ...current, percent_ownership: next }));
-                      }}
-                    />
-                  </OnboardingField>
-                </>
-              ) : null}
             </div>
           ) : null}
           {screen === 'bank' ? (
@@ -1666,6 +1767,7 @@ export default function SupplierOnboardingFlow({
           </div>
         </div>
       </ListingCreationWorkspace>
+      {dialog}
     </div>
   );
 }
@@ -1685,8 +1787,10 @@ function screenReady(input: {
   ownerAnswered: boolean;
   owns: boolean;
   shareInput: string;
-  others: boolean | null;
-  owner: { first_name: string; last_name: string; dob: string; percent_ownership: string };
+  otherOwners: boolean | null;
+  owners: PayoutWizardDraft['beneficial_owners'];
+  repFirst: string;
+  repLast: string;
   iban: string;
   bankSaved: boolean;
   country: string;
@@ -1715,17 +1819,14 @@ function screenReady(input: {
     return validateOwnershipPercent(input.shareInput, { required: true }) == null;
   }
   if (input.screen === 'others') {
-    if (input.others == null) return false;
-    if (!input.others) return true;
-    const percent = parseOwnershipPercent(input.owner.percent_ownership);
-    return (
-      input.owner.first_name.trim().length > 0 &&
-      input.owner.last_name.trim().length > 0 &&
-      validateIsoDob(input.owner.dob, { required: true }) == null &&
-      percent != null &&
-      percent > 0 &&
-      validateOwnershipPercent(input.owner.percent_ownership, { required: true }) == null
-    );
+    return Object.keys(otherOwnersIssues({
+      otherOwners: input.otherOwners,
+      repIsOwner: input.owns,
+      repPercent: input.shareInput,
+      repFirst: input.repFirst,
+      repLast: input.repLast,
+      owners: input.owners,
+    })).length === 0;
   }
   if (input.screen === 'bank') {
     if (!input.iban.trim() && input.bankSaved) return true;
@@ -1902,6 +2003,10 @@ function initialDraft(userId: string, profile: SupplierProfileRow | null): Payou
   if (!merged.rep_first_name.trim() && suggested?.first_name) merged.rep_first_name = suggested.first_name;
   if (!merged.rep_last_name.trim() && suggested?.last_name) merged.rep_last_name = suggested.last_name;
   merged.rep_dob = '';
-  merged.beneficial_owners = merged.beneficial_owners.map((row) => ({ ...row, dob: '' }));
+  const savedDobs = readOwnerDobs(userId);
+  merged.beneficial_owners = merged.beneficial_owners.map((row) => ({
+    ...row,
+    dob: savedDobs[row.id] ?? '',
+  }));
   return merged;
 }
