@@ -139,6 +139,8 @@ describe('supplier onboarding screens', () => {
     const bank = flow.slice(flow.indexOf("if (screen === 'bank')"), flow.indexOf('if (draftReview)'));
     expect(bank).toMatch(/advance\('bank'/);
     expect(bank).not.toMatch(/submitBank|attach_bank_token|ensure_account|createBankAccountToken/);
+    expect(flow).toContain('saveSupplierPayoutIban');
+    expect(flow).toContain('formatIban(profile?.payout_iban');
     const edge = readFileSync('supabase/functions/connect-supplier-onboarding/index.ts', 'utf8');
     const draftSave = edge.slice(edge.indexOf("action === 'save_wizard_draft'"), edge.indexOf("action === 'status'"));
     expect(draftSave).not.toMatch(/ensureConnectedAccount|syncAccount/);

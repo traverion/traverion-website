@@ -1021,14 +1021,19 @@ export default function SupplierLayout() {
   const partnerMarketingPage = partnerMarketingPageFromPathname(pathname);
   const onboardingHasListing = onboardingListingCount !== null && onboardingListingCount > 0;
   const verification = onboardingProfile ? supplierVerificationState(onboardingProfile) : null;
-  const setupMenuLabel = verification?.status === 'not_verified' ? 'Start verification' : 'Continue verification';
+  const setupMenuLabel =
+    verification?.actionLabel === 'Set up payouts'
+      ? 'Set up payouts'
+      : verification?.status === 'not_verified'
+        ? 'Start verification'
+        : 'Continue verification';
   const showSetupEntry = Boolean(verification?.actionLabel);
 
   const continueUnifiedPhase = (phase: UnifiedSetupPhaseId) => {
     navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding?phase=${phase}`);
   };
 
-  // Submitted and verified suppliers stay on Home. A correction still opens the saved step.
+  // A submitted review stays on Home. Payout setup stays available after the business is verified.
   useEffect(() => {
     if (section !== 'onboarding' || !onboardingProfileReady || !onboardingProfile) return;
     if (supplierSetupResumeHref(onboardingProfile)) return;

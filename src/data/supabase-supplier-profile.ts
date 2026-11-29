@@ -486,6 +486,14 @@ export async function fetchSupplierProfile(
   }
 }
 
+/** Save the bank account on the supplier's own profile so payout setup can resume. Does not submit or verify payouts. */
+export async function saveSupplierPayoutIban(
+  userId: string,
+  iban: string
+): Promise<{ success: boolean; error?: string }> {
+  return updateSupplierPayout(userId, { payout_method: 'bank', payout_iban: iban });
+}
+
 /** Update payout fields on an existing supplier_profiles row (profile must already exist). */
 export async function updateSupplierPayout(
   userId: string,

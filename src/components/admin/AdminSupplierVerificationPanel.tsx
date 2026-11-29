@@ -331,6 +331,9 @@ export default function AdminSupplierVerificationPanel() {
                       {humanStatus(row.verification_status)}
                     </StatusChip>
                     {bizPending ? <StatusChip tone="warn">In queue</StatusChip> : null}
+                    {bizPending && (row.business_verification_feedback ?? '').trim() ? (
+                      <StatusChip tone="warn">Changes requested</StatusChip>
+                    ) : null}
                   </div>
                   {(row.business_verification_feedback ?? '').trim() !== '' && (
                       <p className="text-xs text-ink-muted bg-paper-raised ring-1 ring-black/[0.06] rounded-lg px-2.5 py-1.5">

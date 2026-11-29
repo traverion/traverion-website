@@ -39,6 +39,8 @@ export type OnboardingProgressProfile = {
   connect_onboarding_status?: string | null;
   connect_requirements_currently_due?: string[] | null;
   connect_requirements_past_due?: string[] | null;
+  connect_account_livemode?: boolean | null;
+  payout_iban?: string | null;
   payout_wizard_draft?: {
     step?: string;
     rep?: { first_name?: string; last_name?: string };
@@ -213,15 +215,29 @@ export function supplierSetupMenuLabel(snapshot: SupplierOnboardingSnapshot): st
   return snapshot.nextAction;
 }
 
-/** Where a fresh email confirmation continues. Home once the application is submitted or verified. */
+/** Where setup continues. A submitted review stays on Home. A verified business opens payout setup until that account is approved. */
 export function supplierSetupResumeHref(profile: OnboardingProgressProfile | null | undefined): string | null {
   if (!profile) return `${PARTNER_APP_BASE}/onboarding?phase=business&screen=company`;
   const status = (profile.verification_status ?? '').trim().toLowerCase();
   const submitted = Boolean((profile.verification_submitted_at ?? '').trim());
   const feedback = Boolean((profile.business_verification_feedback ?? '').trim());
-  if (status === 'verified') return null;
-  if (submitted && status !== 'rejected' && !feedback) return null;
-  const next = supplierOnboardingSnapshot(profile).nextScreen;
+  if (submitted && status !== 'rejected' && status !== 'verified' && !feedback) return null;
+  if (status === 'verified' && !feedback) {
+    const due = [
+      ...(profile.connect_requirements_currently_due ?? []),
+      ...(profile.connect_requirements_past_due ?? []),
+    ];
+    const payoutReady =
+      profile.connect_payouts_enabled === true &&
+      profile.connect_details_submitted === true &&
+      due.length === 0 &&
+      (profile.connect_onboarding_status ?? '').trim().toLowerCase() === 'complete' &&
+      Boolean(profile.stripe_connected_account_id?.trim()) &&
+      profile.connect_account_livemode !== false;
+    if (payoutReady) return null;
+  }
+  const snapshot = supplierOnboardingSnapshot(profile);
+  const next = snapshot.nextScreen === 'status' && status === 'verified' ? 'bank' : snapshot.nextScreen;
   const phase = supplierOnboardingScreen(next).phase;
   return `${PARTNER_APP_BASE}/onboarding?phase=${phase}&screen=${next}`;
 }

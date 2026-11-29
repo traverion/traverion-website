@@ -139,7 +139,28 @@ describe('supplier onboarding progress', () => {
         verification_status: 'verified',
         company_legal_name: 'Example Oy',
       })
+    ).toBe('/partner/onboarding?phase=payout&screen=bank');
+    expect(
+      supplierSetupResumeHref({
+        verification_status: 'verified',
+        company_legal_name: 'Example Oy',
+        stripe_connected_account_id: 'acct_live',
+        connect_details_submitted: true,
+        connect_payouts_enabled: true,
+        connect_onboarding_status: 'complete',
+        connect_account_livemode: true,
+        connect_requirements_currently_due: [],
+        connect_requirements_past_due: [],
+      })
     ).toBeNull();
+    expect(
+      supplierSetupResumeHref({
+        verification_status: 'pending',
+        verification_submitted_at: '2026-11-22T00:00:00.000Z',
+        business_verification_feedback: 'Replace the registration document.',
+        company_legal_name: 'Example Oy',
+      })
+    ).toBe('/partner/onboarding?phase=documents&screen=documents');
     expect(
       supplierSetupResumeHref({
         verification_status: null,

@@ -2598,10 +2598,11 @@ serve(async (req) => {
     }
 
     const now = new Date().toISOString();
+    const afterStatus = isRequestChanges ? 'pending' : 'rejected';
     const { error } = await admin
       .from('supplier_profiles')
       .update({
-        verification_status: 'rejected',
+        verification_status: afterStatus,
         business_verification_feedback: fb,
         business_verified_email_sent_at: null,
         verification_submitted_email_sent_at: null,
@@ -2617,7 +2618,7 @@ serve(async (req) => {
       decision: isRequestChanges ? 'request_changes' : 'reject',
       feedback: fb,
       beforeStatus: before.verification_status ?? null,
-      afterStatus: 'rejected',
+      afterStatus,
     });
     await insertSupplierActivity({
       supplierId,
@@ -2678,10 +2679,12 @@ serve(async (req) => {
       });
     }
 
-    const { error: markErr } = await admin
-      .from('supplier_profiles')
-      .update({ business_rejected_email_sent_at: now, updated_at: now })
-      .eq('id', supplierId);
+    const { error: markErr } = isRequestChanges
+      ? { error: null }
+      : await admin
+          .from('supplier_profiles')
+          .update({ business_rejected_email_sent_at: now, updated_at: now })
+          .eq('id', supplierId);
     if (markErr) {
       console.error(`[${body.action}] could not mark email sent`, supplierId, markErr.message);
     }

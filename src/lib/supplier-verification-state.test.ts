@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
   payoutAvailabilityCopy,
@@ -81,27 +82,32 @@ describe('supplier verification state', () => {
     expect(view.requirements).toEqual([]);
   });
 
-  it('stays pending after submission until the payout account is approved', () => {
+  it('keeps a verified business verified while payout setup is still separate', () => {
     const view = supplierVerificationState({
       ...verifiedAccount,
       connect_payouts_enabled: false,
       connect_onboarding_status: 'pending',
     });
-    expect(view.status).toBe('verification_pending');
-    expect(view.title).toBe('Verification pending');
+    expect(view.status).toBe('verified');
+    expect(view.title).toBe('Verified');
+    expect(view.summary).toBe('Your business is verified. Payout setup is separate and is not finished.');
+    expect(view.actionLabel).toBe('Set up payouts');
+  });
+
+  it('is verified when the business is approved, and names the payout account only when that account is approved', () => {
+    const view = supplierVerificationState(verifiedAccount);
+    expect(view.status).toBe('verified');
+    expect(view.summary).toBe('Your business is verified. Your payout account is approved.');
     expect(view.actionLabel).toBeNull();
   });
 
-  it('is verified only when company, identity, and the payout account have passed', () => {
-    const view = supplierVerificationState(verifiedAccount);
-    expect(view.status).toBe('verified');
-    expect(view.summary).toBe('Your business is verified and your payout account is approved.');
-  });
-
-  it('does not call a test account or an open payout requirement verified', () => {
-    expect(
-      supplierVerificationState({ ...verifiedAccount, connect_account_livemode: false }).status
-    ).not.toBe('verified');
+  it('does not treat a test payout account as approved, and still asks for an open payout requirement', () => {
+    const testAccount = supplierVerificationState({ ...verifiedAccount, connect_account_livemode: false });
+    expect(testAccount.status).toBe('verified');
+    expect(testAccount.summary).toBe('Your business is verified. Payout setup is separate and is not finished.');
+    expect(supplierOperationalIndicators({ ...verifiedAccount, connect_account_livemode: false }, true).payouts.operational).toBe(
+      false
+    );
     expect(
       supplierVerificationState({
         ...verifiedAccount,
@@ -145,10 +151,11 @@ describe('supplier verification state', () => {
       { ...verifiedAccount, connect_payouts_enabled: false, connect_onboarding_status: 'pending' },
       true
     );
-    expect(pending.account.operational).toBe(false);
-    expect(pending.account.kind).toBe('pending');
+    expect(pending.account.operational).toBe(true);
+    expect(pending.account.kind).toBe('ready');
     expect(pending.account.actionLabel).toBeNull();
-    expect(pending.payouts.kind).toBe('pending');
+    expect(pending.payouts.operational).toBe(false);
+    expect(pending.payouts.kind).not.toBe('ready');
 
     const restricted = supplierOperationalIndicators(
       {
@@ -168,6 +175,16 @@ describe('supplier verification state', () => {
   it('asks the supplier to continue only when verification has not started or still needs their input', () => {
     expect(supplierOperationalIndicators({}, false).account.actionLabel).toBe('Take action');
     expect(supplierOperationalIndicators({}, false).account.kind).toBe('action');
+  });
+
+  it('keeps a request for changes pending so it is not stored as a rejection', () => {
+    const src = readFileSync('supabase/functions/admin-supplier-verification/index.ts', 'utf8');
+    const start = src.indexOf("if (body.action === 'reject_business' || body.action === 'request_changes_business')");
+    const end = src.indexOf("if (body.action === 'approve_payout')");
+    const block = src.slice(start, end);
+    expect(block).toContain("const afterStatus = isRequestChanges ? 'pending' : 'rejected'");
+    expect(block).toContain('verification_status: afterStatus');
+    expect(block).not.toContain("verification_status: 'rejected'");
   });
 
   it('does not treat a connected account with an empty legacy bank field as an approved account number', () => {

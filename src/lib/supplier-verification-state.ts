@@ -1,6 +1,7 @@
 /**
- * One supplier-facing verification status.
- * Verified only when company, identity, and the payout account have all passed.
+ * Supplier-facing business verification.
+ * A verified business stays verified when payout setup is still separate.
+ * Open provider requirements still need the supplier's action.
  */
 
 import { humanizeConnectRequirements } from './connect-requirement-labels';
@@ -46,8 +47,8 @@ const COPY: Record<SupplierVerificationStatus, { title: string; summary: string;
   },
   verified: {
     title: 'Verified',
-    summary: 'Your business is verified and your payout account is approved.',
-    next: 'Nothing else is needed for verification.',
+    summary: 'Your business is verified.',
+    next: 'Nothing else is needed for business verification.',
     actionLabel: null,
   },
 };
@@ -98,21 +99,38 @@ export function supplierVerificationState(
     connectStatus === 'restricted' ||
     connectStatus === 'rejected';
 
+  const providerOpen =
+    due.length > 0 || connectStatus === 'restricted' || connectStatus === 'rejected';
+
   let status: SupplierVerificationStatus;
-  if (payoutAccountVerified) status = 'verified';
-  else if (company === 'pending' && submittedForReview && !feedback) status = 'verification_pending';
+  if (company === 'pending' && submittedForReview && !feedback) status = 'verification_pending';
   else if (!started) status = 'not_verified';
+  else if (companyVerified && !feedback && !providerOpen) status = 'verified';
   else if (providerNeedsInput) status = 'action_required';
   else if (details) status = 'verification_pending';
   else status = 'action_required';
 
   const copy = COPY[status];
+  const payoutReady = payoutAccountVerified;
   return {
     status,
     title: copy.title,
-    summary: copy.summary,
-    next: copy.next,
-    actionLabel: status === 'action_required' || status === 'not_verified' ? copy.actionLabel : null,
+    summary:
+      status === 'verified' && payoutReady
+        ? 'Your business is verified. Your payout account is approved.'
+        : status === 'verified'
+          ? 'Your business is verified. Payout setup is separate and is not finished.'
+          : copy.summary,
+    next:
+      status === 'verified' && !payoutReady
+        ? 'Continue to set up payouts. This does not change the business decision.'
+        : copy.next,
+    actionLabel:
+      status === 'action_required' || status === 'not_verified'
+        ? copy.actionLabel
+        : status === 'verified' && !payoutReady
+          ? 'Set up payouts'
+          : null,
     requirements: status === 'action_required' ? requirements : [],
   };
 }

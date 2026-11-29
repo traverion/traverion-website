@@ -13,6 +13,7 @@ import {
   removeSupplierVerificationDocumentFile,
   updateSupplierCompanyProfile,
   updateSupplierSetupProgress,
+  saveSupplierPayoutIban,
   getVerificationDocumentFileInfo,
   uploadSupplierVerificationDocument,
   type SupplierProfileRow,
@@ -68,6 +69,7 @@ import {
   savePayoutWizardDraft,
   suggestRepresentativeNameFromDirectors,
   toServerPayoutWizardDraft,
+  compactIban,
   formatIban,
   formatIbanKeepingCaret,
   isVerifiedPayoutAccount,
@@ -184,6 +186,8 @@ function phoneSaveError(error: string | undefined, leaving = false): string {
 
 function presentationLocked(profile: SupplierProfileRow | null | undefined) {
   const status = (profile?.verification_status ?? '').toLowerCase();
+  const feedback = (profile?.business_verification_feedback ?? '').trim();
+  if (feedback || status === 'rejected') return false;
   return status === 'verified' || (status === 'pending' && Boolean((profile?.verification_submitted_at ?? '').trim()));
 }
 
@@ -302,6 +306,13 @@ export default function SupplierOnboardingFlow({
     setRepDob((current) => current || readRepresentativeDob(userId));
   }, [userId]);
   const [iban, setIban] = useState(() => readStoredIban(userId));
+  useEffect(() => {
+    if (!userId || readStoredIban(userId)) return;
+    const stored = formatIban(profile?.payout_iban ?? '');
+    if (!stored) return;
+    setIban(stored);
+    writeStoredIban(userId, stored);
+  }, [userId, profile?.payout_iban]);
   const [companyLegal, setCompanyLegal] = useState(profile?.company_legal_name ?? '');
   const [companyReg, setCompanyReg] = useState(profile?.company_registration_number ?? '');
   const [companyCity, setCompanyCity] = useState(profile?.address_city ?? '');
@@ -1326,6 +1337,17 @@ export default function SupplierOnboardingFlow({
     if (blocker) {
       if (!/supplier terms/i.test(blocker)) setError(blocker);
       return;
+    }
+    if (!isVerifiedPayoutAccount(profile)) {
+      const compact = compactIban(iban);
+      if (compact) {
+        const savedBank = await saveSupplierPayoutIban(userId, compact);
+        if (!savedBank.success) {
+          setError(savedBank.error || 'The bank account could not be saved.');
+          return;
+        }
+        if (profile) onProfile({ ...profile, payout_iban: compact, payout_method: 'bank' });
+      }
     }
     setReviewBusy(true);
     const saved = await persistDraft();
