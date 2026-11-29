@@ -100,7 +100,14 @@ export default function OnboardingDocumentCard({
     setProgress(0);
     const ok = await onUpload(file, setProgress);
     setProgress(null);
-    if (!ok) setPending(null);
+    if (!ok) {
+      setPending(null);
+      return;
+    }
+    // Replacement keeps the same storage path, so the path effect does not refetch the name.
+    setLabel(file.name.trim());
+    setSizeBytes(file.size);
+    setPending(null);
   }
 
   async function preview() {

@@ -77,6 +77,16 @@ export function onboardingReviewBlocker(input: OnboardingReviewInput): string | 
   return onboardingReviewIssues(input)[0]?.message ?? null;
 }
 
+/**
+ * Live payout accounts stay closed until Traverion has approved the business.
+ * That refusal must not block the business application itself.
+ */
+export function payoutAccountDeferredUntilReview(message: string | null | undefined): boolean {
+  const text = (message ?? '').trim();
+  if (!text) return false;
+  return /finish business verification first|payout connection is not open yet|being prepared for your account/i.test(text);
+}
+
 /** Finnish VAT is the business ID with an FI prefix. Other countries keep a saved VAT ID only. */
 export function onboardingVatId(country: string, registrationNumber: string, savedVat: string): string {
   const existing = savedVat.trim();

@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { onboardingReviewBlocker, onboardingReviewIssues, onboardingVatId } from './onboarding-final-submission';
+import {
+  onboardingReviewBlocker,
+  onboardingReviewIssues,
+  onboardingVatId,
+  payoutAccountDeferredUntilReview,
+} from './onboarding-final-submission';
 
 const ready = {
   legalName: 'Nordic Oy',
@@ -34,6 +39,14 @@ describe('final onboarding submission', () => {
       },
     ]);
     expect(onboardingReviewIssues(ready).map((issue) => issue.screen)).toEqual([]);
+  });
+
+  it('lets the business application continue when live payout creation is still closed', () => {
+    expect(payoutAccountDeferredUntilReview('Finish business verification first. You can keep saving payout details meanwhile.')).toBe(true);
+    expect(payoutAccountDeferredUntilReview('Payout connection is not open yet. Your details stay saved here.')).toBe(true);
+    expect(payoutAccountDeferredUntilReview('Payout connection is being prepared for your account. Your details stay saved.')).toBe(true);
+    expect(payoutAccountDeferredUntilReview('Enter a valid date of birth.')).toBe(false);
+    expect(payoutAccountDeferredUntilReview(null)).toBe(false);
   });
 
   it('builds a Finnish VAT ID from the business ID and does not invent one for another country', () => {

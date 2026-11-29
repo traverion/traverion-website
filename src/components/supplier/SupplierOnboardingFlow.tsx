@@ -40,6 +40,7 @@ import {
   onboardingBusinessReviewDraft,
   onboardingReviewBlocker,
   onboardingReviewIssues,
+  payoutAccountDeferredUntilReview,
   type OnboardingReviewIssue,
 } from '../../lib/onboarding-final-submission';
 import { submitSupplierBusinessForReview } from '../../lib/submitSupplierBusinessForReview';
@@ -1335,16 +1336,20 @@ export default function SupplierOnboardingFlow({
       message: 'Sending the company, representative, and payout details.',
     });
     const identityError = await submitIdentity(true);
-    if (identityError) {
+    const deferPayout = payoutAccountDeferredUntilReview(identityError);
+    if (identityError && !deferPayout) {
       setError(identityError);
       failAuthTransition(transitionId, identityError);
       return;
     }
-    const bankError = await submitBank(true);
-    if (bankError) {
-      setError(bankError);
-      failAuthTransition(transitionId, bankError);
-      return;
+    if (deferPayout) setError(null);
+    if (!deferPayout) {
+      const bankError = await submitBank(true);
+      if (bankError) {
+        setError(bankError);
+        failAuthTransition(transitionId, bankError);
+        return;
+      }
     }
     const review = await submitSupplierBusinessForReview(
       userId,
