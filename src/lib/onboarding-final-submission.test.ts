@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { onboardingReviewBlocker, onboardingVatId } from './onboarding-final-submission';
+import { onboardingReviewBlocker, onboardingReviewIssues, onboardingVatId } from './onboarding-final-submission';
 
 const ready = {
   legalName: 'Nordic Oy',
@@ -26,6 +26,14 @@ describe('final onboarding submission', () => {
     expect(onboardingReviewBlocker({ ...ready, ibanPresent: false })).toMatch(/IBAN/);
     expect(onboardingReviewBlocker({ ...ready, termsAccepted: false })).toMatch(/Supplier Terms/i);
     expect(onboardingReviewBlocker(ready)).toBeNull();
+    expect(onboardingReviewBlocker({ ...ready, phone: '' })).toMatch(/contact phone/i);
+    expect(onboardingReviewIssues({ ...ready, phone: '' })).toEqual([
+      {
+        message: 'A contact phone is required before setup can be submitted.',
+        screen: 'contact',
+      },
+    ]);
+    expect(onboardingReviewIssues(ready).map((issue) => issue.screen)).toEqual([]);
   });
 
   it('builds a Finnish VAT ID from the business ID and does not invent one for another country', () => {

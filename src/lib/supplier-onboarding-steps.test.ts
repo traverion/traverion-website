@@ -30,10 +30,11 @@ describe('supplier onboarding screens', () => {
     const missing = visibleSupplierOnboardingScreens({ ...open, hasRegistrationFile: false });
     const rejected = visibleSupplierOnboardingScreens({ ...open, businessRejected: true });
     expect(stored).toEqual(missing);
-    expect(rejected.slice(0, 4)).toEqual(['company', 'address', 'documents', 'person']);
+    expect(rejected.slice(0, 5)).toEqual(['company', 'address', 'contact', 'documents', 'person']);
     expect(stored).toEqual([
       'company',
       'address',
+      'contact',
       'documents',
       'person',
       'director',
@@ -41,9 +42,10 @@ describe('supplier onboarding screens', () => {
       'bank',
       'status',
     ]);
-    expect(adjacentOnboardingScreen(stored, 'address', 1)).toBe('documents');
+    expect(adjacentOnboardingScreen(stored, 'address', 1)).toBe('contact');
+    expect(adjacentOnboardingScreen(stored, 'contact', 1)).toBe('documents');
     expect(adjacentOnboardingScreen(stored, 'documents', 1)).toBe('person');
-    expect(previousOnboardingScreen(stored, 'documents')).toBe('address');
+    expect(previousOnboardingScreen(stored, 'documents')).toBe('contact');
     expect(previousOnboardingScreen(stored, 'person')).toBe('documents');
   });
 
@@ -79,11 +81,12 @@ describe('supplier onboarding screens', () => {
       bankOpen: false,
       termsOpen: false,
     });
-    expect(screens).toEqual(['company', 'address', 'documents', 'status']);
+    expect(screens).toEqual(['company', 'address', 'contact', 'documents', 'status']);
   });
 
   it('resumes the requested screen', () => {
     const visible = visibleSupplierOnboardingScreens(open);
+    expect(screenFromOnboardingUrl('?screen=contact', visible)).toBe('contact');
     expect(screenFromOnboardingUrl('?phase=representative&screen=dob', visible)).toBe('person');
     expect(screenFromOnboardingUrl('?phase=representative&screen=ownership', visible)).toBe('director');
     expect(screenFromOnboardingUrl('?phase=payout', visible)).toBe('bank');
@@ -101,6 +104,7 @@ describe('supplier onboarding screens', () => {
 
   it('numbers screens inside their group', () => {
     const visible = visibleSupplierOnboardingScreens(open);
+    expect(onboardingGroupProgress(visible, 'contact')).toEqual({ group: 'Company', index: 3, total: 3 });
     expect(onboardingGroupProgress(visible, 'person')).toEqual({ group: 'Identity', index: 1, total: 3 });
   });
 
@@ -125,6 +129,13 @@ describe('supplier onboarding screens', () => {
     expect(flow).toContain("from '../../lib/date-of-birth'");
     expect(others).toMatch(/advance\('others'/);
     expect(`${person}\n${others}`).not.toMatch(/ensure_account|submitIdentity|completeSetup|submit_business/);
+    const contact = flow.slice(flow.indexOf("if (screen === 'contact')"), flow.indexOf("if (screen === 'documents')"));
+    expect(contact).toMatch(/saveContactPhone/);
+    expect(contact).toMatch(/advance\('contact'/);
+    const savePhone = flow.slice(flow.indexOf('const saveContactPhone'), flow.indexOf('const exitAndSave'));
+    expect(savePhone).toContain('contact_phone');
+    expect(savePhone).toContain('updateSupplierCompanyProfile');
+    expect(savePhone).not.toMatch(/ensure_account|attach_bank_token|submit_business/);
     const bank = flow.slice(flow.indexOf("if (screen === 'bank')"), flow.indexOf('if (draftReview)'));
     expect(bank).toMatch(/advance\('bank'/);
     expect(bank).not.toMatch(/submitBank|attach_bank_token|ensure_account|createBankAccountToken/);
@@ -161,8 +172,9 @@ describe('supplier onboarding screens', () => {
     expect(canRevisitOnboardingPhase('documents', 'representative', visible)).toBe(true);
     expect(canRevisitOnboardingPhase('payout', 'representative', visible)).toBe(false);
     expect(canRevisitOnboardingPhase('representative', 'payout', ['company', 'bank', 'status'])).toBe(false);
-    expect(onboardingOverallStep(visible, 'documents')).toEqual({ index: 3, total: visible.length });
-    expect(onboardingOverallStep(visible, 'person')).toEqual({ index: 4, total: visible.length });
+    expect(onboardingOverallStep(visible, 'contact')).toEqual({ index: 3, total: visible.length });
+    expect(onboardingOverallStep(visible, 'documents')).toEqual({ index: 4, total: visible.length });
+    expect(onboardingOverallStep(visible, 'person')).toEqual({ index: 5, total: visible.length });
     expect(onboardingOverallStep(['company', 'address', 'bank', 'status'], 'documents')).toEqual({
       index: 3,
       total: 5,

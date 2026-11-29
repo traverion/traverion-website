@@ -239,7 +239,7 @@ export default function PartnerSelect({
               aria-activedescendant={
                 filtered[activeIndex] ? `${listboxId}-opt-${activeIndex}` : undefined
               }
-              className="overflow-auto py-1 outline-none"
+              className="partner-select__list overflow-auto py-1 outline-none"
               style={{ maxHeight: menuBox.maxHeight }}
               onKeyDown={onListKeyDown}
               ref={(el) => {

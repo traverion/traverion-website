@@ -19,6 +19,13 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     body: 'Enter your company’s registered business address.',
   },
   {
+    id: 'contact',
+    group: 'Company',
+    phase: 'business',
+    title: 'Contact details',
+    body: 'Add a phone number where we can reach the business.',
+  },
+  {
     id: 'documents',
     group: 'Documents',
     phase: 'documents',
@@ -133,7 +140,7 @@ export function visibleSupplierOnboardingScreens(
   input: SupplierOnboardingVisibility
 ): SupplierOnboardingScreenId[] {
   // A stored file used to drop this screen. Keep it so Preview, Replace, and Remove stay in the journey.
-  const ids: SupplierOnboardingScreenId[] = ['company', 'address', 'documents'];
+  const ids: SupplierOnboardingScreenId[] = ['company', 'address', 'contact', 'documents'];
   if (input.identityOpen) {
     ids.push('person');
     if (input.isCompany) ids.push('director');

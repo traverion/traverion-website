@@ -3,6 +3,7 @@ import { useConfirmPrompt } from '../feedback/useConfirmPrompt';
 import DateOfBirthPicker from './DateOfBirthPicker';
 import OnboardingDocumentCard, { previewOnboardingDocument } from './OnboardingDocumentCard';
 import OnboardingStepper from './OnboardingStepper';
+import PartnerSelect from './PartnerSelect';
 import RegisteredBusinessAddress from './RegisteredBusinessAddress';
 import { ListingCreationWorkspace } from './listing-creation/ListingCreationWorkspace';
 import {
@@ -28,7 +29,19 @@ import {
 } from '../../lib/business-address';
 import { feedback } from '../../lib/feedback';
 import { formatDobNumeric, validateIsoDob } from '../../lib/date-of-birth';
-import { onboardingBusinessReviewDraft, onboardingReviewBlocker } from '../../lib/onboarding-final-submission';
+import {
+  defaultPhoneCountry,
+  formatStoredPhone,
+  internationalPhone,
+  phoneCountryOptions,
+  splitStoredPhone,
+} from '../../lib/contact-phone';
+import {
+  onboardingBusinessReviewDraft,
+  onboardingReviewBlocker,
+  onboardingReviewIssues,
+  type OnboardingReviewIssue,
+} from '../../lib/onboarding-final-submission';
 import { submitSupplierBusinessForReview } from '../../lib/submitSupplierBusinessForReview';
 import { PARTNER_AFTER_EMAIL_CONFIRM_PATH, PARTNER_TERMS_OF_SERVICE_PATH, PARTNER_TERMS_VERSION } from '../../lib/partnerPortalPaths';
 import {
@@ -116,9 +129,9 @@ function ReviewSection({ title, onEdit, children }: { title: string; onEdit: () 
   );
 }
 
-function ReviewFact({ label, value }: { label: string; value: string }) {
+function ReviewFact({ label, value, wide = false }: { label: string; value: string; wide?: boolean }) {
   return (
-    <div>
+    <div className={wide ? 'supplier-review__wide' : undefined}>
       <dt>{label}</dt>
       <dd>{value.trim() || 'Not added yet'}</dd>
     </div>
@@ -160,6 +173,12 @@ function ReviewDocument({ path }: { path: string }) {
       {error ? <p className="supplier-onboarding-field__error">{error}</p> : null}
     </div>
   );
+}
+
+function phoneSaveError(error: string | undefined, leaving = false): string {
+  if (/contact_phone_norm_unique/i.test(error ?? '')) return 'That phone number is already in use.';
+  if (leaving) return error || 'The phone number could not be saved. It is still on this page.';
+  return error || 'The phone number could not be saved.';
 }
 
 function presentationLocked(profile: SupplierProfileRow | null | undefined) {
@@ -288,6 +307,26 @@ export default function SupplierOnboardingFlow({
   const [companyPostal, setCompanyPostal] = useState(profile?.address_postal_code ?? '');
   const [companyStreet, setCompanyStreet] = useState(profile?.address_street ?? '');
   const [companyCountry, setCompanyCountry] = useState(profile?.address_country ?? '');
+  const phoneDirty = useRef(false);
+  const dialTouched = useRef(false);
+  const [phoneCountry, setPhoneCountry] = useState(
+    () => splitStoredPhone(profile?.contact_phone, profile?.address_country).country
+  );
+  const [phoneNational, setPhoneNational] = useState(
+    () => splitStoredPhone(profile?.contact_phone, profile?.address_country).national
+  );
+  useEffect(() => {
+    const business = companyCountry || profile?.address_country;
+    const split = splitStoredPhone(profile?.contact_phone, business);
+    if (profile?.contact_phone?.trim()) {
+      if (!phoneDirty.current) {
+        setPhoneCountry(split.country);
+        setPhoneNational(split.national);
+      }
+      return;
+    }
+    if (!dialTouched.current) setPhoneCountry(defaultPhoneCountry(business));
+  }, [profile?.contact_phone, companyCountry, profile?.address_country]);
   const [screen, setScreen] = useState<SupplierOnboardingScreenId | null>(null);
   const [journey, setJourney] = useState<SupplierOnboardingScreenId[]>([]);
   const [motion, setMotion] = useState<'forward' | 'back'>('forward');
@@ -300,6 +339,7 @@ export default function SupplierOnboardingFlow({
   const finalizing = useRef(false);
   const navLock = useRef(false);
   const reviewReturn = useRef(false);
+  const reviewReturnImmediate = useRef(false);
   const reviewEditStart = useRef<SupplierOnboardingScreenId | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
   useEffect(() => {
@@ -626,9 +666,12 @@ export default function SupplierOnboardingFlow({
     const next = adjacentOnboardingScreen(nextJourney, id, 1);
     if (
       reviewReturn.current &&
-      (!next || supplierOnboardingScreen(next).group !== supplierOnboardingScreen(id).group)
+      (reviewReturnImmediate.current ||
+        !next ||
+        supplierOnboardingScreen(next).group !== supplierOnboardingScreen(id).group)
     ) {
       reviewReturn.current = false;
+      reviewReturnImmediate.current = false;
       reviewEditStart.current = null;
       publish('status', 'forward');
       return;
@@ -718,6 +761,30 @@ export default function SupplierOnboardingFlow({
     return true;
   };
 
+  const saveContactPhone = async (): Promise<boolean> => {
+    const composed = internationalPhone(phoneCountry, phoneNational);
+    if (!composed.ok) {
+      revealFieldErrors({ 'contact-phone': composed.error });
+      return false;
+    }
+    if ((profile?.contact_phone ?? '').trim() === composed.e164) {
+      setFieldErrors({});
+      return true;
+    }
+    setFieldErrors({});
+    setBusy(true);
+    setError(null);
+    const saved = await updateSupplierCompanyProfile(userId, { contact_phone: composed.e164 });
+    setBusy(false);
+    if (!saved.success) {
+      setError(phoneSaveError(saved.error));
+      return false;
+    }
+    if (profile) onProfile({ ...profile, contact_phone: composed.e164 });
+    phoneDirty.current = false;
+    return true;
+  };
+
   const exitAndSave = async () => {
     if (!screen || busy || documentBusy) return;
     setBusy(true);
@@ -759,6 +826,23 @@ export default function SupplierOnboardingFlow({
         }
       }
     }
+    if (screen === 'contact') {
+      const composed = internationalPhone(phoneCountry, phoneNational);
+      if (phoneNational.trim() && !composed.ok) {
+        setBusy(false);
+        setError(composed.error);
+        return;
+      }
+      if (composed.ok && composed.e164 !== (profile?.contact_phone ?? '').trim()) {
+        const phoneSaved = await updateSupplierCompanyProfile(userId, { contact_phone: composed.e164 });
+        if (!phoneSaved.success) {
+          setBusy(false);
+          setError(phoneSaveError(phoneSaved.error, true));
+          return;
+        }
+        if (profile) onProfile({ ...profile, contact_phone: composed.e164 });
+      }
+    }
     const draftSaved = await persistDraft('quiet');
     if (draftSaved === 'failed') {
       setBusy(false);
@@ -779,6 +863,7 @@ export default function SupplierOnboardingFlow({
   const back = async () => {
     if (reviewReturn.current && screen && screen === reviewEditStart.current) {
       reviewReturn.current = false;
+      reviewReturnImmediate.current = false;
       reviewEditStart.current = null;
       publish('status', 'back');
       return;
@@ -833,9 +918,10 @@ export default function SupplierOnboardingFlow({
     }
   };
 
-  const editStep = (next: SupplierOnboardingScreenId) => {
+  const editStep = (next: SupplierOnboardingScreenId, immediate = false) => {
     if (navLock.current) return;
     reviewReturn.current = true;
+    reviewReturnImmediate.current = immediate;
     reviewEditStart.current = next;
     const route = journeyRef.current.length ? journeyRef.current : visible;
     const nextJourney = initialOnboardingJourney(route, next);
@@ -875,6 +961,11 @@ export default function SupplierOnboardingFlow({
       }
       const ok = await saveBusinessAddress();
       if (ok) await advance('address');
+      return;
+    }
+    if (screen === 'contact') {
+      const ok = await saveContactPhone();
+      if (ok) await advance('contact');
       return;
     }
     if (screen === 'documents') {
@@ -1206,23 +1297,27 @@ export default function SupplierOnboardingFlow({
       representativeName,
       consent: supplierTermsAccepted,
       termsAccepted: supplierTermsAccepted,
-      ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt),
+      ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt) || isVerifiedPayoutAccount(profile),
       dateOfBirthPresent: Boolean(parsePayoutWizardDob(repDob)),
     });
+    const ownsEntireCompany =
+      isCompany && draft.rep_is_owner && parseOwnershipPercent(draft.rep_percent_ownership) === 100;
     const roleError = !isCompany
       ? null
       : !draft.rep_director_answered || !draft.rep_owner_answered
         ? 'Confirm the representative’s role and ownership.'
         : draft.rep_is_owner && validateOwnershipPercent(draft.rep_percent_ownership, { required: true })
           ? validateOwnershipPercent(draft.rep_percent_ownership, { required: true })
-          : Object.values(otherOwnersIssues({
-            otherOwners: draft.other_owners,
-            repIsOwner: draft.rep_is_owner,
-            repPercent: draft.rep_percent_ownership,
-            repFirst: draft.rep_first_name,
-            repLast: draft.rep_last_name,
-            owners: draft.beneficial_owners,
-          }))[0] ?? null;
+          : ownsEntireCompany
+            ? null
+            : Object.values(otherOwnersIssues({
+              otherOwners: draft.other_owners,
+              repIsOwner: draft.rep_is_owner,
+              repPercent: draft.rep_percent_ownership,
+              repFirst: draft.rep_first_name,
+              repLast: draft.rep_last_name,
+              owners: draft.beneficial_owners,
+            }))[0] ?? null;
     const payoutError = isVerifiedPayoutAccount(profile) || (!iban.trim() && draft.bankSavedAt)
       ? null
       : validateIban(iban, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
@@ -1385,44 +1480,55 @@ export default function SupplierOnboardingFlow({
     .join(', ');
   const supplierTermsAccepted =
     draft.supplier_terms_version === PARTNER_TERMS_VERSION && Boolean(draft.supplier_terms_accepted_at);
-  const reviewBlocker = draftReview
-    ? onboardingReviewBlocker({
-        legalName: companyLegal,
-        registrationNumber: companyReg,
-        street: companyStreet,
-        postal: companyPostal,
-        city: companyCity,
-        country: companyCountry || profile?.address_country || '',
-        phone: profile?.contact_phone || '',
-        displayName: profile?.display_name || '',
-        directors: profile?.managing_directors || '',
-        vatId: profile?.vat_id || '',
-        documentPath: profile?.company_registration_document_path || '',
-        representativeName: [draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ').trim(),
-        consent: supplierTermsAccepted,
-        termsAccepted: supplierTermsAccepted,
-        ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt) || isVerifiedPayoutAccount(profile),
-        dateOfBirthPresent: Boolean(parsePayoutWizardDob(repDob)),
-      })
+  const ownsEntireCompany =
+    isCompany && draft.rep_is_owner && parseOwnershipPercent(draft.rep_percent_ownership) === 100;
+  const ownerIssue = isCompany && !ownsEntireCompany
+    ? Object.values(otherOwnersIssues({
+        otherOwners: draft.other_owners,
+        repIsOwner: draft.rep_is_owner,
+        repPercent: draft.rep_percent_ownership,
+        repFirst: draft.rep_first_name,
+        repLast: draft.rep_last_name,
+        owners: draft.beneficial_owners,
+      }))[0] ?? null
     : null;
-  const identityBlocker = !isCompany
-    ? null
-    : !draft.rep_director_answered || !draft.rep_owner_answered
-      ? 'Confirm the representative’s role and ownership.'
-      : draft.rep_is_owner && validateOwnershipPercent(draft.rep_percent_ownership, { required: true })
-        ? validateOwnershipPercent(draft.rep_percent_ownership, { required: true })
-        : Object.values(otherOwnersIssues({
-            otherOwners: draft.other_owners,
-            repIsOwner: draft.rep_is_owner,
-            repPercent: draft.rep_percent_ownership,
-            repFirst: draft.rep_first_name,
-            repLast: draft.rep_last_name,
-            owners: draft.beneficial_owners,
-          }))[0] ?? null;
   const payoutBlocker = isVerifiedPayoutAccount(profile) || (!iban.trim() && draft.bankSavedAt)
     ? null
     : validateIban(iban, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
-  const submissionBlocker = reviewBlocker || identityBlocker || payoutBlocker;
+  const submissionIssues: OnboardingReviewIssue[] = draftReview
+    ? [
+        ...onboardingReviewIssues({
+          legalName: companyLegal,
+          registrationNumber: companyReg,
+          street: companyStreet,
+          postal: companyPostal,
+          city: companyCity,
+          country: companyCountry || profile?.address_country || '',
+          phone: profile?.contact_phone || '',
+          displayName: profile?.display_name || '',
+          directors: profile?.managing_directors || '',
+          vatId: profile?.vat_id || '',
+          documentPath: profile?.company_registration_document_path || '',
+          representativeName: [draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ').trim(),
+          consent: supplierTermsAccepted,
+          termsAccepted: supplierTermsAccepted,
+          ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt) || isVerifiedPayoutAccount(profile),
+          dateOfBirthPresent: Boolean(parsePayoutWizardDob(repDob)),
+        }).filter((issue) => issue.screen !== 'bank' && issue.screen !== 'terms'),
+        ...(isCompany && (!draft.rep_director_answered || !draft.rep_owner_answered)
+          ? [{ message: 'Confirm the representative’s role and ownership.', screen: 'director' as const }]
+          : []),
+        ...(isCompany && draft.rep_is_owner && validateOwnershipPercent(draft.rep_percent_ownership, { required: true })
+          ? [{ message: validateOwnershipPercent(draft.rep_percent_ownership, { required: true }) || '', screen: 'director' as const }]
+          : []),
+        ...(ownerIssue ? [{ message: ownerIssue, screen: 'others' as const }] : []),
+        ...(payoutBlocker ? [{ message: payoutBlocker, screen: 'bank' as const }] : []),
+        ...(supplierTermsAccepted
+          ? []
+          : [{ message: 'Agree to the Traverion Supplier Terms.', screen: 'terms' as const }]),
+      ]
+    : [];
+  const submissionBlocker = submissionIssues[0]?.message ?? null;
   const updateOwner = (id: string, patch: Partial<PayoutWizardDraft['beneficial_owners'][number]>, errorKey?: string) => {
     draftEdited.current = true;
     if (errorKey) clearFieldError(errorKey);
@@ -1509,6 +1615,7 @@ export default function SupplierOnboardingFlow({
     bankSaved: Boolean(draft.bankSavedAt),
     payoutLocked: isVerifiedPayoutAccount(profile),
     country: normalizeCountryCode(companyCountry || profile?.address_country) || 'FI',
+    phoneReady: internationalPhone(phoneCountry, phoneNational).ok,
     draftReview,
     reviewBlocked: Boolean(submissionBlocker),
   });
@@ -1552,7 +1659,7 @@ export default function SupplierOnboardingFlow({
             <div className="supplier-onboarding-footer">
               <span className="supplier-onboarding-footer__rail" aria-hidden />
               <div className="supplier-onboarding-footer__actions">
-              {previousOnboardingScreen(route, screen) ? (
+              {previousOnboardingScreen(route, screen) || (reviewReturn.current && screen === reviewEditStart.current) ? (
                 <button
                   type="button"
                   className="stay-nav-btn stay-nav-btn--start touch-manipulation tv-btn-ghost !min-h-11 disabled:opacity-40"
@@ -1658,6 +1765,44 @@ export default function SupplierOnboardingFlow({
                 <dd>{addressLine}</dd>
               </div>
             </dl>
+          ) : null}
+          {screen === 'contact' ? (
+            <div className="supplier-onboarding-phone">
+              <OnboardingField id="contact-country" label="Country code">
+                <PartnerSelect
+                  searchable
+                  value={phoneCountry}
+                  options={phoneCountryOptions()}
+                  aria-label="Country code"
+                  onChange={(next) => {
+                    dialTouched.current = true;
+                    phoneDirty.current = true;
+                    clearFieldError('contact-phone');
+                    setPhoneCountry(next as typeof phoneCountry);
+                  }}
+                />
+              </OnboardingField>
+              <OnboardingField
+                id="contact-phone"
+                label="Phone number"
+                help="Saved in international format."
+                error={fieldErrors['contact-phone']}
+              >
+                <input
+                  className="tv-input"
+                  value={phoneNational}
+                  inputMode="tel"
+                  autoComplete="tel-national"
+                  aria-invalid={Boolean(fieldErrors['contact-phone']) || undefined}
+                  placeholder={phoneCountry === 'FI' ? '40 123 4567' : undefined}
+                  onChange={(event) => {
+                    phoneDirty.current = true;
+                    clearFieldError('contact-phone');
+                    setPhoneNational(event.target.value);
+                  }}
+                />
+              </OnboardingField>
+            </div>
           ) : null}
           {screen === 'documents' ? (
             <div data-field="documents" className={fieldErrors.documents ? 'supplier-onboarding-field--invalid' : undefined}>
@@ -1896,8 +2041,8 @@ export default function SupplierOnboardingFlow({
                 <dl className="supplier-review__facts">
                   <ReviewFact label="Registered legal business name" value={companyLegal || profile?.company_legal_name || ''} />
                   <ReviewFact label="Business ID" value={companyReg || profile?.company_registration_number || ''} />
-                  <ReviewFact label="Registered business address" value={addressLine} />
-                  <ReviewFact label="Contact phone" value={profile?.contact_phone || ''} />
+                  <ReviewFact label="Registered business address" value={addressLine} wide />
+                  <ReviewFact label="Contact phone" value={formatStoredPhone(profile?.contact_phone)} />
                 </dl>
               </ReviewSection>
               <ReviewSection title="Documents" onEdit={() => editStep('documents')}>
@@ -1927,10 +2072,10 @@ export default function SupplierOnboardingFlow({
                     />
                   ) : null}
                   {isCompany ? (
-                    <div>
+                    <div className="supplier-review__wide">
                       <dt>Additional owners</dt>
-                      {draft.other_owners === false ? <dd>None</dd> : null}
-                      {draft.other_owners == null || (draft.other_owners && draft.beneficial_owners.length === 0) ? <dd>Not added yet</dd> : null}
+                      {ownsEntireCompany || draft.other_owners === false ? <dd>None</dd> : null}
+                      {!ownsEntireCompany && (draft.other_owners == null || (draft.other_owners && draft.beneficial_owners.length === 0)) ? <dd>Not added yet</dd> : null}
                       {draft.other_owners ? draft.beneficial_owners.map((owner) => (
                         <dd key={owner.id}>
                           {[owner.first_name, owner.last_name].filter(Boolean).join(' ') || 'Owner'}
@@ -1988,8 +2133,25 @@ export default function SupplierOnboardingFlow({
                 </a>
                 <span>.</span>
               </div>
-              {submissionBlocker && !/supplier terms/i.test(submissionBlocker) ? (
-                <p className="supplier-review__note">{submissionBlocker}</p>
+              {submissionIssues.length > 0 ? (
+                <div className="supplier-review__issues">
+                  {submissionIssues.map((issue) => (
+                    <button
+                      key={`${issue.screen}:${issue.message}`}
+                      type="button"
+                      className="supplier-review__issue no-lux-interaction"
+                      onClick={() => {
+                        if (issue.screen === 'terms') {
+                          document.querySelector<HTMLInputElement>('[data-field="supplier-terms"] input')?.focus();
+                          return;
+                        }
+                        editStep(issue.screen, true);
+                      }}
+                    >
+                      {issue.message}
+                    </button>
+                  ))}
+                </div>
               ) : null}
             </div>
           ) : null}
@@ -2038,6 +2200,7 @@ function screenReady(input: {
   bankSaved: boolean;
   payoutLocked: boolean;
   country: string;
+  phoneReady: boolean;
   draftReview: boolean;
   reviewBlocked: boolean;
 }): boolean {
@@ -2049,6 +2212,7 @@ function screenReady(input: {
     if (input.companyLocked) return true;
     return Object.keys(input.addressErrors).length === 0;
   }
+  if (input.screen === 'contact') return input.phoneReady;
   if (input.screen === 'documents') return input.hasFile;
   if (input.screen === 'person') {
     return (

@@ -20,24 +20,61 @@ export type OnboardingReviewInput = {
   dateOfBirthPresent: boolean;
 };
 
-/** Problems that must be fixed before any payout account is opened. */
-export function onboardingReviewBlocker(input: OnboardingReviewInput): string | null {
-  if (!input.legalName.trim()) return 'Enter the registered legal business name.';
-  if (!input.street.trim() || !input.postal.trim() || !input.city.trim() || !input.country.trim()) {
-    return 'Enter the full registered business address.';
+export type OnboardingIssueScreen =
+  | 'company'
+  | 'address'
+  | 'contact'
+  | 'documents'
+  | 'person'
+  | 'director'
+  | 'others'
+  | 'bank'
+  | 'terms';
+
+export type OnboardingReviewIssue = {
+  message: string;
+  screen: OnboardingIssueScreen;
+};
+
+/**
+ * Every field required before submission, in journey order.
+ * Display name, VAT, and the directors line are derived at submit and are not collected separately.
+ */
+export function onboardingReviewIssues(input: OnboardingReviewInput): OnboardingReviewIssue[] {
+  const issues: OnboardingReviewIssue[] = [];
+  if (!input.legalName.trim()) {
+    issues.push({ message: 'Enter the registered legal business name.', screen: 'company' });
   }
   const country = normalizeCountryCode(input.country);
   if (country === 'FI' && !isValidFinnishBusinessId(input.registrationNumber)) {
-    return 'Enter a valid Finnish business ID.';
+    issues.push({ message: 'Enter a valid Finnish business ID.', screen: 'company' });
   }
-  if (country !== 'FI' && input.registrationNumber.trim().length < 3) return 'Enter the business registration number.';
-  if (!input.documentPath.trim()) return 'Add the registration document.';
-  if (!input.representativeName.trim()) return 'Enter the representative’s name.';
-  if (!input.dateOfBirthPresent) return 'Enter the representative’s date of birth.';
-  if (!input.termsAccepted) return 'Agree to the Traverion Supplier Terms.';
-  if (!input.ibanPresent) return 'Enter the company IBAN.';
-  if (!input.phone.trim()) return 'A contact phone is required before setup can be submitted.';
-  return null;
+  if (country !== 'FI' && input.registrationNumber.trim().length < 3) {
+    issues.push({ message: 'Enter the business registration number.', screen: 'company' });
+  }
+  if (!input.street.trim() || !input.postal.trim() || !input.city.trim() || !input.country.trim()) {
+    issues.push({ message: 'Enter the full registered business address.', screen: 'address' });
+  }
+  if (!input.phone.trim()) {
+    issues.push({ message: 'A contact phone is required before setup can be submitted.', screen: 'contact' });
+  }
+  if (!input.documentPath.trim()) {
+    issues.push({ message: 'Add the registration document.', screen: 'documents' });
+  }
+  if (!input.representativeName.trim()) {
+    issues.push({ message: 'Enter the representative’s name.', screen: 'person' });
+  }
+  if (!input.dateOfBirthPresent) {
+    issues.push({ message: 'Enter the representative’s date of birth.', screen: 'person' });
+  }
+  if (!input.ibanPresent) issues.push({ message: 'Enter the company IBAN.', screen: 'bank' });
+  if (!input.termsAccepted) issues.push({ message: 'Agree to the Traverion Supplier Terms.', screen: 'terms' });
+  return issues;
+}
+
+/** Problems that must be fixed before any payout account is opened. */
+export function onboardingReviewBlocker(input: OnboardingReviewInput): string | null {
+  return onboardingReviewIssues(input)[0]?.message ?? null;
 }
 
 /** Finnish VAT is the business ID with an FI prefix. Other countries keep a saved VAT ID only. */
