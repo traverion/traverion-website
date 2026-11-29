@@ -2118,8 +2118,16 @@ serve(async (req) => {
         .limit(40),
     ]);
 
+    const profile = { ...row } as Record<string, unknown>;
+    for (const key of ['payout_iban', 'payout_bic', 'payout_paypal_email'] as const) {
+      const value = profile[key];
+      if (typeof value !== 'string') continue;
+      const compact = value.replace(/\s+/g, '');
+      profile[key] = compact.length >= 8 ? `${compact.slice(0, 4)} •••• ${compact.slice(-4)}` : value;
+    }
+
     return json({
-      profile: row,
+      profile,
       documents: {
         identity: row.identity_document_path
           ? { path: row.identity_document_path, signedUrl: identityUrl }
@@ -2461,7 +2469,7 @@ serve(async (req) => {
     const { data: before, error: beforeErr } = await admin
       .from('supplier_profiles')
       .select(
-        'id, display_name, company_legal_name, business_type, address_street, address_city, address_postal_code, address_country, business_address, contact_phone, company_registration_number, tax_id, company_registration_document_path, verification_status, verification_submitted_at, business_verified_email_sent_at, business_rejected_email_sent_at'
+        'id, display_name, company_legal_name, business_type, address_street, address_city, address_postal_code, address_country, business_address, contact_phone, company_registration_number, tax_id, vat_id, managing_directors, company_registration_document_path, verification_status, verification_submitted_at, business_verified_email_sent_at, business_rejected_email_sent_at'
       )
       .eq('id', supplierId)
       .maybeSingle();

@@ -3,6 +3,10 @@ import { supabase } from '../lib/supabase';
 import { normalizePhoneNumber } from '../lib/phoneNormalize';
 import { createInflightCache } from '../lib/inflight-dedupe';
 import { resolveSupplierId } from './supabase-supplier-team';
+import {
+  identityPrivateRecord,
+  type IdentityPrivateRecord,
+} from '../lib/supplier-identity-private';
 
 export type SupplierProfileRow = {
   id: string;
@@ -484,6 +488,50 @@ export async function fetchSupplierProfile(
     if (opts?.throwOnError) throw e;
     return null;
   }
+}
+
+/** Read the private dates of birth for this supplier account. Other accounts cannot see the row. */
+export async function fetchSupplierIdentityPrivate(userId: string): Promise<IdentityPrivateRecord | null> {
+  if (!supabase) return null;
+  const ownerSupplierId = await resolveSupplierId(userId);
+  const { data, error } = await supabase
+    .from('supplier_identity_private')
+    .select('representative_date_of_birth, owners')
+    .eq('supplier_id', ownerSupplierId)
+    .maybeSingle();
+  if (error || !data) return null;
+  const owners = Array.isArray(data.owners) ? data.owners : [];
+  return identityPrivateRecord(
+    typeof data.representative_date_of_birth === 'string' ? data.representative_date_of_birth : null,
+    owners.flatMap((row) => {
+      if (!row || typeof row !== 'object') return [];
+      const record = row as { id?: unknown; date_of_birth?: unknown };
+      if (typeof record.id !== 'string' || typeof record.date_of_birth !== 'string') return [];
+      return [{ id: record.id, dob: record.date_of_birth }];
+    })
+  );
+}
+
+/** Save dates of birth for payout setup. Does not write them into the shared onboarding draft. */
+export async function saveSupplierIdentityPrivate(
+  userId: string,
+  representativeDob: string | null | undefined,
+  owners: { id: string; dob: string | null | undefined }[]
+): Promise<{ success: boolean; error?: string }> {
+  if (!supabase) return { success: false, error: 'Supabase not configured' };
+  const ownerSupplierId = await resolveSupplierId(userId);
+  const record = identityPrivateRecord(representativeDob, owners);
+  const { error } = await supabase.from('supplier_identity_private').upsert(
+    {
+      supplier_id: ownerSupplierId,
+      representative_date_of_birth: record.representative_date_of_birth,
+      owners: record.owners,
+      updated_at: new Date().toISOString(),
+    },
+    { onConflict: 'supplier_id' }
+  );
+  if (error) return { success: false, error: error.message };
+  return { success: true };
 }
 
 /** Save the bank account on the supplier's own profile so payout setup can resume. Does not submit or verify payouts. */

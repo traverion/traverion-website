@@ -28,6 +28,18 @@ export const ADMIN_SUPPLIER_DETAIL_SKIP = new Set([
   'business_logo_url',
 ]);
 
+function maskedSensitiveValue(key: string, value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  const compact = value.replace(/\s+/g, '');
+  if (key === 'payout_iban' && compact.length >= 8) {
+    return `${compact.slice(0, 4)} •••• ${compact.slice(-4)}`;
+  }
+  if ((key === 'payout_bic' || key === 'tax_id' || key === 'vat_id' || key === 'payout_paypal_email') && compact.length > 4) {
+    return `•••• ${compact.slice(-4)}`;
+  }
+  return null;
+}
+
 export function adminSupplierDetailFormatLabel(key: string): string {
   return key.replace(/_/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
@@ -108,7 +120,7 @@ export function AdminSupplierDetailSection({
                   {adminSupplierDetailFormatLabel(k)}
                 </span>
                 <span className="text-ink break-words">
-                  {v === null || v === undefined || v === '' ? '—' : String(v)}
+                  {v === null || v === undefined || v === '' ? '—' : maskedSensitiveValue(k, v) ?? String(v)}
                 </span>
               </div>
             ))}

@@ -14,6 +14,8 @@ import {
   updateSupplierCompanyProfile,
   updateSupplierSetupProgress,
   saveSupplierPayoutIban,
+  fetchSupplierIdentityPrivate,
+  saveSupplierIdentityPrivate,
   getVerificationDocumentFileInfo,
   uploadSupplierVerificationDocument,
   type SupplierProfileRow,
@@ -304,6 +306,28 @@ export default function SupplierOnboardingFlow({
   useEffect(() => {
     if (!userId) return;
     setRepDob((current) => current || readRepresentativeDob(userId));
+    let cancelled = false;
+    void fetchSupplierIdentityPrivate(userId).then((saved) => {
+      if (cancelled || !saved) return;
+      const iso = saved.representative_date_of_birth ?? '';
+      if (iso && !readRepresentativeDob(userId)) {
+        writeRepresentativeDob(userId, iso);
+        setRepDob((current) => current || iso);
+      }
+      if (saved.owners.length === 0) return;
+      saved.owners.forEach((owner) => writeOwnerDob(userId, owner.id, owner.date_of_birth));
+      setDraft((current) => ({
+        ...current,
+        beneficial_owners: current.beneficial_owners.map((owner) => {
+          if (owner.dob.trim()) return owner;
+          const match = saved.owners.find((row) => row.id === owner.id);
+          return match ? { ...owner, dob: match.date_of_birth } : owner;
+        }),
+      }));
+    });
+    return () => {
+      cancelled = true;
+    };
   }, [userId]);
   const [iban, setIban] = useState(() => readStoredIban(userId));
   useEffect(() => {
@@ -1007,6 +1031,11 @@ export default function SupplierOnboardingFlow({
       draftRef.current = updated;
       setDraft(updated);
       writeRepresentativeDob(userId, repDob);
+      const savedDob = await saveSupplierIdentityPrivate(userId, repDob, draft.beneficial_owners.map((owner) => ({ id: owner.id, dob: owner.dob })));
+      if (!savedDob.success) {
+        setError(savedDob.error || 'The date of birth could not be saved.');
+        return;
+      }
       await advance('person');
       return;
     }
@@ -1068,6 +1097,15 @@ export default function SupplierOnboardingFlow({
       const updated = { ...draftRef.current, other_owners: draft.other_owners, beneficial_owners: kept };
       draftRef.current = updated;
       setDraft(updated);
+      const savedOwners = await saveSupplierIdentityPrivate(
+        userId,
+        repDob,
+        kept.map((owner) => ({ id: owner.id, dob: owner.dob }))
+      );
+      if (!savedOwners.success) {
+        setError(savedOwners.error || 'The owner details could not be saved.');
+        return;
+      }
       await advance('others', {
         others: draft.other_owners,
         hasExtraOwner: kept.some((row) => row.first_name.length > 0),
@@ -1348,6 +1386,15 @@ export default function SupplierOnboardingFlow({
         }
         if (profile) onProfile({ ...profile, payout_iban: compact, payout_method: 'bank' });
       }
+    }
+    const savedIdentity = await saveSupplierIdentityPrivate(
+      userId,
+      repDob,
+      draft.beneficial_owners.map((owner) => ({ id: owner.id, dob: owner.dob }))
+    );
+    if (!savedIdentity.success) {
+      setError(savedIdentity.error || 'The representative details could not be saved.');
+      return;
     }
     setReviewBusy(true);
     const saved = await persistDraft();
