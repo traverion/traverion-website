@@ -1,14 +1,26 @@
 /**
  * LIVE Accounts v2 creation gate.
- * The stored flag remains `live_custom_onboarding_enabled`.
- * TEST creation does not use this gate. LIVE creation requires the flag AND an allowlist row.
- * Missing flag, unreadable flag, or an empty allowlist refuses creation before Stripe.
+ * `live_custom_onboarding_enabled` stays the global creation switch.
+ * `supplier_onboarding_mode` chooses who may pass that switch:
+ * Pilot keeps the allowlist and pilot approval. Public allows a business-verified supplier through.
+ * Neither mode enables transfers or payout execution.
  */
+
+export type SupplierOnboardingMode = 'pilot' | 'public';
+
+export function supplierOnboardingModeFromConfig(
+  value: number | null | undefined
+): SupplierOnboardingMode {
+  return Number(value) === 1 ? 'public' : 'pilot';
+}
 
 export function liveCustomCreateAllowed(input: {
   platformMode: string;
   flagValue: number | null | undefined;
   supplierApproved: boolean;
+  onboardingMode?: SupplierOnboardingMode;
+  businessVerified?: boolean;
+  pilotApproved?: boolean;
 }): { allowed: boolean; reason: string | null } {
   if (input.platformMode !== 'live') {
     return { allowed: true, reason: null };
@@ -16,10 +28,32 @@ export function liveCustomCreateAllowed(input: {
   if (Number(input.flagValue) !== 1) {
     return { allowed: false, reason: 'LIVE payout account creation is turned off.' };
   }
+  const mode = input.onboardingMode ?? 'pilot';
+  if (input.businessVerified === false) {
+    return {
+      allowed: false,
+      reason: 'Finish Traverion business verification first. You can keep saving your payout details meanwhile.',
+    };
+  }
+  if (mode === 'public') {
+    if (input.businessVerified !== true) {
+      return {
+        allowed: false,
+        reason: 'Finish Traverion business verification first. You can keep saving your payout details meanwhile.',
+      };
+    }
+    return { allowed: true, reason: null };
+  }
   if (!input.supplierApproved) {
     return {
       allowed: false,
       reason: 'This supplier is not approved for LIVE payout account creation.',
+    };
+  }
+  if (input.pilotApproved === false) {
+    return {
+      allowed: false,
+      reason: 'LIVE pilot approval has not been recorded for this supplier. Ask Traverion to complete the pilot checklist first.',
     };
   }
   return { allowed: true, reason: null };

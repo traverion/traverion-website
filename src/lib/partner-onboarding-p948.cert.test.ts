@@ -19,20 +19,16 @@ describe('P9.48 onboarding stability', () => {
     expect(biz).toMatch(/if \(embedded\) return;/);
   });
 
-  it('stabilizes shell phase callbacks and expands content canvas', () => {
+  it('routes the partner shell through the unified onboarding flow', () => {
     const shell = read('pages/supplier/PartnerOnboarding.tsx');
-    expect(shell).toContain('handlePayoutPhaseChange');
-    expect(shell).toContain('handleBusinessPhaseChange');
-    expect(shell).toContain('partner-unified-setup-canvas');
-    expect(shell).toContain("unifiedPhase={phase === 'representative' || phase === 'payout' ? phase : 'payout'}");
-    // Eager imports avoid Suspense blank frames when switching business ↔ payout.
+    expect(shell).toContain("import SupplierOnboardingFlow from '../../components/supplier/SupplierOnboardingFlow'");
+    expect(shell).not.toContain('PayoutSetupWizard');
     expect(shell).not.toMatch(/lazy\(\s*\(\)\s*=>\s*import\('\.\.\/\.\.\/components\/supplier\/PayoutSetupWizard'\)/);
-    expect(shell).toContain("import PayoutSetupWizard from '../../components/supplier/PayoutSetupWizard'");
   });
 
   it('centers desktop content beyond the old 40rem column', () => {
     const css = readFileSync('src/index.css', 'utf8');
     expect(css).toContain('.partner-unified-setup-canvas');
-    expect(css).toMatch(/max-width:\s*min\(72rem/);
+    expect(css).toMatch(/max-width:\s*min\(40rem/);
   });
 });

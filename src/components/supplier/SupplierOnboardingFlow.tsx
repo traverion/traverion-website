@@ -82,7 +82,10 @@ import {
   type PayoutWizardStepId,
 } from '../../lib/payout-setup-wizard';
 import { createBankAccountToken } from '../../lib/stripe-js-client';
-import { STRIPE_RECIPIENT_AGREEMENT } from '../../lib/stripe-recipient-agreement';
+import {
+  STRIPE_RECIPIENT_AGREEMENT,
+  STRIPE_RECIPIENT_DISCLOSURE,
+} from '../../lib/stripe-recipient-agreement';
 import {
   companyOnboardingPresentation,
   canRevisitOnboardingPhase,
@@ -2111,6 +2114,12 @@ export default function SupplierOnboardingFlow({
                   }}
                 />
               </OnboardingField>
+              <p className="supplier-onboarding-note supplier-onboarding-grid__wide">
+                {STRIPE_RECIPIENT_DISCLOSURE}{' '}
+                <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer">
+                  Recipient agreement
+                </a>
+              </p>
               )}
             </div>
           ) : null}

@@ -18,6 +18,10 @@ import {
   type LivePilotProfileInput,
 } from '../_shared/live-accounts-v2-pilot-eligibility.ts';
 import { getBusinessApprovalBlockers } from '../_shared/supplier-business-approval.ts';
+import {
+  liveCustomCreateAllowed,
+  supplierOnboardingModeFromConfig,
+} from '../_shared/live-custom-onboarding-gate.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -26,6 +30,86 @@ const cors = {
 
 const SIGNED_URL_TTL = 3600;
 const PARTNER_PORTAL = 'https://partner.traverion.com';
+
+type PayoutStartResult = {
+  started: boolean;
+  reason: string | null;
+  mode: 'pilot' | 'public';
+  livemode: boolean | null;
+};
+
+async function startPayoutAccountIfPermitted(input: {
+  admin: ReturnType<typeof createClient>;
+  supplierId: string;
+  supabaseUrl: string;
+  serviceKey: string;
+}): Promise<PayoutStartResult> {
+  const deferred: PayoutStartResult = {
+    started: false,
+    reason: 'LIVE payout account creation is turned off.',
+    mode: 'pilot',
+    livemode: null,
+  };
+  try {
+    const { data: configRows } = await input.admin
+      .from('commercial_runtime_config')
+      .select('key, value_int')
+      .in('key', ['live_custom_onboarding_enabled', 'supplier_onboarding_mode']);
+    const valueOf = (key: string) =>
+      (configRows ?? []).find((row: { key?: string; value_int?: number }) => row.key === key)?.value_int;
+    const mode = supplierOnboardingModeFromConfig(valueOf('supplier_onboarding_mode'));
+    const { data: profile } = await input.admin
+      .from('supplier_profiles')
+      .select('verification_status')
+      .eq('id', input.supplierId)
+      .maybeSingle();
+    const { data: allowRow } = await input.admin
+      .from('live_custom_onboarding_allowlist')
+      .select('supplier_id')
+      .eq('supplier_id', input.supplierId)
+      .maybeSingle();
+    const { data: pilotRow } = await input.admin
+      .from('live_accounts_v2_pilot_approvals')
+      .select('supplier_id')
+      .eq('supplier_id', input.supplierId)
+      .maybeSingle();
+    const livePayments = ['1', 'true', 'yes'].includes(
+      (Deno.env.get('STRIPE_LIVE_PAYMENTS_ENABLED') ?? '').trim().toLowerCase()
+    );
+    const decision = liveCustomCreateAllowed({
+      platformMode: livePayments ? 'live' : 'test',
+      flagValue: valueOf('live_custom_onboarding_enabled'),
+      supplierApproved: Boolean(allowRow?.supplier_id),
+      onboardingMode: mode,
+      businessVerified: String(profile?.verification_status ?? '').toLowerCase() === 'verified',
+      pilotApproved: Boolean(pilotRow?.supplier_id),
+    });
+    if (!decision.allowed || !input.supabaseUrl || !input.serviceKey) {
+      return { ...deferred, reason: decision.reason, mode };
+    }
+    const response = await fetch(`${input.supabaseUrl}/functions/v1/connect-supplier-onboarding`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${input.serviceKey}`,
+        apikey: input.serviceKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'ensure_after_approval', supplier_id: input.supplierId }),
+    });
+    const payload = await response.json().catch(() => ({})) as { success?: boolean; livemode?: boolean; error?: string };
+    if (!response.ok || payload.success === false) {
+      return {
+        started: false,
+        reason: 'Payout setup could not be started. It can be retried from the partner portal.',
+        mode,
+        livemode: null,
+      };
+    }
+    return { started: true, reason: null, mode, livemode: payload.livemode === true };
+  } catch {
+    return deferred;
+  }
+}
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -2512,6 +2596,13 @@ serve(async (req) => {
       .eq('id', supplierId);
     if (error) return json({ error: error.message }, 500);
 
+    const payoutAccount = await startPayoutAccountIfPermitted({
+      admin,
+      supplierId,
+      supabaseUrl: url ?? '',
+      serviceKey: serviceKey ?? '',
+    });
+
     await recordBusinessReviewEvent({
       supplierId,
       actorId: adminUserId,
@@ -2533,6 +2624,7 @@ serve(async (req) => {
       console.error('[approve_business] no supplier email', supplierId);
       return json({
         ok: true,
+        payout_account: payoutAccount,
         email: { sent: false, skipped: false, error: 'No supplier email on auth user' },
       });
     }
@@ -2564,6 +2656,7 @@ serve(async (req) => {
       console.error('[approve_business] email failed', supplierId, sent.error);
       return json({
         ok: true,
+        payout_account: payoutAccount,
         email: { sent: false, skipped: false, error: sent.error },
       });
     }
@@ -2578,6 +2671,7 @@ serve(async (req) => {
 
     return json({
       ok: true,
+      payout_account: payoutAccount,
       email: { sent: true, skipped: false, providerMessageId: sent.id, to },
     });
   }

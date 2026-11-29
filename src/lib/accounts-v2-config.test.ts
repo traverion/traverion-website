@@ -8,7 +8,10 @@ import {
   payoutReadyNoticeAllowed,
   v2StripeTransfersStatus,
 } from './accounts-v2-config';
-import { liveCustomCreateAllowed } from '../../supabase/functions/_shared/live-custom-onboarding-gate';
+import {
+  liveCustomCreateAllowed,
+  supplierOnboardingModeFromConfig,
+} from '../../supabase/functions/_shared/live-custom-onboarding-gate';
 import { connectCanReceiveTransfers } from './connect-payout-status';
 import { firstOutstandingWizardStep, payoutWizardStepForRequirement } from './payout-setup-wizard';
 import { mirrorConnectAccount } from '../../supabase/functions/_shared/connect-account-mirror';
@@ -139,6 +142,60 @@ describe('Accounts v2 TEST recipient configuration', () => {
     expect(
       liveCustomCreateAllowed({ platformMode: 'test', flagValue: 0, supplierApproved: false }).allowed
     ).toBe(true);
+  });
+
+  it('keeps Pilot approval and lets Public skip it without opening payout execution', () => {
+    const verified = { businessVerified: true, pilotApproved: false, supplierApproved: false };
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
+        flagValue: 1,
+        onboardingMode: 'pilot',
+        ...verified,
+      }).allowed
+    ).toBe(false);
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
+        flagValue: 1,
+        onboardingMode: 'pilot',
+        businessVerified: true,
+        supplierApproved: true,
+        pilotApproved: true,
+      }).allowed
+    ).toBe(true);
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
+        flagValue: 0,
+        onboardingMode: 'public',
+        businessVerified: true,
+        supplierApproved: false,
+        pilotApproved: false,
+      }).allowed
+    ).toBe(false);
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
+        flagValue: 1,
+        onboardingMode: 'public',
+        businessVerified: true,
+        supplierApproved: false,
+        pilotApproved: false,
+      }).allowed
+    ).toBe(true);
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
+        flagValue: 1,
+        onboardingMode: 'public',
+        businessVerified: false,
+        supplierApproved: false,
+      }).allowed
+    ).toBe(false);
+    expect(supplierOnboardingModeFromConfig(undefined)).toBe('pilot');
+    expect(supplierOnboardingModeFromConfig(0)).toBe('pilot');
+    expect(supplierOnboardingModeFromConfig(1)).toBe('public');
   });
 
   it('rejects a TEST account as verified for a LIVE supplier and inactive LIVE transfers', () => {

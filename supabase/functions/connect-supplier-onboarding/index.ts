@@ -21,7 +21,10 @@ import Stripe from 'https://esm.sh/stripe@16.12.0?target=deno';
 import { resolveStripeMoneySecretFromEnv } from '../_shared/resolve-stripe-money-secret.ts';
 import { isStripeTestPublishableKey, isStripeLivePublishableKey } from '../_shared/stripe-payment-mode.ts';
 import { mirrorConnectAccount, connectCanReceiveTransfers } from '../_shared/connect-account-mirror.ts';
-import { liveCustomCreateAllowed } from '../_shared/live-custom-onboarding-gate.ts';
+import {
+  liveCustomCreateAllowed,
+  supplierOnboardingModeFromConfig,
+} from '../_shared/live-custom-onboarding-gate.ts';
 import {
   ACCOUNTS_V2_STRIPE_VERSION,
   V2_RETRIEVE_INCLUDE,
@@ -81,7 +84,9 @@ type Body = {
     /** Persist non-sensitive wizard progress (no IBAN / tokens / full DOB). */
     | 'save_wizard_draft'
     /** Service-role only: archive TEST link + create LIVE Custom account + Account Link. */
-    | 'admin_ensure_live_connect';
+    | 'admin_ensure_live_connect'
+    /** Service-role only: start or resume payout setup after business approval. */
+    | 'ensure_after_approval';
   supplier_id?: string;
   /** Non-sensitive payout wizard draft — stripped server-side before write. */
   wizard_draft?: Record<string, unknown>;
@@ -438,6 +443,7 @@ serve(async (req) => {
       live_create_blocked_reason: string | null;
       business_verified: boolean;
       pilot_approved: boolean;
+      onboarding_mode?: 'pilot' | 'public';
     }> {
       if (platformMode !== 'live') {
         return {
@@ -449,24 +455,23 @@ serve(async (req) => {
           pilot_approved: true,
         };
       }
-      const { data: flagRow, error: flagErr } = await admin
+      const { data: configRows, error: flagErr } = await admin
         .from('commercial_runtime_config')
-        .select('value_int')
-        .eq('key', 'live_custom_onboarding_enabled')
-        .maybeSingle();
+        .select('key, value_int')
+        .in('key', ['live_custom_onboarding_enabled', 'supplier_onboarding_mode']);
+      const flagRow = (configRows ?? []).find((row) => row.key === 'live_custom_onboarding_enabled');
+      const modeRow = (configRows ?? []).find((row) => row.key === 'supplier_onboarding_mode');
       const flagValue = flagErr ? 0 : (flagRow?.value_int as number | undefined);
       const liveGateEnabled = Number(flagValue) === 1;
+      const onboardingMode = supplierOnboardingModeFromConfig(
+        flagErr ? 0 : (modeRow?.value_int as number | undefined)
+      );
       const { data: allowRow, error: allowErr } = await admin
         .from('live_custom_onboarding_allowlist')
         .select('supplier_id')
         .eq('supplier_id', targetSupplierId)
         .maybeSingle();
       const supplierAllowlisted = !allowErr && Boolean(allowRow?.supplier_id);
-      const decision = liveCustomCreateAllowed({
-        platformMode,
-        flagValue: flagErr ? 0 : flagValue,
-        supplierApproved: supplierAllowlisted,
-      });
       const businessVerified =
         String(profile.verification_status ?? '')
           .trim()
@@ -477,24 +482,24 @@ serve(async (req) => {
         .eq('supplier_id', targetSupplierId)
         .maybeSingle();
       const pilotApproved = Boolean(pilotRow?.supplier_id);
-      let blocked: string | null = decision.allowed
-        ? null
-        : supplierFacingLiveCreateBlock(
-            decision.reason ?? 'LIVE payout account creation is turned off.'
-          );
-      if (!blocked && !businessVerified) {
-        blocked =
-          'Finish Traverion business verification first. You can keep saving your payout details meanwhile.';
-      }
-      if (!blocked && !pilotApproved) {
-        blocked =
-          'Payout connection is being prepared for your account. Your details stay saved until it opens.';
-      }
+      const decision = liveCustomCreateAllowed({
+        platformMode,
+        flagValue: flagErr ? 0 : flagValue,
+        supplierApproved: supplierAllowlisted,
+        onboardingMode,
+        businessVerified,
+        pilotApproved,
+      });
       return {
         live_gate_enabled: liveGateEnabled,
         supplier_allowlisted: supplierAllowlisted,
-        live_create_allowed: decision.allowed && businessVerified && pilotApproved,
-        live_create_blocked_reason: blocked,
+        onboarding_mode: onboardingMode,
+        live_create_allowed: decision.allowed,
+        live_create_blocked_reason: decision.allowed
+          ? null
+          : supplierFacingLiveCreateBlock(
+              decision.reason ?? 'LIVE payout account creation is turned off.'
+            ),
         business_verified: businessVerified,
         pilot_approved: pilotApproved,
       };
@@ -818,13 +823,29 @@ serve(async (req) => {
       });
     }
 
-    const authed = createClient(supabaseUrl, supabaseAnonKey, {
-      global: { headers: { Authorization: authHeader } },
-    });
-    const { data: authData, error: authError } = await authed.auth.getUser();
-    if (authError || !authData?.user) return json({ success: false, error: 'Unauthorized' }, 401);
-
-    const userId = authData.user.id;
+    const serviceEnsure = action === 'ensure_after_approval';
+    let userId = '';
+    let authData: { user: { id: string; email?: string | null } };
+    if (serviceEnsure) {
+      if (!serviceRoleAuthorized) return json({ success: false, error: 'Approval start is not authorized' }, 401);
+      userId = (body.supplier_id ?? '').trim();
+      if (!userId) return json({ success: false, error: 'supplier_id required' }, 400);
+      const { data: supplierUser, error: supplierUserErr } = await admin.auth.admin.getUserById(userId);
+      if (supplierUserErr || !supplierUser.user) {
+        return json({ success: false, error: 'Supplier login not found' }, 404);
+      }
+      authData = { user: { id: userId, email: supplierUser.user.email } };
+    } else {
+      const authed = createClient(supabaseUrl, supabaseAnonKey, {
+        global: { headers: { Authorization: authHeader } },
+      });
+      const authedUser = await authed.auth.getUser();
+      if (authedUser.error || !authedUser.data?.user) {
+        return json({ success: false, error: 'Unauthorized' }, 401);
+      }
+      authData = { user: authedUser.data.user };
+      userId = authedUser.data.user.id;
+    }
 
     const { data: membershipRowsRaw, error: membershipErr } = await admin
       .from('supplier_team_members')
@@ -1100,29 +1121,6 @@ serve(async (req) => {
         if (!createGate.allowed) {
           throw new Error(createGate.reason);
         }
-        // P9.36: never create a LIVE Connect account without Traverion business approval.
-        const businessStatus = String(profile.verification_status ?? '')
-          .trim()
-          .toLowerCase();
-        if (businessStatus !== 'verified') {
-          throw new Error(
-            'Traverion business verification must be approved before LIVE payout account creation.'
-          );
-        }
-        // Pilot approval (admin owner + Stripe ack) is required in addition to allowlist.
-        const { data: pilotRow, error: pilotErr } = await admin
-          .from('live_accounts_v2_pilot_approvals')
-          .select('supplier_id')
-          .eq('supplier_id', supplierId)
-          .maybeSingle();
-        if (pilotErr) {
-          throw new Error('Could not verify LIVE pilot approval.');
-        }
-        if (!pilotRow?.supplier_id) {
-          throw new Error(
-            'LIVE pilot approval has not been recorded for this supplier. Ask Traverion to complete the pilot checklist first.'
-          );
-        }
       }
 
       const claim = await claimConnectCreate(supplierId!);
@@ -1285,7 +1283,7 @@ serve(async (req) => {
       });
     }
 
-    if (action === 'ensure_account' || action === 'start') {
+    if (action === 'ensure_account' || action === 'start' || action === 'ensure_after_approval') {
       const ensured = await ensureConnectedAccount();
       const { mirror } = await syncAccount(ensured.accountId);
       return json({

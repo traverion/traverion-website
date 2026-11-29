@@ -34,7 +34,12 @@ describe('Stripe Recipient Agreement acceptance', () => {
     expect(wizard).toContain('tos_accepted: false');
     expect(wizard).toContain('checked={draft.tos_accepted}');
     expect(wizard).not.toContain('checked={true}');
-    expect(wizard).toContain('Stripe is asking for this agreement again');
+    const flow = readFileSync(
+      resolve(root, 'src/components/supplier/SupplierOnboardingFlow.tsx'),
+      'utf8'
+    );
+    expect(flow).toContain('STRIPE_RECIPIENT_DISCLOSURE');
+    expect(flow).toContain('STRIPE_RECIPIENT_AGREEMENT.url');
   });
 
   it('records acceptance before any Stripe update and keeps Express on Stripe’s step', () => {

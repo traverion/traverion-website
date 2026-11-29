@@ -14,6 +14,10 @@ const edge = readFileSync(
   resolve(root, 'supabase/functions/connect-supplier-onboarding/index.ts'),
   'utf8'
 );
+const gate = readFileSync(
+  resolve(root, 'supabase/functions/_shared/live-custom-onboarding-gate.ts'),
+  'utf8'
+);
 const wizard = readFileSync(resolve(root, 'src/components/supplier/PayoutSetupWizard.tsx'), 'utf8');
 const client = readFileSync(resolve(root, 'src/data/supabase-connect-onboarding.ts'), 'utf8');
 const webhook = readFileSync(resolve(root, 'supabase/functions/stripe-webhook/index.ts'), 'utf8');
@@ -36,11 +40,11 @@ describe('P9.36 LIVE Connect launch readiness (safe)', () => {
   });
 
   it('requires Traverion verified + pilot approval before LIVE create', () => {
-    expect(edge).toContain(
-      'Traverion business verification must be approved before LIVE payout account creation.'
-    );
+    expect(gate).toContain('Finish Traverion business verification first.');
+    expect(gate).toContain('LIVE pilot approval has not been recorded');
+    expect(gate).toContain("mode === 'public'");
     expect(edge).toContain('live_accounts_v2_pilot_approvals');
-    expect(edge).toContain('LIVE pilot approval has not been recorded');
+    expect(edge).toContain('supplier_onboarding_mode');
     expect(edge).toContain('business_verified');
     expect(edge).toContain('pilot_approved');
   });
@@ -50,8 +54,7 @@ describe('P9.36 LIVE Connect launch readiness (safe)', () => {
     expect(edge).toContain('accountLinks.create');
     expect(client).toContain('fetchConnectAccountLink');
     expect(wizard).toContain('fetchConnectAccountLink');
-    expect(wizard).toContain('Continue on Stripe');
-    expect(wizard).toContain('never from this button alone');
+    expect(wizard).not.toContain('Continue on Stripe');
   });
 
   it('persists Connect status from Stripe webhooks and sync, not browser return alone', () => {
