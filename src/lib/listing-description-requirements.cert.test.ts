@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import {
   MIN_LISTING_DESCRIPTION_LENGTH,
@@ -224,5 +224,24 @@ describe('listing description requirements (tour / stay / rental)', () => {
     expect(sql).toContain('char_length(v_short) < 100');
     expect(sql).toContain('char_length(v_description) < 500');
     expect(sql).toMatch(/never block Live|already-published|Does not unpublish/i);
+  });
+
+  it('keeps the description floor in the latest publish-guard migration', () => {
+    const dir = resolve(__dirname, '../../supabase/migrations');
+    const definers = readdirSync(dir)
+      .filter((name) =>
+        readFileSync(resolve(dir, name), 'utf8').includes(
+          'create or replace function public.enforce_listing_publish_content_minimums()'
+        )
+      )
+      .sort();
+    const latest = definers[definers.length - 1];
+    expect(latest).toBe('312_restore_listing_publish_description_floor.sql');
+    const sql = readFileSync(resolve(dir, latest), 'utf8');
+    expect(sql).toContain('char_length(v_short) < 100');
+    expect(sql).toContain('char_length(v_description) < 500');
+    expect(sql).toContain('listing_has_bookable_rental_surface');
+    expect(sql).toContain("v_stay_mode = 'multi'");
+    expect(sql).toContain('v_entering_published');
   });
 });
