@@ -187,6 +187,11 @@ describe('supplier verification state', () => {
     expect(block).not.toContain("verification_status: 'rejected'");
   });
 
+  it('shows the saved last four digits when the full account number is encrypted', () => {
+    expect(supplierBankAccountCopy({ payout_iban: null, payout_iban_last4: '0785' }).label).toBe('•••• 0785');
+    expect(supplierBankAccountCopy({ payout_iban: null, payout_iban_last4: '0785' }).status).toBe('on_file');
+  });
+
   it('does not treat a connected account with an empty legacy bank field as an approved account number', () => {
     expect(supplierBankAccountCopy({ ...verifiedAccount, payout_iban: '' }).label).toBe('Connected');
     expect(supplierBankAccountCopy({ ...verifiedAccount, payout_iban: '' }).number).toBeNull();

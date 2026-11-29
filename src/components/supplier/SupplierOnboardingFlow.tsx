@@ -314,6 +314,11 @@ export default function SupplierOnboardingFlow({
         writeRepresentativeDob(userId, iso);
         setRepDob((current) => current || iso);
       }
+      if (saved.iban && !readStoredIban(userId)) {
+        const formatted = formatIban(saved.iban);
+        setIban(formatted);
+        writeStoredIban(userId, formatted);
+      }
       if (saved.owners.length === 0) return;
       saved.owners.forEach((owner) => writeOwnerDob(userId, owner.id, owner.date_of_birth));
       setDraft((current) => ({
@@ -1384,7 +1389,7 @@ export default function SupplierOnboardingFlow({
           setError(savedBank.error || 'The bank account could not be saved.');
           return;
         }
-        if (profile) onProfile({ ...profile, payout_iban: compact, payout_method: 'bank' });
+        if (profile) onProfile({ ...profile, payout_iban: null, payout_iban_last4: compact.slice(-4), payout_method: 'bank' });
       }
     }
     const savedIdentity = await saveSupplierIdentityPrivate(

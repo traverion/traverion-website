@@ -14,6 +14,7 @@ export type SupplierProfileRow = {
   contact_phone: string | null;
   payout_method: string | null;
   payout_iban: string | null;
+  payout_iban_last4?: string | null;
   payout_bic: string | null;
   payout_paypal_email: string | null;
   business_type: 'company' | 'individual' | null;
@@ -490,26 +491,59 @@ export async function fetchSupplierProfile(
   }
 }
 
-/** Read the private dates of birth for this supplier account. Other accounts cannot see the row. */
-export async function fetchSupplierIdentityPrivate(userId: string): Promise<IdentityPrivateRecord | null> {
+export type SupplierSensitiveProfile = IdentityPrivateRecord & {
+  iban: string | null;
+  ibanLast4: string | null;
+};
+
+function ownerDatesFromUnknown(owners: unknown): { id: string; dob: string }[] {
+  if (!Array.isArray(owners)) return [];
+  return owners.flatMap((row) => {
+    if (!row || typeof row !== 'object') return [];
+    const record = row as { id?: unknown; date_of_birth?: unknown };
+    if (typeof record.id !== 'string' || typeof record.date_of_birth !== 'string') return [];
+    return [{ id: record.id, dob: record.date_of_birth }];
+  });
+}
+
+/** Read decrypted dates of birth and the bank account for this supplier. Other accounts cannot. */
+export async function fetchSupplierIdentityPrivate(userId: string): Promise<SupplierSensitiveProfile | null> {
   if (!supabase) return null;
   const ownerSupplierId = await resolveSupplierId(userId);
-  const { data, error } = await supabase
-    .from('supplier_identity_private')
-    .select('representative_date_of_birth, owners')
-    .eq('supplier_id', ownerSupplierId)
-    .maybeSingle();
-  if (error || !data) return null;
-  const owners = Array.isArray(data.owners) ? data.owners : [];
-  return identityPrivateRecord(
-    typeof data.representative_date_of_birth === 'string' ? data.representative_date_of_birth : null,
-    owners.flatMap((row) => {
-      if (!row || typeof row !== 'object') return [];
-      const record = row as { id?: unknown; date_of_birth?: unknown };
-      if (typeof record.id !== 'string' || typeof record.date_of_birth !== 'string') return [];
-      return [{ id: record.id, dob: record.date_of_birth }];
-    })
+  const { data, error } = await supabase.rpc('read_supplier_sensitive_profile', {
+    p_supplier_id: ownerSupplierId,
+  });
+  if (error || !data || typeof data !== 'object') return null;
+  const row = data as {
+    representative_date_of_birth?: unknown;
+    owners?: unknown;
+    iban?: unknown;
+    iban_last4?: unknown;
+  };
+  const record = identityPrivateRecord(
+    typeof row.representative_date_of_birth === 'string' ? row.representative_date_of_birth : null,
+    ownerDatesFromUnknown(row.owners)
   );
+  return {
+    ...record,
+    iban: typeof row.iban === 'string' ? row.iban : null,
+    ibanLast4: typeof row.iban_last4 === 'string' ? row.iban_last4 : null,
+  };
+}
+
+async function saveSensitivePatch(
+  userId: string,
+  patch: Record<string, unknown>
+): Promise<{ success: boolean; error?: string }> {
+  if (!supabase) return { success: false, error: 'Supabase not configured' };
+  const ownerSupplierId = await resolveSupplierId(userId);
+  const { error } = await supabase.rpc('save_supplier_sensitive_profile', {
+    p_supplier_id: ownerSupplierId,
+    p_patch: patch,
+  });
+  if (error) return { success: false, error: error.message };
+  invalidateSupplierProfileCache(userId);
+  return { success: true };
 }
 
 /** Save dates of birth for payout setup. Does not write them into the shared onboarding draft. */
@@ -518,28 +552,19 @@ export async function saveSupplierIdentityPrivate(
   representativeDob: string | null | undefined,
   owners: { id: string; dob: string | null | undefined }[]
 ): Promise<{ success: boolean; error?: string }> {
-  if (!supabase) return { success: false, error: 'Supabase not configured' };
-  const ownerSupplierId = await resolveSupplierId(userId);
   const record = identityPrivateRecord(representativeDob, owners);
-  const { error } = await supabase.from('supplier_identity_private').upsert(
-    {
-      supplier_id: ownerSupplierId,
-      representative_date_of_birth: record.representative_date_of_birth,
-      owners: record.owners,
-      updated_at: new Date().toISOString(),
-    },
-    { onConflict: 'supplier_id' }
-  );
-  if (error) return { success: false, error: error.message };
-  return { success: true };
+  return saveSensitivePatch(userId, {
+    representative_date_of_birth: record.representative_date_of_birth,
+    owners: record.owners,
+  });
 }
 
-/** Save the bank account on the supplier's own profile so payout setup can resume. Does not submit or verify payouts. */
+/** Save the bank account encrypted. The profile keeps only the last four characters. */
 export async function saveSupplierPayoutIban(
   userId: string,
   iban: string
 ): Promise<{ success: boolean; error?: string }> {
-  return updateSupplierPayout(userId, { payout_method: 'bank', payout_iban: iban });
+  return saveSensitivePatch(userId, { iban });
 }
 
 /** Update payout fields on an existing supplier_profiles row (profile must already exist). */

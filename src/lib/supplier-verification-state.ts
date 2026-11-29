@@ -246,9 +246,13 @@ export type SupplierBankAccountCopy = {
 
 /** Never invent an account number, and never call a bare connection approved. */
 export function supplierBankAccountCopy(
-  profile: SupplierVerificationProfile & { payout_iban?: string | null } | null | undefined
+  profile: SupplierVerificationProfile & { payout_iban?: string | null; payout_iban_last4?: string | null } | null | undefined
 ): SupplierBankAccountCopy {
   const iban = (profile?.payout_iban ?? '').replace(/\s+/g, '');
+  const last4 = (profile?.payout_iban_last4 ?? '').replace(/\s+/g, '');
+  if (/^[0-9A-Za-z]{4}$/.test(last4) && iban.length < 8) {
+    return { status: 'on_file', number: `•••• ${last4}`, label: `•••• ${last4}` };
+  }
   if (iban.length >= 8) {
     return {
       status: 'on_file',
