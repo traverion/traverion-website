@@ -2066,6 +2066,7 @@ export default function SupplierOnboardingFlow({
               {isVerifiedPayoutAccount(profile) ? (
                 <p className="supplier-onboarding-note supplier-onboarding-grid__wide">This payout account is already verified.</p>
               ) : (
+              <>
               <OnboardingField
                 id="iban"
                 label="IBAN"
@@ -2120,6 +2121,7 @@ export default function SupplierOnboardingFlow({
                   Recipient agreement
                 </a>
               </p>
+              </>
               )}
             </div>
           ) : null}
