@@ -67,14 +67,14 @@ function labelFor(raw: string): string {
   if (key.startsWith('company.')) return 'Company details';
   if (key.startsWith('business_profile.')) return 'Business profile';
   if (key.includes('external_account') || key.includes('bank')) return 'Bank account required';
-  if (key.includes('tos_acceptance')) return 'Accept Stripe terms of service';
+  if (key.includes('terms_of_service') || key.includes('tos_acceptance')) return 'Accept the recipient agreement';
   if (key.includes('document') || key.includes('verification')) return 'Identity verification';
   return 'Additional verification';
 }
 
 function groupFor(raw: string): RequirementGroupId {
   const key = raw.trim();
-  if (key.startsWith('tos_acceptance') || key.includes('tos_acceptance')) return 'agreements';
+  if (key.includes('terms_of_service') || key.includes('tos_acceptance')) return 'agreements';
   if (key.includes('external_account') || key.includes('bank')) return 'bank';
   if (key.startsWith('representative.') || key.startsWith('individual.') || key.startsWith('directors.')) {
     return 'representative';

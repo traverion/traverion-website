@@ -1317,7 +1317,6 @@ export default function SupplierOnboardingFlow({
       ...current,
       bankSavedAt: new Date().toISOString(),
       bankLast4: null,
-      tos_accepted: true,
     }));
     setBusy(false);
     submitting.current = false;
@@ -1388,7 +1387,8 @@ export default function SupplierOnboardingFlow({
     const payoutError = isVerifiedPayoutAccount(profile) || (!ibanValue.trim() && draft.bankSavedAt)
       ? null
       : validateIban(ibanValue, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
-    const blocker = baseBlocker || roleError || payoutError;
+    const agreementError = draft.tos_accepted ? null : 'Accept the recipient agreement to submit this application.';
+    const blocker = baseBlocker || roleError || payoutError || agreementError;
     if (blocker) {
       if (!/supplier terms/i.test(blocker)) setError(blocker);
       return;
@@ -1457,10 +1457,29 @@ export default function SupplierOnboardingFlow({
     }
     if (deferPayout) setError(null);
     if (!deferPayout) {
+      const terms = await invokeConnectSupplierOnboarding('accept_tos', {
+        tos_accepted: true,
+        agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
+      });
+      if (!terms.success) {
+        const termsMessage = connectOnboardingUserMessage(terms.error);
+        setError(termsMessage);
+        failAuthTransition(transitionId, termsMessage);
+        return;
+      }
       const bankError = await submitBank(true, ibanValue);
       if (bankError) {
         setError(bankError);
         failAuthTransition(transitionId, bankError);
+        return;
+      }
+    }
+    const storedSubmit = await invokeConnectSupplierOnboarding('submit_stored_application');
+    if (!storedSubmit.success) {
+      const storedMessage = connectOnboardingUserMessage(storedSubmit.error);
+      if (!/no recipient account/i.test(storedMessage) && !payoutAccountDeferredUntilReview(storedMessage)) {
+        setError(storedMessage);
+        failAuthTransition(transitionId, storedMessage);
         return;
       }
     }
@@ -2229,6 +2248,28 @@ export default function SupplierOnboardingFlow({
                 </label>
                 <a href={PARTNER_TERMS_OF_SERVICE_PATH} target="_blank" rel="noreferrer">
                   Traverion Supplier Terms
+                </a>
+                <span>.</span>
+              </div>
+              <div className="supplier-review__terms" data-field="recipient-agreement">
+                <label className="supplier-review__agree">
+                  <input
+                    type="checkbox"
+                    checked={draft.tos_accepted}
+                    onChange={(event) => {
+                      const checked = event.target.checked;
+                      draftEdited.current = true;
+                      setDraft((current) => {
+                        const updated = { ...current, tos_accepted: checked };
+                        draftRef.current = updated;
+                        return updated;
+                      });
+                    }}
+                  />
+                  <span>I agree to the</span>
+                </label>
+                <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer">
+                  Recipient agreement
                 </a>
                 <span>.</span>
               </div>

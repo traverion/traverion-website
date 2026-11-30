@@ -98,6 +98,19 @@ describe('unified supplier verification lifecycle', () => {
     expect(createAt).toBeGreaterThan(reuseAt);
   });
 
+  it('fills an existing recipient from stored onboarding and does not accept an agreement by itself', () => {
+    const stored = connect.slice(connect.indexOf("if (action === 'submit_stored_application')"), connect.indexOf("return json({ success: false, error: 'Unknown action' }"));
+    expect(stored).toContain('read_supplier_submission_secrets');
+    expect(stored).toContain('business_details');
+    expect(stored).toContain('fi_yt');
+    expect(stored).toContain('external_account[account_number]');
+    expect(stored).toContain('persons_provided');
+    expect(stored).toContain('created_account: false');
+    expect(stored).not.toContain('createAccountsV2Supplier');
+    expect(stored).not.toContain('terms_of_service');
+    expect(admin).toContain('stripeRecipientVerificationBlockers');
+  });
+
   it('synchronizes Stripe updates without approving the supplier', () => {
     const sync = webhook.slice(webhook.indexOf("event.type === 'account.updated'"), webhook.indexOf('dueNow'));
     expect(sync).toContain('applyAuthoritativeV2Status');

@@ -290,9 +290,9 @@ export function requirementFlags(due: readonly string[], hasAccount: boolean): {
   const keys = due.map((key) => key.toLowerCase());
   return {
     identityOpen: keys.some((key) =>
-      /director|dob|first_name|last_name|owner|representative|verification\.document|primary_verification/.test(key)
+      /director|executive|owner|representative|given_name|surname|date_of_birth|business_details|id_numbers|verification\.document|primary_verification/.test(key)
     ),
     bankOpen: keys.some((key) => /external_account|bank_account/.test(key)),
-    termsOpen: keys.some((key) => /tos_acceptance/.test(key)),
+    termsOpen: keys.some((key) => /tos_acceptance|terms_of_service/.test(key)),
   };
 }

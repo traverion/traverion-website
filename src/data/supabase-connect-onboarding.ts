@@ -16,7 +16,8 @@ export type ConnectOnboardingAction =
   | 'attach_bank_token'
   | 'submit_identity_file'
   | 'upload_identity_document'
-  | 'save_wizard_draft';
+  | 'save_wizard_draft'
+  | 'submit_stored_application';
 
 export type ConnectEmbeddedComponent = 'account_onboarding' | 'account_management';
 

@@ -35,6 +35,7 @@ import {
   v2StripeTransfersStatus,
   type V2AccountSnapshot,
 } from '../_shared/accounts-v2-config.ts';
+import { applyAuthoritativeV2Status } from '../_shared/accounts-v2-webhook.ts';
 import { STRIPE_RECIPIENT_AGREEMENT } from '../_shared/stripe-recipient-agreement.ts';
 import { onboardingRefusalStatus } from '../_shared/onboarding-refusal.ts';
 
@@ -87,7 +88,9 @@ type Body = {
     /** Service-role only: archive TEST link + create LIVE Custom account + Account Link. */
     | 'admin_ensure_live_connect'
     /** Service-role only: start or resume payout setup after business approval. */
-    | 'ensure_after_approval';
+    | 'ensure_after_approval'
+    /** Fill an existing recipient from stored onboarding. Never creates an account. */
+    | 'submit_stored_application';
   supplier_id?: string;
   /** Non-sensitive payout wizard draft — stripped server-side before write. */
   wizard_draft?: Record<string, unknown>;
@@ -824,7 +827,9 @@ serve(async (req) => {
       });
     }
 
-    const serviceEnsure = action === 'ensure_after_approval';
+    const serviceEnsure =
+      action === 'ensure_after_approval' ||
+      (action === 'submit_stored_application' && serviceRoleAuthorized);
     let userId = '';
     let authData: { user: { id: string; email?: string | null } };
     if (serviceEnsure) {
@@ -963,8 +968,9 @@ serve(async (req) => {
       if (platformMode === 'test' && (account as { livemode?: boolean }).livemode === true) {
         throw new Error('LIVE connected accounts cannot be used on TEST Traverion.');
       }
+      let v2: V2AccountSnapshot | null = null;
       if (account.metadata?.traverion_account_api === 'v2') {
-        const v2 = await stripeV2('GET', v2RetrievePath(accountId)).catch(() => null);
+        v2 = await stripeV2('GET', v2RetrievePath(accountId)).catch(() => null);
         if (platformMode === 'test' && v2?.livemode === true) {
           throw new Error('LIVE connected accounts cannot be used on TEST Traverion.');
         }
@@ -974,16 +980,19 @@ serve(async (req) => {
         }
         latestStripeTransfersStatus = v2StripeTransfersStatus(v2);
       }
-      const mirror = mirrorConnectAccount(account as Parameters<typeof mirrorConnectAccount>[0]);
-      const mirrorWithMode = {
+      let mirror = mirrorConnectAccount(account as Parameters<typeof mirrorConnectAccount>[0]);
+      mirror = {
         ...mirror,
         connect_account_livemode:
           typeof (account as { livemode?: boolean }).livemode === 'boolean'
             ? Boolean((account as { livemode?: boolean }).livemode)
             : platformMode === 'live',
       };
-      await persistMirror(mirrorWithMode);
-      return { account, mirror: mirrorWithMode };
+      if (v2 && Array.isArray(v2.requirements?.entries)) {
+        mirror = applyAuthoritativeV2Status(mirror, v2);
+      }
+      await persistMirror(mirror);
+      return { account, mirror };
     }
 
     async function moneyMovementCounts(): Promise<{ transfers: number; bankPayouts: number }> {
@@ -2255,6 +2264,181 @@ serve(async (req) => {
         account_id: accountId,
         url: link.url,
         expires_at: link.expires_at,
+      });
+    }
+
+    if (action === 'submit_stored_application') {
+      const accountId = (profile.stripe_connected_account_id ?? '').trim();
+      if (!accountId) {
+        return json({
+          success: false,
+          error: 'No recipient account exists. Nothing was created.',
+          created_account: false,
+        }, 409);
+      }
+      const { data: secretRow, error: secretErr } = await admin.rpc('read_supplier_submission_secrets', {
+        p_supplier_id: supplierId,
+      });
+      if (secretErr) {
+        return json({ success: false, error: 'Saved identity details could not be read.', created_account: false }, 500);
+      }
+      const secrets = (secretRow ?? {}) as {
+        representative_date_of_birth?: string | null;
+        iban?: string | null;
+        owners?: unknown;
+      };
+      const draftRoot = (profile.payout_wizard_draft ?? {}) as {
+        rep?: {
+          first_name?: string;
+          last_name?: string;
+          email?: string;
+          title?: string;
+          is_director?: boolean;
+          is_owner?: boolean;
+          percent_ownership?: string;
+        };
+        owners?: Array<{ first_name?: string; last_name?: string; percent_ownership?: string; id?: string }>;
+      };
+      const rep = draftRoot.rep ?? {};
+      const submitted: string[] = [];
+      const missing: string[] = [];
+      const withheld = ['recipient_agreement'];
+      const country = finlandSupplierCountry(profile.address_country) ?? '';
+      const legalName = (profile.company_legal_name ?? '').trim();
+      const street = (profile.address_street ?? '').trim();
+      const city = (profile.address_city ?? '').trim();
+      const postal = (profile.address_postal_code ?? '').trim();
+      const registration = (profile.company_registration_number ?? profile.tax_id ?? '').trim();
+      if (!legalName) missing.push('registered_name');
+      if (!street || !city || !postal || country !== 'FI') missing.push('business_address');
+      if (!registration) missing.push('business_id');
+      const v2Account = await nativeV2Account(accountId);
+      if (!v2Account) {
+        return json({ success: false, error: 'The existing recipient is not an Accounts v2 account. Nothing was created.', created_account: false }, 409);
+      }
+      if (legalName && street && city && postal && country === 'FI') {
+        const digits = registration.replace(/\D/g, '');
+        const normalized = digits.length === 8 ? `${digits.slice(0, 7)}-${digits.slice(7)}` : registration;
+        await stripeV2('POST', `/v2/core/accounts/${accountId}`, {
+          display_name: legalName,
+          contact_phone: (profile.contact_phone ?? '').trim() || undefined,
+          identity: {
+            country: 'fi',
+            entity_type: profile.business_type === 'individual' ? 'individual' : 'company',
+            business_details: {
+              registered_name: legalName,
+              phone: (profile.contact_phone ?? '').trim() || undefined,
+              address: { line1: street, city, postal_code: postal, country: 'fi' },
+              ...(profile.business_type !== 'individual' && normalized
+                ? { id_numbers: [{ type: 'fi_yt', value: normalized }] }
+                : {}),
+            },
+          },
+          include: [...V2_RETRIEVE_INCLUDE],
+        });
+        submitted.push('company');
+      }
+      const first = (rep.first_name ?? '').trim();
+      const last = (rep.last_name ?? '').trim();
+      const dobMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec((secrets.representative_date_of_birth ?? '').trim());
+      if (!first || !last) missing.push('representative_name');
+      if (!dobMatch) missing.push('representative_date_of_birth');
+      if (first && last && dobMatch && street && city && postal) {
+        const percent = Number(String(rep.percent_ownership ?? '').replace(',', '.'));
+        const owner = rep.is_owner === true && Number.isFinite(percent) && percent > 0 && percent <= 100;
+        const director = rep.is_director !== false && profile.business_type !== 'individual';
+        await saveV2Person(
+          accountId,
+          v2PersonBody({
+            first_name: first,
+            last_name: last,
+            email: (rep.email ?? '').trim() || authData.user.email || undefined,
+            phone: (profile.contact_phone ?? '').trim() || undefined,
+            dob: { year: Number(dobMatch[1]), month: Number(dobMatch[2]), day: Number(dobMatch[3]) },
+            address: { line1: street, city, postal_code: postal, country: 'FI' },
+            relationship: {
+              representative: true,
+              director,
+              executive: true,
+              owner,
+              percent_ownership: owner ? percent : undefined,
+              title: (rep.title ?? '').trim() || 'Representative',
+            },
+          }),
+          (person) =>
+            (person.given_name || '').trim().toLowerCase() === first.toLowerCase() &&
+            (person.surname || '').trim().toLowerCase() === last.toLowerCase(),
+          `representative:${supplierId}`
+        );
+        await stripeV2('POST', `/v2/core/accounts/${accountId}`, {
+          identity: {
+            attestations: {
+              persons_provided: {
+                directors: director,
+                executives: true,
+                owners: owner,
+              },
+            },
+          },
+          include: [...V2_RETRIEVE_INCLUDE],
+        });
+        submitted.push('representative', 'directors', 'owners');
+      }
+      const iban = (secrets.iban ?? '').replace(/\s+/g, '').toUpperCase();
+      if (!iban) missing.push('bank_account');
+      if (iban && legalName) {
+        const existingBanks = await fetch(
+          `https://api.stripe.com/v1/accounts/${accountId}/external_accounts?object=bank_account&limit=1`,
+          { headers: { Authorization: `Bearer ${stripeSecret}`, 'Stripe-Version': ACCOUNTS_V2_STRIPE_VERSION } }
+        );
+        const bankList = await existingBanks.json().catch(() => ({})) as { data?: unknown[] };
+        if (!Array.isArray(bankList.data) || bankList.data.length === 0) {
+          const bankResponse = await fetch('https://api.stripe.com/v1/external_accounts', {
+            method: 'POST',
+            headers: {
+              Authorization: `Bearer ${stripeSecret}`,
+              'Stripe-Version': ACCOUNTS_V2_STRIPE_VERSION,
+              'Stripe-Account': accountId,
+              'Content-Type': 'application/x-www-form-urlencoded',
+              'Idempotency-Key': `stored-iban:${supplierId}:${iban.slice(-4)}`,
+            },
+            body: new URLSearchParams({
+              'external_account[object]': 'bank_account',
+              'external_account[country]': country || 'FI',
+              'external_account[currency]': 'eur',
+              'external_account[account_holder_name]': legalName,
+              'external_account[account_holder_type]': profile.business_type === 'individual' ? 'individual' : 'company',
+              'external_account[account_number]': iban,
+            }),
+          });
+          if (!bankResponse.ok) {
+            const bankPayload = await bankResponse.json().catch(() => ({})) as { error?: { message?: string } };
+            const bankMessage = String(bankPayload.error?.message || 'bank account was not accepted')
+              .replace(/[A-Z]{2}\d{2}[A-Z0-9]{10,}/gi, 'IBAN')
+              .slice(0, 180);
+            missing.push(`bank_account:${bankMessage}`);
+          } else {
+            submitted.push('bank_account');
+          }
+        } else {
+          submitted.push('bank_account');
+        }
+      }
+      const { mirror } = await syncAccount(accountId);
+      const remaining = [
+        ...(mirror.connect_requirements_currently_due ?? []),
+        ...(mirror.connect_requirements_past_due ?? []),
+      ];
+      return json({
+        success: true,
+        created_account: false,
+        submitted,
+        missing,
+        withheld,
+        remaining,
+        connect_onboarding_status: mirror.connect_onboarding_status,
+        connect_disabled_reason: mirror.connect_disabled_reason,
+        transfers_status: latestStripeTransfersStatus ?? 'missing',
       });
     }
 

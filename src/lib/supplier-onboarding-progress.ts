@@ -103,12 +103,12 @@ export function supplierOnboardingSnapshot(
   const hasName = Boolean(rep?.first_name?.trim() && rep?.last_name?.trim());
   const identityDue = matches(keys, /director|dob|first_name|last_name|owner|representative|verification\.document|primary_verification/);
   const bankDue = matches(keys, /external_account|bank_account/);
-  const termsDue = matches(keys, /tos_acceptance/);
+  const termsDue = matches(keys, /tos_acceptance|terms_of_service/);
   const identityLabel = humanizeConnectRequirements(
     keys.filter((key) => /director|dob|first_name|last_name|owner|representative|verification\.document|primary_verification/i.test(key))
   )[0];
   const payoutLabel = humanizeConnectRequirements(
-    keys.filter((key) => /external_account|bank_account|tos_acceptance/i.test(key))
+    keys.filter((key) => /external_account|bank_account|tos_acceptance|terms_of_service/i.test(key))
   )[0];
 
   const company: OnboardingLane =
@@ -156,7 +156,7 @@ export function supplierOnboardingSnapshot(
   else if (identity.status === 'action_required') {
     nextScreen = 'person';
   } else if (bankDue) nextScreen = 'bank';
-  else if (termsDue) nextScreen = 'terms';
+  else if (termsDue) nextScreen = 'status';
   else if (company.status === 'saved') {
     const bookmark = bookmarkedScreen(row);
     nextScreen = bookmark ?? 'documents';
@@ -232,8 +232,13 @@ export function supplierSetupResumeHref(profile: OnboardingProgressProfile | nul
   }
   if (submitted && status !== 'rejected' && status !== 'verified' && !feedback && supplierDue.length === 0) return null;
   if (status === 'verified' && !feedback && stripeRecipientVerificationComplete(profile)) return null;
+  const agreementDue = supplierDue.some((key) => /terms_of_service|tos_acceptance/i.test(key));
   const snapshot = supplierOnboardingSnapshot(profile);
-  const next = snapshot.nextScreen === 'status' && status === 'verified' ? 'bank' : snapshot.nextScreen;
+  const next = agreementDue
+    ? 'status'
+    : snapshot.nextScreen === 'status' && status === 'verified'
+      ? 'bank'
+      : snapshot.nextScreen;
   const phase = supplierOnboardingScreen(next).phase;
   return `${PARTNER_APP_BASE}/onboarding?phase=${phase}&screen=${next}`;
 }
