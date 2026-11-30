@@ -12,14 +12,14 @@ import { bookingPaymentWasCollected, isPaidPaymentStatus } from './payment-state
 describe('stay booking reliability invariants', () => {
   const now = Date.parse('2026-10-20T12:00:00.000Z');
 
-  it('Instant Book pending does not occupy inventory; session TTL is separate', () => {
+  it('Instant Book pending occupies while the checkout session is live', () => {
     expect(CHECKOUT_HOLD_MINUTES).toBe(60);
     const pendingLive = {
       status: 'pending',
       payment_status: 'pending',
       hold_expires_at: '2026-10-20T12:45:00.000Z',
     };
-    expect(bookingOccupiesInventory(pendingLive, now)).toBe(false);
+    expect(bookingOccupiesInventory(pendingLive, now)).toBe(true);
     expect(unpaidCheckoutSessionIsLive(pendingLive, now)).toBe(true);
     expect(
       bookingOccupiesInventory(

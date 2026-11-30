@@ -50,13 +50,23 @@ describe('Launch Certification Sprint 01 — LIVE remains disabled (T10)', () =>
 describe('Launch Certification Sprint 01 — inventory / Instant Book (T2–T3 contracts)', () => {
   const now = Date.parse('2026-10-22T12:00:00.000Z');
 
-  it('Instant Book unpaid pending does not occupy inventory', () => {
+  it('Instant Book pending occupies inventory until the hold expires', () => {
     expect(
       bookingOccupiesInventory(
         {
           status: 'pending',
           payment_status: 'pending',
           hold_expires_at: '2026-10-22T12:45:00.000Z',
+        },
+        now
+      )
+    ).toBe(true);
+    expect(
+      bookingOccupiesInventory(
+        {
+          status: 'pending',
+          payment_status: 'pending',
+          hold_expires_at: '2026-10-22T11:00:00.000Z',
         },
         now
       )

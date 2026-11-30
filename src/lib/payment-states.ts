@@ -95,7 +95,9 @@ export function travelerPaymentLabel(b: MoneyBookingRowWithAutoRefund): string {
   if (pay === 'authorized') return 'Authorized · awaiting host';
   if (isPaidPaymentStatus(pay)) return 'Paid';
   if (pay === 'pending' || b.checkout_session_id) {
-    // Stripe session window — Instant Book pending does not reserve inventory.
+    if (pay === 'pending' && unpaidCheckoutSessionIsLive(b)) {
+      return 'Checkout hold';
+    }
     if (pay === 'pending' && !unpaidCheckoutSessionIsLive(b)) {
       return 'Checkout expired';
     }
@@ -106,7 +108,6 @@ export function travelerPaymentLabel(b: MoneyBookingRowWithAutoRefund): string {
 
 export function partnerPaymentLabel(b: MoneyBookingRow): string {
   const base = travelerPaymentLabel(b);
-  // Instant Book unpaid checkouts no longer hold inventory — never label as “Checkout hold”.
   return base;
 }
 

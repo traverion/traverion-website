@@ -35,10 +35,9 @@ describe('Instant Book no pre-payment inventory hold', () => {
         check_out: '2026-10-23',
       },
     ];
-    for (const row of rows) {
-      expect(bookingOccupiesInventory(row, now)).toBe(false);
-    }
-    expect(stayCheckoutNightsAlreadyBooked(rows, '2026-10-21', '2026-10-23', null, now)).toBe(false);
+    expect(bookingOccupiesInventory(rows[0], now)).toBe(true);
+    expect(bookingOccupiesInventory(rows[1], now)).toBe(false);
+    expect(stayCheckoutNightsAlreadyBooked(rows, '2026-10-21', '2026-10-23', null, now)).toBe(true);
   });
 
   it('StayBookingConfirm clears loading on failure and returns dates on cancel', () => {
@@ -46,7 +45,7 @@ describe('Instant Book no pre-payment inventory hold', () => {
     expect(src).toContain('.catch(');
     expect(src).toContain('paymentCancelled: true');
     expect(src).toContain('expectedTotal: stayQuote.totalAmount');
-    expect(src).toMatch(/Dates stay available until payment succeeds/);
+    expect(src).toMatch(/held until you pay or the checkout expires/);
   });
 
   it('inventory conflict refund failure is flagged for intervention', () => {

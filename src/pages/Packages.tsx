@@ -748,7 +748,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
       ? destinationOptions.find((c) => c.id === selectedDestination)?.label
       : searchTerm.trim() || null;
   const resultTitle = showCatalogLoading ? (
-    <span className="inline-block h-6 w-40 rounded bg-black/[0.06] animate-pulse align-middle" aria-hidden />
+    <span aria-live="polite">Loading tours</span>
   ) : (
     <>
       {filteredPackages.length} {filteredPackages.length === 1 ? 'tour' : 'tours'}

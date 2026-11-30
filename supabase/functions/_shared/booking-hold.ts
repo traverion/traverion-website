@@ -1,4 +1,4 @@
-/** Stripe Checkout session expiry window (session TTL). Not an inventory hold for Instant Book. */
+/** Stripe Checkout session expiry. A live Instant Book hold reserves inventory for this long. */
 export const CHECKOUT_HOLD_MINUTES = 60;
 
 export type InventoryHoldRow = {
@@ -10,29 +10,27 @@ export type InventoryHoldRow = {
 
 /**
  * True when this row must block Tour spots or Stay nights.
- * Instant Book unpaid pending never occupies — nights are claimed only when payment
- * promotes paid (first successful promote wins). Request-to-Book authorized still holds.
+ * Instant Book pending occupies only while hold_expires_at is still in the future
+ * (the same instant as the Stripe Checkout session). Expired, failed, and cancelled
+ * rows release the seats. Request-to-Book authorized holds until the approval window ends.
  */
 export function bookingOccupiesInventory(row: InventoryHoldRow, nowMs: number = Date.now()): boolean {
   if ((row.status ?? '').trim().toLowerCase() === 'cancelled') return false;
   const pay = (row.payment_status ?? 'pending').trim().toLowerCase();
   if (pay === 'paid' || pay === 'complete' || pay === 'succeeded') return true;
-  // Authorized Request-to-Book holds inventory until host accepts, declines, or the window expires.
-  if (pay === 'authorized') {
-    if (row.hold_expires_at) {
-      const exp = Date.parse(row.hold_expires_at);
-      return Number.isFinite(exp) && exp > nowMs;
+  if (pay === 'authorized' || pay === 'pending') {
+    if (!row.hold_expires_at) {
+      if (pay !== 'authorized') return false;
+      const created = row.created_at ? Date.parse(row.created_at) : nowMs;
+      return Number.isFinite(created) && created > nowMs - 24 * 60 * 60 * 1000;
     }
-    const created = row.created_at ? Date.parse(row.created_at) : nowMs;
-    return Number.isFinite(created) && created > nowMs - 24 * 60 * 60 * 1000;
+    const exp = Date.parse(row.hold_expires_at);
+    return Number.isFinite(exp) && exp > nowMs;
   }
   return false;
 }
 
-/**
- * Public stay calendar occupancy — paid + authorized R2B only.
- * Abandoned Instant Book checkouts never cross out nights.
- */
+/** Public stay calendar uses the same occupancy rule, including a live checkout hold. */
 export function bookingOccupiesPublicStayCalendar(row: InventoryHoldRow, nowMs: number = Date.now()): boolean {
   return bookingOccupiesInventory(row, nowMs);
 }
@@ -74,8 +72,7 @@ export function inventoryStartTimeHmFromBooking(row: {
 }
 
 /**
- * Checkout tour occupancy: paid + authorized R2B only.
- * Instant Book unpaid pending does not fill capacity.
+ * Checkout tour occupancy: paid, live Instant Book holds, and authorized Request-to-Book.
  * When startTime is set, only count bookings on that departure slot (multi-schedule same day).
  * Slot match uses purchased startTimeHm when present so ops edits cannot move sold seats.
  */
@@ -111,8 +108,8 @@ export function checkoutHoldExpiresAtUnix(fromMs: number = Date.now()): number {
 }
 
 /**
- * True when an unpaid Instant Book checkout still has a live Stripe session window.
- * Does NOT mean inventory is reserved — use bookingOccupiesInventory for that.
+ * True when an unpaid Instant Book checkout is still inside the Stripe session window.
+ * A live window is also an inventory hold. Use bookingOccupiesInventory for seats.
  */
 export function unpaidCheckoutSessionIsLive(
   row: InventoryHoldRow,
@@ -129,9 +126,7 @@ export function unpaidCheckoutSessionIsLive(
   return Number.isFinite(created) && created > nowMs - CHECKOUT_HOLD_MINUTES * 60 * 1000;
 }
 
-/**
- * Instant Book pending no longer holds inventory. Always false for pending.
- */
+/** True when an unpaid Instant Book row still has a live inventory hold. */
 export function partnerUnpaidCheckoutHoldsInventory(
   row: InventoryHoldRow,
   nowMs: number = Date.now()
@@ -154,7 +149,7 @@ export function formatPartnerCheckoutHoldLabel(
   const pay = (row.payment_status ?? 'pending').trim().toLowerCase();
   if (pay !== 'pending') return null;
   if (unpaidCheckoutSessionIsLive(row, nowMs)) {
-    return 'Unpaid checkout · nights not held';
+    return 'Checkout hold';
   }
-  return 'Checkout expired · nights were never held';
+  return 'Checkout expired · seats released';
 }

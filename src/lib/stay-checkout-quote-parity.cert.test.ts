@@ -53,6 +53,7 @@ const offer15 = {
 };
 
 describe('Stay checkout quote parity — Arctic Aurora discount', () => {
+  const clock = Date.parse('2026-10-22T06:00:00.000Z');
   it('client quoteStayNights applies 15% offer → €161.60 for 26–28 Oct', () => {
     const q = quoteStayNights({
       tour: {
@@ -66,6 +67,7 @@ describe('Stay checkout quote parity — Arctic Aurora discount', () => {
       party: { adults: 2, children: 0, infants: 0 },
       discounts: [offer15 as never],
       todayIso: '2026-10-22',
+      nowMs: clock,
     });
     expect(q.ok).toBe(true);
     if (!q.ok) return;
@@ -92,6 +94,7 @@ describe('Stay checkout quote parity — Arctic Aurora discount', () => {
       guests: 2,
       stayParty: { adults: 2, children: 0, infants: 0 },
       todayIso: '2026-10-22',
+      nowMs: clock,
     });
     expect(q.ok).toBe(true);
     if (!q.ok) return;
@@ -115,6 +118,7 @@ describe('Stay checkout quote parity — Arctic Aurora discount', () => {
       party: { adults: 2, children: 0, infants: 0 },
       discounts: [expired as never],
       todayIso: '2026-10-22',
+      nowMs: clock,
     });
     expect(q.ok).toBe(true);
     if (!q.ok) return;
@@ -135,6 +139,7 @@ describe('Stay checkout quote parity — Arctic Aurora discount', () => {
       party: { adults: 2, children: 0, infants: 0 },
       discounts: [],
       todayIso: '2026-10-22',
+      nowMs: clock,
     });
     expect(q.ok).toBe(true);
     if (!q.ok) return;

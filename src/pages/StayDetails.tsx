@@ -896,7 +896,8 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
 
   if (!stay) {
     return (
-      <div className="min-h-screen bg-paper tv-page px-4 py-16">
+      <div className="min-h-screen bg-paper tv-page px-4 py-16" aria-busy="true" aria-label="Loading stay">
+        <p className="mx-auto mb-4 max-w-3xl text-sm text-ink-muted">Loading stay</p>
         <Skeleton className="mx-auto h-64 max-w-3xl rounded-3xl" />
       </div>
     );

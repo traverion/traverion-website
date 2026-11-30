@@ -456,7 +456,7 @@ export default function StayBookingConfirm({ stay, initial, onBackToListing }: P
         holdNote={
           requestToBook
             ? `Authorized at checkout · host has ${STAY_REQUEST_APPROVAL_HOURS}h to accept.`
-            : 'Dates stay available until payment succeeds.'
+            : 'These dates are held until you pay or the checkout expires.'
         }
       />
       {freeCancelCopy ? (

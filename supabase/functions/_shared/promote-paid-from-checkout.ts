@@ -1636,7 +1636,7 @@ export async function promotePaidFromCheckoutSession(params: {
     promoteErr?.message ?? null
   );
 
-  if (promoteOutcome.kind === 'inventory_conflict') {
+  if (promoteOutcome.kind === 'inventory_conflict' || promoteOutcome.kind === 'hold_expired') {
     // Concurrent promote may have already confirmed the hold / marked paid.
     const { data: paidRace } = await admin
       .from('bookings')
@@ -1698,8 +1698,14 @@ export async function promotePaidFromCheckoutSession(params: {
           sessionId: session.id,
           amountPaid,
           currency,
-          reasonKey: 'inventory_conflict_checkout_refund',
-          fieldBefore: 'Checkout completed after this departure sold out',
+          reasonKey:
+            promoteOutcome.kind === 'hold_expired'
+              ? 'hold_expired_checkout_refund'
+              : 'inventory_conflict_checkout_refund',
+          fieldBefore:
+            promoteOutcome.kind === 'hold_expired'
+              ? 'Checkout completed after the availability hold expired'
+              : 'Checkout completed after this departure sold out',
           fieldAfter: 'The extra checkout payment was reversed — no booking',
           ensureCancelled: true,
         });

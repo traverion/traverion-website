@@ -68,6 +68,7 @@ function tourListingWithOption(option: Record<string, unknown>, overrides: Parti
 
 describe('quoteListingBooking (authoritative Deno pricing -- direct execution)', () => {
   describe('stay nights', () => {
+    const clock = Date.parse('2026-06-01T06:00:00.000Z');
     it('computes total as nights * nightly + cleaning', () => {
       const res = quoteListingBooking({
         listing: stayListing(),
@@ -76,6 +77,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-13',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(true);
       if (res.ok) {
@@ -93,6 +95,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-12',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/not available to book/i);
@@ -106,6 +109,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-10',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/check-out must be after check-in/i);
@@ -119,6 +123,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-05',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/check-out must be after check-in/i);
@@ -132,6 +137,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-05-05',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/today or later/i);
@@ -145,6 +151,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-11', // 1 night, minNights is 2
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/minimum stay/i);
@@ -158,6 +165,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 5, // maxGuests is 4
         checkoutDate: '2026-06-13',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/up to 4 guests/i);
@@ -171,6 +179,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-13',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/nightly price/i);
@@ -188,6 +197,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-08-18',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(crossed.ok).toBe(true);
       if (crossed.ok) {
@@ -202,6 +212,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-09-04',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(closed.ok).toBe(false);
     });
@@ -214,6 +225,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-13',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(true);
       if (res.ok) expect(res.totalAmount).toBe(3 * 120);
@@ -227,6 +239,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-13',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/not available to book/i);
@@ -249,6 +262,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-13',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/not available to book/i);
@@ -262,6 +276,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
         guests: 2,
         checkoutDate: '2026-06-13',
         todayIso: TODAY,
+        nowMs: clock,
       });
       expect(res.ok).toBe(false);
       if (!res.ok) expect(res.error).toMatch(/not available to book/i);

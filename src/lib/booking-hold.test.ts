@@ -113,7 +113,7 @@ describe('booking inventory holds', () => {
     }
   });
 
-  it('Instant Book pending never occupies inventory (paid promote claims nights)', () => {
+  it('Instant Book pending occupies only until the checkout hold expires', () => {
     expect(
       bookingOccupiesInventory(
         {
@@ -123,7 +123,7 @@ describe('booking inventory holds', () => {
         },
         now
       )
-    ).toBe(false);
+    ).toBe(true);
     expect(
       bookingOccupiesInventory(
         {
@@ -144,7 +144,7 @@ describe('booking inventory holds', () => {
         },
         now
       )
-    ).toBe(false);
+    ).toBe(true);
   });
 
   it('Request-to-Book authorized still occupies while approval hold is live', () => {
@@ -180,7 +180,7 @@ describe('booking inventory holds', () => {
         },
         now
       )
-    ).toBe('Unpaid checkout · nights not held');
+    ).toBe('Checkout hold');
     expect(
       formatPartnerCheckoutHoldLabel(
         {
@@ -190,13 +190,13 @@ describe('booking inventory holds', () => {
         },
         now
       )
-    ).toBe('Checkout expired · nights were never held');
+    ).toBe('Checkout expired · seats released');
     expect(
       formatPartnerCheckoutHoldLabel({ status: 'confirmed', payment_status: 'paid' }, now)
     ).toBeNull();
   });
 
-  it('does not let failed or Instant Book pending occupy inventory', () => {
+  it('does not let failed or hold-less Instant Book pending occupy inventory', () => {
     expect(
       bookingOccupiesInventory({ status: 'pending', payment_status: 'failed' }, now)
     ).toBe(false);
@@ -214,7 +214,7 @@ describe('booking inventory holds', () => {
     ).toBe(false);
   });
 
-  it('public stay calendar: paid + authorized only — Instant Book pending never crosses nights', () => {
+  it('public stay calendar includes a live Instant Book hold', () => {
     const now = Date.parse('2026-09-27T12:00:00.000Z');
     expect(
       bookingOccupiesPublicStayCalendar(
@@ -225,7 +225,7 @@ describe('booking inventory holds', () => {
         },
         now
       )
-    ).toBe(false);
+    ).toBe(true);
     expect(
       bookingOccupiesPublicStayCalendar(
         {

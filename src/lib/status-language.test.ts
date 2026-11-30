@@ -25,6 +25,6 @@ describe('status language', () => {
         created_at: new Date(now - 5 * 60 * 1000).toISOString(),
         hold_expires_at: new Date(now + 20 * 60 * 1000).toISOString(),
       })
-    ).toBe('Payment pending');
+    ).toBe('Checkout hold');
   });
 });

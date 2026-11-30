@@ -664,7 +664,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
       ? destinationOptions.find((c) => c.id === selectedDestination)?.label ?? selectedDestination
       : q.trim() || null;
   const resultTitle = catalogLoading ? (
-    <span className="inline-block h-6 w-40 rounded bg-black/[0.06] animate-pulse align-middle" aria-hidden />
+    <span aria-live="polite">Loading stays</span>
   ) : (
     <>
       {filtered.length} {filtered.length === 1 ? 'stay' : 'stays'}

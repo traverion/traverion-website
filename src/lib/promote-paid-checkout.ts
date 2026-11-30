@@ -17,6 +17,7 @@ export function promotePaidCheckoutOutcome(
 ):
   | { kind: 'promoted' }
   | { kind: 'inventory_conflict'; message: string }
+  | { kind: 'hold_expired'; message: string }
   | { kind: 'already_paid' }
   | { kind: 'already_refunded' }
   | { kind: 'cancelled' }
@@ -39,6 +40,12 @@ export function promotePaidCheckoutOutcome(
     return {
       kind: 'inventory_conflict',
       message: String(data?.message ?? 'inventory_conflict'),
+    };
+  }
+  if (reason === 'hold_expired') {
+    return {
+      kind: 'hold_expired',
+      message: String(data?.message ?? 'hold_expired'),
     };
   }
   return { kind: 'unpromoted', reason: reason || 'unknown' };

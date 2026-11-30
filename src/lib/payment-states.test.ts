@@ -35,7 +35,7 @@ describe('payment states', () => {
         created_at: new Date(now - 5 * 60 * 1000).toISOString(),
         hold_expires_at: new Date(now + 20 * 60 * 1000).toISOString(),
       })
-    ).toBe('Payment pending');
+    ).toBe('Checkout hold');
     expect(
       travelerPaymentLabel({
         status: 'pending',
@@ -52,7 +52,7 @@ describe('payment states', () => {
         created_at: new Date(now - 60 * 60 * 1000).toISOString(),
         hold_expires_at: new Date(now + 20 * 60 * 1000).toISOString(),
       })
-    ).toBe('Payment pending');
+    ).toBe('Checkout hold');
     expect(
       partnerPaymentLabel({
         status: 'pending',

@@ -1789,8 +1789,7 @@ serve(async (req) => {
       if (appliedDiscountId) {
         await admin.from('bookings').update({ applied_discount_id: null }).eq('id', targetBookingId);
       }
-      // B2B.9.1: Tour Instant Book — fail orphan pending after Stripe create failure
-      // (pending does not occupy seats, but must not linger as a live checkout hold).
+      // Release the inventory hold if Stripe Checkout could not be created.
       if (
         tourCheckoutStripeCreateFailureShouldFailPending({
           inventoryFamily: typeof extrasFamily === 'string' ? extrasFamily : null,

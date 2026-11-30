@@ -3,8 +3,8 @@
  *
  * Authoritative inventory claim is Postgres promote_paid_checkout_booking
  * (advisory lock + assert_checkout_inventory + paid UPDATE in one transaction).
- * Instant Book unpaid pending does not occupy (mig 257); first successful paid
- * promote wins; losers refund via inventory-conflict-checkout-refund.
+ * A live Instant Book hold occupies inventory until hold_expires_at (mig 313).
+ * A late or conflicting payment is refunded and does not confirm a second booking.
  *
  * Live DB races are exercised by scripts/cert-booking-concurrency-*.sql against
  * Traverion linked project (Stripe TEST / no real charges).
@@ -22,10 +22,6 @@ import { promotePaidCheckoutOutcome } from './promote-paid-checkout';
 import { stripeWebhookReplayDecision } from './stripe-webhook-replay';
 import { rejectedCheckoutCaptureShouldRefund } from './checkout-paid-amount';
 
-const mig257 = readFileSync(
-  resolve(__dirname, '../../supabase/migrations/257_instant_book_no_pending_inventory_hold.sql'),
-  'utf8'
-);
 const mig261 = readFileSync(
   resolve(__dirname, '../../supabase/migrations/261_expire_stale_holds_time_based.sql'),
   'utf8'
@@ -54,14 +50,28 @@ const checkoutTs = readFileSync(
 describe('STAYS — concurrent inventory architecture', () => {
   const now = Date.parse('2026-10-22T12:00:00.000Z');
 
-  it('database: Instant Book pending does not occupy; paid and live authorized do', () => {
-    expect(mig257).toMatch(/Instant Book unpaid pending never occupies/i);
+  it('database: a live Instant Book hold occupies; expired pending does not', () => {
+    const mig313 = readFileSync(
+      resolve(__dirname, '../../supabase/migrations/313_checkout_inventory_holds.sql'),
+      'utf8'
+    );
+    expect(mig313).toMatch(/pending checkout holds occupy/i);
     expect(
       bookingOccupiesInventory(
         {
           status: 'pending',
           payment_status: 'pending',
           hold_expires_at: '2026-10-22T13:00:00.000Z',
+        },
+        now
+      )
+    ).toBe(true);
+    expect(
+      bookingOccupiesInventory(
+        {
+          status: 'pending',
+          payment_status: 'pending',
+          hold_expires_at: '2026-10-22T11:00:00.000Z',
         },
         now
       )
@@ -99,7 +109,7 @@ describe('STAYS — concurrent inventory architecture', () => {
     expect(promoteSql).toContain('stay_booking_check_out');
   });
 
-  it('overlapping paid nights block; live Instant Book open checkout does not', () => {
+  it('overlapping paid nights and a live Instant Book hold both block', () => {
     const paid = {
       id: 'paid',
       status: 'confirmed',
@@ -116,7 +126,7 @@ describe('STAYS — concurrent inventory architecture', () => {
       hold_expires_at: '2026-10-22T13:00:00.000Z',
     };
     expect(stayCheckoutNightsAlreadyBooked([paid], '2099-06-10', '2099-06-12', null, now)).toBe(true);
-    expect(stayCheckoutNightsAlreadyBooked([open], '2099-06-10', '2099-06-12', null, now)).toBe(false);
+    expect(stayCheckoutNightsAlreadyBooked([open], '2099-06-10', '2099-06-12', null, now)).toBe(true);
   });
 
   it('expired checkout recovery: expire_stale is time-based (not !occupies)', () => {

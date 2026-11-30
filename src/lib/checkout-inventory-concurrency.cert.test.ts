@@ -84,7 +84,7 @@ describe('checkout inventory concurrency semantics', () => {
     ).toBe(true);
   });
 
-  it('capacity 1: Instant Book pending does not occupy — both may open checkout', () => {
+  it('capacity 1: a live Instant Book hold occupies the last seat', () => {
     const rows = [
       {
         id: 'aaaa',
@@ -98,10 +98,10 @@ describe('checkout inventory concurrency semantics', () => {
       },
     ];
     const occupied = tourCheckoutOccupiedGuests(rows, '2026-10-01', null, now, '09:00');
-    expect(occupied).toBe(0);
+    expect(occupied).toBe(1);
     expect(
       lastSeatRemainingAfterHold({ capacity: 1, occupiedGuests: occupied, requestingGuests: 1 }).allowClaim
-    ).toBe(true);
+    ).toBe(false);
   });
 
   it('capacity 1: after A paid, B cannot claim the same departure', () => {
@@ -127,7 +127,7 @@ describe('checkout inventory concurrency semantics', () => {
     ).toBe(false);
   });
 
-  it('capacity N: paid seats consume capacity; Instant Book pending does not', () => {
+  it('capacity N: paid seats and a live Instant Book hold both consume capacity', () => {
     const capacity = 3;
     const rows = [
       {
@@ -151,10 +151,10 @@ describe('checkout inventory concurrency semantics', () => {
       },
     ];
     const occupied = tourCheckoutOccupiedGuests(rows, '2026-10-01', null, now, '10:00');
-    expect(occupied).toBe(2);
+    expect(occupied).toBe(4);
     expect(
       lastSeatRemainingAfterHold({ capacity, occupiedGuests: occupied, requestingGuests: 1 }).allowClaim
-    ).toBe(true);
+    ).toBe(false);
     expect(
       lastSeatRemainingAfterHold({ capacity, occupiedGuests: occupied, requestingGuests: 2 }).allowClaim
     ).toBe(false);

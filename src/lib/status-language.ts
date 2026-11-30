@@ -35,19 +35,16 @@ export function bookingLifecycleLabel(
       hold_expires_at: hold?.hold_expires_at,
     });
   }
-  // Match travelerPaymentLabel — expired Stripe sessions are not “Payment pending”.
   if (st === 'pending' || pay === 'pending') {
-    if (
-      pay === 'pending' &&
-      hold &&
-      !unpaidCheckoutSessionIsLive({
+    if (pay === 'pending' && hold) {
+      const live = unpaidCheckoutSessionIsLive({
         status,
         payment_status: paymentStatus,
         hold_expires_at: hold.hold_expires_at,
         created_at: hold.created_at,
-      })
-    ) {
-      return 'Checkout expired';
+      });
+      if (live) return 'Checkout hold';
+      if (hold.hold_expires_at || hold.created_at) return 'Checkout expired';
     }
     return 'Payment pending';
   }

@@ -1631,8 +1631,9 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     const isLoading = isSupabaseConfigured() && !tourLoadError && !tour;
     if (isLoading) {
       return (
-        <div className="min-h-screen bg-paper tv-page animate-fade-in">
+        <div className="min-h-screen bg-paper tv-page animate-fade-in" aria-busy="true" aria-label="Loading tour">
           <div className="tv-shell px-4 sm:px-6 lg:px-8 py-4">
+            <p className="mb-4 text-sm text-ink-muted">Loading tour</p>
             <Skeleton className="h-10 w-48 mb-8" />
             <Skeleton className="h-80 w-full rounded-3xl mb-8" />
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
