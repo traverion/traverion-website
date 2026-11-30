@@ -1529,14 +1529,23 @@ serve(async (req) => {
   }
 
   if (body.action === 'prepare_due_payouts') {
+    const supplierId =
+      typeof body.supplierId === 'string' && body.supplierId.trim() ? body.supplierId.trim() : '';
+    if (!supplierId) {
+      return json(
+        { error: 'supplierId required — manual preparation is limited to one supplier' },
+        400
+      );
+    }
     const nowIso = new Date().toISOString();
     const { data, error } = await admin.rpc('prepare_due_supplier_payouts', {
       p_now: nowIso,
+      p_supplier_id: supplierId,
     });
     if (error) return json({ error: error.message }, 500);
     await admin.from('supplier_payout_prepare_runs').insert({
       triggered_by: 'admin:prepare_due_payouts',
-      trigger_note: 'Admin manual prepare (no bank transfer)',
+      trigger_note: `Admin manual prepare for ${supplierId} (no bank transfer)`,
       p_now: nowIso,
       utc_day: new Date(nowIso).getUTCDate(),
       auto_prepare_enabled: false,
@@ -1545,8 +1554,9 @@ serve(async (req) => {
     });
     await admin.from('financial_audit_log').insert({
       action: 'prepare_due_supplier_payouts',
-      reason: 'Admin payout preparation run (READY only — no bank transfer)',
-      after_state: { triggered_by: 'admin:prepare_due_payouts', result: data },
+      supplier_id: supplierId,
+      reason: 'Admin payout preparation for one supplier (no bank transfer)',
+      after_state: { triggered_by: 'admin:prepare_due_payouts', supplier_id: supplierId, result: data },
     });
     return json(data ?? { ok: true });
   }

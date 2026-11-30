@@ -1493,18 +1493,22 @@ serve(async (req) => {
               : 'bank_payout_pending';
         if (nextStatus === 'paid') {
           // P4: bank confirmation is the only Connect path that marks period + items paid.
-          await admin.rpc('mark_payout_period_bank_paid', {
+          const marked = await admin.rpc('mark_payout_period_bank_paid', {
             p_period_id: attempt.payout_period_id,
             p_payment_reference: payout.id,
             p_paid_at: new Date().toISOString(),
           });
-          await admin
-            .from('supplier_payout_periods')
-            .update({
-              connect_lifecycle: 'bank_payout_paid',
-              latest_bank_payout_attempt_id: attempt.id,
-            })
-            .eq('id', attempt.payout_period_id);
+          const markedResult = marked.data as { ok?: boolean; error?: string } | null;
+          if (markedResult?.ok === true && markedResult.error !== 'zero_settlement_no_money') {
+            await admin
+              .from('supplier_payout_periods')
+              .update({
+                connect_lifecycle: 'bank_payout_paid',
+                latest_bank_payout_attempt_id: attempt.id,
+              })
+              .eq('id', attempt.payout_period_id)
+              .neq('status', 'settled_zero');
+          }
         } else {
           await admin
             .from('supplier_payout_periods')

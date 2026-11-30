@@ -123,6 +123,8 @@ describe('supplier net earnings', () => {
     expect(payoutMaySayPaid('paid', '2026-11-01T00:00:00Z')).toBe(true);
     expect(payoutPresentationStatus('paid', null)).toBe('Recorded (unconfirmed)');
     expect(payoutPresentationStatus('ready', null)).toBe('Prepared');
+    expect(payoutPresentationStatus('settled_zero', '2027-04-01T00:00:00Z')).toBe('Settled at zero');
+    expect(payoutMaySayPaid('settled_zero', '2027-04-01T00:00:00Z')).toBe(false);
     expect(maskIban('FI2112345600000785')).toBe('•••• 0785');
   });
 

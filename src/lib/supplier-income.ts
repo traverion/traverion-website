@@ -249,6 +249,7 @@ export function payoutPresentationStatus(status: string, paidAt: string | null |
   if (status === 'processing') return 'Processing';
   if (status === 'failed') return 'Failed';
   if (status === 'cancelled') return 'Cancelled';
+  if (status === 'settled_zero') return 'Settled at zero';
   if (status === 'ready') return 'Prepared';
   if (status === 'drafting') return 'Drafting';
   if (status === 'pending') return 'Not paid out';

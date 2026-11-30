@@ -3,7 +3,7 @@
  * Optionally prepares READY payout periods (internal only — no Stripe transfer).
  *
  * prepare_payouts:
- *   true | "manual"     → always call prepare_due_supplier_payouts
+ *   true | "manual"     → prepare_due_supplier_payouts for body.supplier_id only
  *   "scheduled" | "auto"→ call run_scheduled_supplier_payout_prepare (flag-gated)
  *   omitted / false     → eligibility only
  *
@@ -62,6 +62,7 @@ serve(async (req) => {
     prepare_payouts?: boolean | string;
     force_prepare?: boolean;
     now?: string;
+    supplier_id?: string;
   };
   const nowIso =
     typeof body.now === 'string' && body.now.trim() ? body.now.trim() : new Date().toISOString();
@@ -99,7 +100,17 @@ serve(async (req) => {
     }
     prepare = prep.data;
   } else if (wantManual) {
-    const prep = await admin.rpc('prepare_due_supplier_payouts', { p_now: nowIso });
+    const supplierId = typeof body.supplier_id === 'string' ? body.supplier_id.trim() : '';
+    if (!supplierId) {
+      return json(
+        { success: false, error: 'supplier_id required for manual prepare' },
+        400
+      );
+    }
+    const prep = await admin.rpc('prepare_due_supplier_payouts', {
+      p_now: nowIso,
+      p_supplier_id: supplierId,
+    });
     if (prep.error) {
       return json(
         {
@@ -114,7 +125,7 @@ serve(async (req) => {
     const utcDay = new Date(nowIso).getUTCDate();
     await admin.from('supplier_payout_prepare_runs').insert({
       triggered_by: 'manual:refresh-supplier-earnings',
-      trigger_note: 'manual prepare_due (no bank transfer)',
+      trigger_note: `manual prepare for ${supplierId} (no bank transfer)`,
       p_now: nowIso,
       utc_day: utcDay,
       auto_prepare_enabled: false,
@@ -123,8 +134,9 @@ serve(async (req) => {
     });
     await admin.from('financial_audit_log').insert({
       action: 'prepare_due_supplier_payouts',
-      reason: 'Manual payout preparation run (READY only — no bank transfer)',
-      after_state: { triggered_by: 'manual:refresh-supplier-earnings', result: prep.data },
+      supplier_id: supplierId,
+      reason: 'Manual payout preparation for one supplier (no bank transfer)',
+      after_state: { triggered_by: 'manual:refresh-supplier-earnings', supplier_id: supplierId, result: prep.data },
     });
     prepare = prep.data;
   }

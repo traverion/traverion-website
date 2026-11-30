@@ -240,6 +240,10 @@ export default function AdminCommercialPanel() {
   };
 
   const prepareDue = async () => {
+    if (!loadedId) {
+      setActionMsg('Load a supplier first. Preparation runs for that supplier only.');
+      return;
+    }
     setBusy(true);
     setActionMsg(null);
     try {
@@ -247,9 +251,10 @@ export default function AdminCommercialPanel() {
         ok?: boolean;
         periods_touched?: number;
         items_included?: number;
-      }>({ action: 'prepare_due_payouts' });
+        settled_zero_periods?: number;
+      }>({ action: 'prepare_due_payouts', supplierId: loadedId });
       setActionMsg(
-        `Prepared payouts: ${data.periods_touched ?? 0} period(s), ${data.items_included ?? 0} earning item(s). No bank transfer.`
+        `Prepared this supplier only: ${data.periods_touched ?? 0} period(s), ${data.items_included ?? 0} earning item(s), ${data.settled_zero_periods ?? 0} settled at zero. No bank transfer.`
       );
       await loadPeriods();
     } catch (e) {
@@ -417,7 +422,7 @@ export default function AdminCommercialPanel() {
           <button
             type="button"
             onClick={() => void prepareDue()}
-            disabled={busy || !isSupabaseConfigured()}
+            disabled={busy || !loadedId || !isSupabaseConfigured()}
             className="tv-btn-secondary text-sm disabled:opacity-50"
           >
             Prepare due payouts
