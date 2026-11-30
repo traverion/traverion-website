@@ -1872,26 +1872,23 @@ serve(async (req) => {
       return json({ action, person_ids: personIds, ...statusPayload(mirror, accountId) });
     }
 
-    if (action === 'accept_tos') {
+    /**
+     * Records the supplier's own acceptance, then sends that same timestamp,
+     * IP address, and agreement version to the existing recipient.
+     * Returns an error string and writes nothing when consent is missing.
+     */
+    async function recordRecipientAgreement(accountId: string): Promise<string | null> {
       if (body.tos_accepted !== true) {
-        return json({ success: false, error: 'You must accept the Stripe Recipient Agreement to continue' }, 400);
+        return 'Accept the recipient agreement to submit this application.';
       }
       if (body.agreement_version !== STRIPE_RECIPIENT_AGREEMENT.version) {
-        return json({ success: false, error: 'Accept the current Stripe Recipient Agreement to continue' }, 400);
+        return 'Accept the current recipient agreement to submit this application.';
       }
       if (!ip || ip === '0.0.0.0') {
-        return json({ success: false, error: 'A network address is required to record agreement acceptance.' }, 400);
+        return 'A network address is required to record agreement acceptance.';
       }
       const userAgent = (req.headers.get('user-agent') ?? '').trim().slice(0, 512);
       const acceptedAt = new Date().toISOString();
-      const { accountId, accountType } = await ensureConnectedAccount();
-      if (accountType === 'express') {
-        return json({
-          success: false,
-          error: 'Agreement acceptance for this account is collected in the secure verification step.',
-          account_type: 'express',
-        }, 409);
-      }
       const { error: auditErr } = await admin.from('financial_audit_log').insert({
         actor_id: supplierId,
         action: 'supplier_recipient_agreement_accepted',
@@ -1909,7 +1906,7 @@ serve(async (req) => {
           user_agent: userAgent || null,
         },
       });
-      if (auditErr) return json({ success: false, error: auditErr.message }, 500);
+      if (auditErr) return auditErr.message;
       const acceptance = {
         date: acceptedAt,
         ip,
@@ -1968,7 +1965,21 @@ serve(async (req) => {
           stripe_recorded: true,
         },
       });
-      if (recordedErr) return json({ success: false, error: recordedErr.message }, 500);
+      if (recordedErr) return recordedErr.message;
+      return null;
+    }
+
+    if (action === 'accept_tos') {
+      const { accountId, accountType } = await ensureConnectedAccount();
+      if (accountType === 'express') {
+        return json({
+          success: false,
+          error: 'Agreement acceptance for this account is collected in the secure verification step.',
+          account_type: 'express',
+        }, 409);
+      }
+      const agreementError = await recordRecipientAgreement(accountId);
+      if (agreementError) return json({ success: false, error: agreementError }, 400);
       const { mirror } = await syncAccount(accountId);
       return json({ action, ...statusPayload(mirror, accountId) });
     }
@@ -2276,6 +2287,23 @@ serve(async (req) => {
           created_account: false,
         }, 409);
       }
+      const supplierConsent = !serviceRoleAuthorized;
+      if (supplierConsent) {
+        if (body.tos_accepted !== true || body.agreement_version !== STRIPE_RECIPIENT_AGREEMENT.version) {
+          return json({
+            success: false,
+            error: 'Accept the recipient agreement to submit this application.',
+            created_account: false,
+          }, 400);
+        }
+        if (!ip || ip === '0.0.0.0') {
+          return json({
+            success: false,
+            error: 'A network address is required to record agreement acceptance.',
+            created_account: false,
+          }, 400);
+        }
+      }
       const { data: secretRow, error: secretErr } = await admin.rpc('read_supplier_submission_secrets', {
         p_supplier_id: supplierId,
       });
@@ -2302,7 +2330,7 @@ serve(async (req) => {
       const rep = draftRoot.rep ?? {};
       const submitted: string[] = [];
       const missing: string[] = [];
-      const withheld = ['recipient_agreement'];
+      const withheld = supplierConsent ? [] : ['recipient_agreement'];
       const country = finlandSupplierCountry(profile.address_country) ?? '';
       const legalName = (profile.company_legal_name ?? '').trim();
       const street = (profile.address_street ?? '').trim();
@@ -2423,6 +2451,13 @@ serve(async (req) => {
         } else {
           submitted.push('bank_account');
         }
+      }
+      if (supplierConsent) {
+        const agreementError = await recordRecipientAgreement(accountId);
+        if (agreementError) {
+          return json({ success: false, error: agreementError, created_account: false }, 400);
+        }
+        submitted.push('recipient_agreement');
       }
       const { mirror } = await syncAccount(accountId);
       const remaining = [

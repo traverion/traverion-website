@@ -98,7 +98,7 @@ describe('unified supplier verification lifecycle', () => {
     expect(createAt).toBeGreaterThan(reuseAt);
   });
 
-  it('fills an existing recipient from stored onboarding and does not accept an agreement by itself', () => {
+  it('fills an existing recipient from stored onboarding and sends the agreement only after explicit acceptance', () => {
     const stored = connect.slice(connect.indexOf("if (action === 'submit_stored_application')"), connect.indexOf("return json({ success: false, error: 'Unknown action' }"));
     expect(stored).toContain('read_supplier_submission_secrets');
     expect(stored).toContain('business_details');
@@ -106,8 +106,10 @@ describe('unified supplier verification lifecycle', () => {
     expect(stored).toContain('external_account[account_number]');
     expect(stored).toContain('persons_provided');
     expect(stored).toContain('created_account: false');
+    expect(stored).toContain('recordRecipientAgreement');
+    expect(stored).toContain('Accept the recipient agreement to submit this application.');
     expect(stored).not.toContain('createAccountsV2Supplier');
-    expect(stored).not.toContain('terms_of_service');
+    expect(stored.indexOf('supplierConsent')).toBeLessThan(stored.indexOf('recordRecipientAgreement'));
     expect(admin).toContain('stripeRecipientVerificationBlockers');
   });
 

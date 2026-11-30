@@ -11162,6 +11162,14 @@ details:not([open]) > :not(summary) {
   outline-offset: 2px;
 }
 
+.supplier-review__disclosure {
+  flex-basis: 100%;
+  margin: 0 0 0.35rem;
+  color: #3f3f46;
+  font-size: 0.875rem;
+  line-height: 1.5;
+}
+
 .supplier-review__terms {
   display: flex;
   flex-wrap: wrap;

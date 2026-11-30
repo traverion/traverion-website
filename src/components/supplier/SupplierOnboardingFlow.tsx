@@ -1289,14 +1289,6 @@ export default function SupplierOnboardingFlow({
       if (!quiet) failAuthTransition(transitionId, message);
       return message;
     };
-    if (flags.termsOpen || draft.tos_accepted) {
-      const terms = await invokeConnectSupplierOnboarding('accept_tos', {
-        tos_accepted: true,
-        agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
-      });
-      if (!terms.success) return fail(connectOnboardingUserMessage(terms.error));
-      setDraft((current) => ({ ...current, tos_accepted: true }));
-    }
     const tokenized = await createBankAccountToken({
       country,
       currency: profile?.connect_default_currency || 'eur',
@@ -1457,16 +1449,6 @@ export default function SupplierOnboardingFlow({
     }
     if (deferPayout) setError(null);
     if (!deferPayout) {
-      const terms = await invokeConnectSupplierOnboarding('accept_tos', {
-        tos_accepted: true,
-        agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
-      });
-      if (!terms.success) {
-        const termsMessage = connectOnboardingUserMessage(terms.error);
-        setError(termsMessage);
-        failAuthTransition(transitionId, termsMessage);
-        return;
-      }
       const bankError = await submitBank(true, ibanValue);
       if (bankError) {
         setError(bankError);
@@ -1474,7 +1456,10 @@ export default function SupplierOnboardingFlow({
         return;
       }
     }
-    const storedSubmit = await invokeConnectSupplierOnboarding('submit_stored_application');
+    const storedSubmit = await invokeConnectSupplierOnboarding('submit_stored_application', {
+      tos_accepted: true,
+      agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
+    });
     if (!storedSubmit.success) {
       const storedMessage = connectOnboardingUserMessage(storedSubmit.error);
       if (!/no recipient account/i.test(storedMessage) && !payoutAccountDeferredUntilReview(storedMessage)) {
@@ -1636,6 +1621,9 @@ export default function SupplierOnboardingFlow({
         ...(supplierTermsAccepted
           ? []
           : [{ message: 'Agree to the Traverion Supplier Terms.', screen: 'terms' as const }]),
+        ...(draft.tos_accepted
+          ? []
+          : [{ message: 'Accept the recipient agreement.', screen: 'terms' as const }]),
       ]
     : [];
   const submissionBlocker = submissionIssues[0]?.message ?? null;
@@ -2252,13 +2240,17 @@ export default function SupplierOnboardingFlow({
                 <span>.</span>
               </div>
               <div className="supplier-review__terms" data-field="recipient-agreement">
+                <p className="supplier-review__disclosure">{STRIPE_RECIPIENT_DISCLOSURE}</p>
                 <label className="supplier-review__agree">
                   <input
                     type="checkbox"
+                    required
+                    aria-required="true"
                     checked={draft.tos_accepted}
                     onChange={(event) => {
                       const checked = event.target.checked;
                       draftEdited.current = true;
+                      clearFieldError('recipient-agreement');
                       setDraft((current) => {
                         const updated = { ...current, tos_accepted: checked };
                         draftRef.current = updated;
@@ -2271,6 +2263,10 @@ export default function SupplierOnboardingFlow({
                 <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer">
                   Recipient agreement
                 </a>
+                <span>and the</span>
+                <a href={STRIPE_RECIPIENT_AGREEMENT.privacyUrl} target="_blank" rel="noreferrer">
+                  Stripe Privacy Policy
+                </a>
                 <span>.</span>
               </div>
               {submissionIssues.length > 0 ? (
@@ -2281,6 +2277,10 @@ export default function SupplierOnboardingFlow({
                       type="button"
                       className="supplier-review__issue no-lux-interaction"
                       onClick={() => {
+                        if (issue.message.toLowerCase().includes('recipient agreement')) {
+                          document.querySelector<HTMLInputElement>('[data-field="recipient-agreement"] input')?.focus();
+                          return;
+                        }
                         if (issue.screen === 'terms') {
                           document.querySelector<HTMLInputElement>('[data-field="supplier-terms"] input')?.focus();
                           return;
