@@ -858,6 +858,17 @@ serve(async (req) => {
             }
           }
 
+          const partialRefundKey = String(
+            charge.refunds?.data?.[0]?.metadata?.traverion_refund_key ?? ''
+          ).trim();
+          if (partialRefundKey) {
+            await admin.rpc('mark_refund_instruction_submitted', {
+              p_idempotency_key: partialRefundKey,
+              p_stripe_refund_id: latestRefundId,
+              p_stripe_status: 'succeeded',
+            });
+          }
+
           await markProcessed('processed');
           return json({
             success: true,

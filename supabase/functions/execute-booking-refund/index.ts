@@ -79,6 +79,7 @@ serve(async (req) => {
 
     const body = (await req.json().catch(() => ({}))) as {
       bookingId?: string;
+      idempotencyKey?: string;
       recover?: boolean;
       limit?: number;
     };
@@ -181,7 +182,12 @@ serve(async (req) => {
           supplierOk = sideUser === true;
         }
       }
+      let panelAdmin = false;
       if (!travelerOk && !supplierOk) {
+        const { data: panel } = await authedClient.rpc('is_traverion_panel_admin');
+        panelAdmin = panel === true;
+      }
+      if (!travelerOk && !supplierOk && !panelAdmin) {
         return json({ success: false, error: 'Not authorized for this booking' }, 403);
       }
     }
@@ -215,44 +221,83 @@ serve(async (req) => {
       );
     }
 
-    if ((booking.status ?? '').toLowerCase() !== 'cancelled') {
-      return json({ success: false, error: 'Booking is not cancelled' }, 400);
-    }
-    if ((booking.refund_choice ?? '').toLowerCase() !== 'full_refund') {
-      return json({ success: false, error: 'No refund entitlement on this booking' }, 400);
-    }
+    const bookingStatus = (booking.status ?? '').toLowerCase();
+    const payStatus = (booking.payment_status ?? '').toLowerCase();
+    const compensation = bookingStatus !== 'cancelled';
+    let preferredKey = refundKeyForBooking(bookingId);
+    let claimKeys = [preferredKey, refundKeyForBooking(bookingId), legacyStayKeyForBooking(bookingId)];
 
-    const ensure = await admin.rpc('ensure_booking_cancel_refund_instruction', {
-      p_booking_id: bookingId,
-      p_reason: 'execute_booking_refund',
-      p_actor_id: actorUserId,
-    });
-    if (ensure.error) return json({ success: false, error: ensure.error.message }, 500);
-    const ensureObj = ensure.data as {
-      ok?: boolean;
-      error?: string;
-      skipped?: boolean;
-      already_refunded?: boolean;
-      idempotency_key?: string;
-    } | null;
-    if (ensureObj?.already_refunded) {
-      return json({ success: true, alreadyRefunded: true, bookingId });
-    }
-    if (!ensureObj?.ok) {
-      return json(
-        {
-          success: false,
-          error: String(ensureObj?.error ?? 'Could not prepare refund instruction'),
-          skipped: ensureObj?.skipped === true,
-        },
-        ensureObj?.skipped ? 200 : 400
+    if (compensation) {
+      if (!['paid', 'complete', 'succeeded'].includes(payStatus)) {
+        return json({ success: false, error: 'Booking is not paid' }, 400);
+      }
+      if (!isServiceRole) {
+        const adminClient = createClient(supabaseUrl, supabaseAnonKey, {
+          global: { headers: { Authorization: authHeader } },
+        });
+        const { data: panelAdmin } = await adminClient.rpc('is_traverion_panel_admin');
+        if (panelAdmin !== true) {
+          return json(
+            { success: false, error: 'Compensation refunds require an administrator' },
+            403
+          );
+        }
+      }
+      const requestedKey = typeof body.idempotencyKey === 'string' ? body.idempotencyKey.trim() : '';
+      let instructionQuery = admin
+        .from('booking_refund_instructions')
+        .select('idempotency_key, status, kind')
+        .eq('booking_id', bookingId)
+        .eq('kind', 'partial')
+        .order('created_at', { ascending: true });
+      if (requestedKey) instructionQuery = instructionQuery.eq('idempotency_key', requestedKey);
+      const { data: instructions, error: instructionErr } = await instructionQuery;
+      if (instructionErr) return json({ success: false, error: instructionErr.message }, 500);
+      const ranked = instructions ?? [];
+      const picked =
+        ranked.find((row) => row.status === 'ready' || row.status === 'failed') ??
+        ranked.find((row) => row.status === 'processing' || row.status === 'succeeded');
+      if (!picked?.idempotency_key) {
+        return json({ success: false, error: 'No compensation refund is ready' }, 400);
+      }
+      preferredKey = picked.idempotency_key;
+      claimKeys = [preferredKey];
+    } else {
+      if ((booking.refund_choice ?? '').toLowerCase() !== 'full_refund') {
+        return json({ success: false, error: 'No refund entitlement on this booking' }, 400);
+      }
+
+      const ensure = await admin.rpc('ensure_booking_cancel_refund_instruction', {
+        p_booking_id: bookingId,
+        p_reason: 'execute_booking_refund',
+        p_actor_id: actorUserId,
+      });
+      if (ensure.error) return json({ success: false, error: ensure.error.message }, 500);
+      const ensureObj = ensure.data as {
+        ok?: boolean;
+        error?: string;
+        skipped?: boolean;
+        already_refunded?: boolean;
+        idempotency_key?: string;
+      } | null;
+      if (ensureObj?.already_refunded) {
+        return json({ success: true, alreadyRefunded: true, bookingId });
+      }
+      if (!ensureObj?.ok) {
+        return json(
+          {
+            success: false,
+            error: String(ensureObj?.error ?? 'Could not prepare refund instruction'),
+            skipped: ensureObj?.skipped === true,
+          },
+          ensureObj?.skipped ? 200 : 400
+        );
+      }
+      preferredKey = ensureObj.idempotency_key || refundKeyForBooking(bookingId);
+      claimKeys = Array.from(
+        new Set([preferredKey, refundKeyForBooking(bookingId), legacyStayKeyForBooking(bookingId)])
       );
     }
-
-    const preferredKey = ensureObj.idempotency_key || refundKeyForBooking(bookingId);
-    const claimKeys = Array.from(
-      new Set([preferredKey, refundKeyForBooking(bookingId), legacyStayKeyForBooking(bookingId)])
-    );
 
     let claimObj: {
       ok?: boolean;
@@ -386,6 +431,22 @@ serve(async (req) => {
       });
       return json({ success: false, error: 'Nothing remaining to refund', retryable: false }, 400);
     }
+    if (compensation && refundAmountMinor < amountMinor) {
+      await admin.rpc('mark_refund_instruction_failed', {
+        p_idempotency_key: idempotencyKey,
+        p_error: 'amount_exceeds_remaining',
+      });
+      return json(
+        {
+          success: false,
+          error: 'Refund exceeds the amount still captured',
+          retryable: false,
+          amountMinor,
+          remainingMinor: refundAmountMinor,
+        },
+        400
+      );
+    }
 
     let refund: Stripe.Refund;
     try {
@@ -442,7 +503,7 @@ serve(async (req) => {
     await admin.from('booking_payment_events').insert({
       booking_id: bookingId,
       event_id: `auto-refund:${refund.id}`,
-      event_type: 'cancel_refund_submitted',
+      event_type: compensation ? 'compensation_refund_submitted' : 'cancel_refund_submitted',
       payment_intent_id: paymentIntentId,
       amount: refundAmountMinor / 100,
       currency: String(claimObj.currency || booking.currency || 'EUR').toUpperCase(),
@@ -539,7 +600,9 @@ serve(async (req) => {
       stripeStatus: refund.status,
       amountMinor: refundAmountMinor,
       currency,
-      // payment_status still paid until webhook confirms
+      compensation,
+      // Compensation keeps the booking confirmed. payment_status stays paid
+      // until a full refund webhook. Partials shrink amount_paid from charge.refunded.
       paymentStatusPendingWebhook: true,
     });
   } catch (err) {
