@@ -92,6 +92,21 @@ export function supplierTransferIdempotencyKey(payoutPeriodId: string, attemptNu
   return `transfer:${period}:${attempt}`;
 }
 
+/** A failed attempt gets a new number. A completed or in-flight attempt keeps its key. */
+export function nextSupplierTransferAttemptNumber(
+  attempts: Array<{ attempt_number?: number | null; status?: string | null }>
+): number {
+  const rows = (attempts ?? [])
+    .map((row) => ({
+      attempt: Number(row.attempt_number),
+      status: (row.status ?? '').trim().toLowerCase(),
+    }))
+    .filter((row) => Number.isInteger(row.attempt) && row.attempt > 0);
+  if (rows.length === 0) return 1;
+  const latest = rows.reduce((best, row) => (row.attempt > best.attempt ? row : best));
+  return latest.status === 'transfer_failed' ? latest.attempt + 1 : latest.attempt;
+}
+
 export function classifySupplierTransferFailure(code: string | null | undefined): 'insufficient_funds' | 'transfer_failed' {
   return code === 'balance_insufficient' ? 'insufficient_funds' : 'transfer_failed';
 }

@@ -14,6 +14,7 @@ import { resolveStripeMoneySecretFromEnv } from '../_shared/resolve-stripe-money
 import {
   LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED,
   classifySupplierTransferFailure,
+  nextSupplierTransferAttemptNumber,
   supplierTransferCreateParams,
   supplierTransferExecutionDecision,
 } from '../_shared/live-supplier-transfer-executor.ts';
@@ -223,10 +224,18 @@ serve(async (req) => {
       continue;
     }
 
+    const { data: priorAttempts } = await admin
+      .from('supplier_transfer_attempts')
+      .select('attempt_number, status')
+      .eq('payout_period_id', row.payout_period_id);
+    const attemptNumber = nextSupplierTransferAttemptNumber(
+      (priorAttempts ?? []) as Array<{ attempt_number?: number | null; status?: string | null }>
+    );
+
     const { data: reserved, error: resErr } = await admin.rpc('reserve_supplier_transfer_attempt', {
       p_batch_id: batch.id,
       p_payout_period_id: row.payout_period_id,
-      p_attempt_number: 1,
+      p_attempt_number: attemptNumber,
     });
     if (resErr || !(reserved as { ok?: boolean })?.ok) {
       failed += 1;

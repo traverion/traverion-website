@@ -4,6 +4,7 @@ import { describe, expect, it } from 'vitest';
 import {
   LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED,
   classifySupplierTransferFailure,
+  nextSupplierTransferAttemptNumber,
   supplierTransferCreateParams,
   supplierTransferExecutionDecision,
   supplierTransferIdempotencyKey,
@@ -48,6 +49,20 @@ describe('production-safe supplier transfer executor', () => {
     });
     expect(decision.allowed).toBe(false);
     expect(decision.liveMoney).toBe(false);
+  });
+
+  it('retries a failed transfer on the next attempt and keeps a completed attempt on the same key', () => {
+    expect(nextSupplierTransferAttemptNumber([])).toBe(1);
+    expect(
+      nextSupplierTransferAttemptNumber([{ attempt_number: 1, status: 'transfer_failed' }])
+    ).toBe(2);
+    expect(
+      nextSupplierTransferAttemptNumber([
+        { attempt_number: 1, status: 'transfer_failed' },
+        { attempt_number: 2, status: 'transfer_completed' },
+      ])
+    ).toBe(2);
+    expect(supplierTransferIdempotencyKey('period-1', 2)).toBe('transfer:period-1:2');
   });
 
   it('builds a stable idempotency key and classifies a balance failure', () => {
