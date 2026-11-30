@@ -240,14 +240,13 @@ export function derivePartnerSetupProgress(
     nextCta = nextPhase === 'documents' ? 'Add documents' : 'Add company details';
     nextHint = 'Enter your company details once — Traverion reuses them for payouts.';
   } else if (businessReview === 'pending' && !payoutConfigured) {
-    nextPhase = 'representative';
-    nextCta = 'Continue to payouts';
-    nextHint = 'Business details are under review. You can still prepare payout information.';
+    nextPhase = 'status';
+    nextCta = 'Review application';
+    nextHint = 'Your saved details are reused. Submit once to start review.';
   } else if (!payoutConfigured) {
     nextPhase = phase === 'payout' ? 'payout' : 'representative';
-    nextCta = nextPhase === 'payout' ? 'Set up payouts' : 'Add representative';
-    nextHint =
-      'Confirm the authorized representative, then payout preferences. Continue verification when connection opens.';
+    nextCta = nextPhase === 'payout' ? 'Add bank details' : 'Add representative';
+    nextHint = 'Add the representative and bank details in this verification. They are saved once.';
   } else if (!opts.hasListing) {
     nextPhase = 'status';
     nextCta = 'Create your first listing';

@@ -18,6 +18,7 @@ import {
   type LivePilotProfileInput,
 } from '../_shared/live-accounts-v2-pilot-eligibility.ts';
 import { getBusinessApprovalBlockers } from '../_shared/supplier-business-approval.ts';
+import { stripeRecipientVerificationBlockers } from '../_shared/stripe-recipient-verification.ts';
 import {
   liveCustomCreateAllowed,
   supplierOnboardingModeFromConfig,
@@ -432,10 +433,10 @@ serve(async (req) => {
   }
 
   const listSel =
-    'id, display_name, company_legal_name, business_type, address_country, verification_status, verification_submitted_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, created_at, updated_at';
+    'id, display_name, company_legal_name, business_type, address_country, verification_status, verification_submitted_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, created_at, updated_at';
 
   const detailSel =
-    'id, display_name, contact_phone, company_legal_name, business_type, company_registration_number, managing_directors, business_address, address_street, address_country, address_city, address_postal_code, tax_id, vat_id, payout_iban, payout_bic, payout_method, payout_paypal_email, verification_status, verification_submitted_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, identity_document_path, company_registration_document_path, business_logo_url, insurance_policy_number, insurance_coverage, insurance_start, insurance_end, insurance_provider, created_at, updated_at';
+    'id, display_name, contact_phone, company_legal_name, business_type, company_registration_number, managing_directors, business_address, address_street, address_country, address_city, address_postal_code, tax_id, vat_id, payout_iban, payout_bic, payout_method, payout_paypal_email, payout_iban_last4, verification_status, verification_submitted_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, identity_document_path, company_registration_document_path, business_logo_url, insurance_policy_number, insurance_coverage, insurance_start, insurance_end, insurance_provider, created_at, updated_at';
 
   async function recordBusinessReviewEvent(opts: {
     supplierId: string;
@@ -2567,7 +2568,7 @@ serve(async (req) => {
     const { data: before, error: beforeErr } = await admin
       .from('supplier_profiles')
       .select(
-        'id, display_name, company_legal_name, business_type, address_street, address_city, address_postal_code, address_country, business_address, contact_phone, company_registration_number, tax_id, vat_id, managing_directors, company_registration_document_path, verification_status, verification_submitted_at, business_verified_email_sent_at, business_rejected_email_sent_at'
+        'id, display_name, company_legal_name, business_type, address_street, address_city, address_postal_code, address_country, business_address, contact_phone, company_registration_number, tax_id, vat_id, managing_directors, company_registration_document_path, verification_status, verification_submitted_at, business_verified_email_sent_at, business_rejected_email_sent_at, stripe_connected_account_id, connect_details_submitted, connect_payouts_enabled, connect_onboarding_status, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode'
       )
       .eq('id', supplierId)
       .maybeSingle();
@@ -2590,7 +2591,13 @@ serve(async (req) => {
       });
     }
 
-    const blockers = getBusinessApprovalBlockers(before);
+    const livePayments = ['1', 'true', 'yes'].includes(
+      (Deno.env.get('STRIPE_LIVE_PAYMENTS_ENABLED') ?? '').trim().toLowerCase()
+    );
+    const blockers = [
+      ...getBusinessApprovalBlockers(before),
+      ...stripeRecipientVerificationBlockers(before, { requireLivemode: livePayments }),
+    ];
     if (blockers.length > 0) {
       return json({
         error: 'Supplier profile is incomplete for business approval.',

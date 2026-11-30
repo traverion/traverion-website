@@ -1021,12 +1021,7 @@ export default function SupplierLayout() {
   const partnerMarketingPage = partnerMarketingPageFromPathname(pathname);
   const onboardingHasListing = onboardingListingCount !== null && onboardingListingCount > 0;
   const verification = onboardingProfile ? supplierVerificationState(onboardingProfile) : null;
-  const setupMenuLabel =
-    verification?.actionLabel === 'Set up payouts'
-      ? 'Set up payouts'
-      : verification?.status === 'not_verified'
-        ? 'Start verification'
-        : 'Continue verification';
+  const setupMenuLabel = verification?.actionLabel || 'Continue verification';
   const showSetupEntry = Boolean(verification?.actionLabel);
 
   const continueUnifiedPhase = (phase: UnifiedSetupPhaseId) => {

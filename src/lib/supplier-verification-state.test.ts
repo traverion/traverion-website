@@ -45,7 +45,7 @@ describe('supplier verification state', () => {
     expect(view.requirements).toContain('Accept payout terms');
   });
 
-  it('stays pending after the supplier submits, before a payout account exists', () => {
+  it('keeps a saved application editable until the recipient account is submitted', () => {
     const view = supplierVerificationState({
       verification_status: 'pending',
       verification_submitted_at: '2026-11-22T00:00:00.000Z',
@@ -53,8 +53,10 @@ describe('supplier verification state', () => {
       connect_details_submitted: false,
       connect_payouts_enabled: false,
     });
-    expect(view.status).toBe('verification_pending');
-    expect(view.actionLabel).toBeNull();
+    expect(view.status).toBe('action_required');
+    expect(view.title).toBe('Not verified');
+    expect(view.summary).toBe('Your details are saved. Submit the application to start review.');
+    expect(view.actionLabel).toBe('Submit application');
     expect(view.requirements).toEqual([]);
   });
 
@@ -77,34 +79,34 @@ describe('supplier verification state', () => {
       stripe_connected_account_id: 'acct_test',
       connect_requirements_currently_due: ['external_account'],
     });
-    expect(view.status).toBe('verification_pending');
-    expect(view.title).toBe('Verification pending');
-    expect(view.requirements).toEqual([]);
+    expect(view.status).toBe('action_required');
+    expect(view.title).toBe('Not verified');
+    expect(view.requirements.length).toBeGreaterThan(0);
   });
 
-  it('keeps a verified business verified while payout setup is still separate', () => {
+  it('stays not verified until both Stripe and Traverion have finished', () => {
     const view = supplierVerificationState({
       ...verifiedAccount,
       connect_payouts_enabled: false,
       connect_onboarding_status: 'pending',
     });
-    expect(view.status).toBe('verified');
-    expect(view.title).toBe('Verified');
-    expect(view.summary).toBe('Your business is verified. Payout setup is separate and is not finished.');
-    expect(view.actionLabel).toBe('Set up payouts');
+    expect(view.status).toBe('action_required');
+    expect(view.title).toBe('Not verified');
+    expect(view.actionLabel).not.toBe('Set up payouts');
   });
 
-  it('is verified when the business is approved, and names the payout account only when that account is approved', () => {
+  it('is verified only when Traverion has approved and Stripe verification is complete', () => {
     const view = supplierVerificationState(verifiedAccount);
     expect(view.status).toBe('verified');
-    expect(view.summary).toBe('Your business is verified. Your payout account is approved.');
+    expect(view.title).toBe('Verified');
+    expect(view.summary).toBe('Your business is verified. Payouts stay subject to Traverion’s payout controls.');
     expect(view.actionLabel).toBeNull();
   });
 
-  it('does not treat a test payout account as approved, and still asks for an open payout requirement', () => {
+  it('does not treat an open requirement as verified, including on a test account', () => {
     const testAccount = supplierVerificationState({ ...verifiedAccount, connect_account_livemode: false });
     expect(testAccount.status).toBe('verified');
-    expect(testAccount.summary).toBe('Your business is verified. Payout setup is separate and is not finished.');
+    expect(testAccount.title).toBe('Verified');
     expect(supplierOperationalIndicators({ ...verifiedAccount, connect_account_livemode: false }, true).payouts.operational).toBe(
       false
     );
@@ -148,11 +150,20 @@ describe('supplier verification state', () => {
 
   it('keeps pending and restricted accounts non-operational without a false payout approval', () => {
     const pending = supplierOperationalIndicators(
-      { ...verifiedAccount, connect_payouts_enabled: false, connect_onboarding_status: 'pending' },
+      {
+        verification_status: 'pending',
+        verification_submitted_at: '2026-11-22T00:00:00.000Z',
+        stripe_connected_account_id: 'acct_test',
+        connect_details_submitted: true,
+        connect_payouts_enabled: false,
+        connect_onboarding_status: 'pending',
+        connect_requirements_currently_due: [],
+        connect_requirements_past_due: [],
+      },
       true
     );
-    expect(pending.account.operational).toBe(true);
-    expect(pending.account.kind).toBe('ready');
+    expect(pending.account.operational).toBe(false);
+    expect(pending.account.kind).toBe('pending');
     expect(pending.account.actionLabel).toBeNull();
     expect(pending.payouts.operational).toBe(false);
     expect(pending.payouts.kind).not.toBe('ready');

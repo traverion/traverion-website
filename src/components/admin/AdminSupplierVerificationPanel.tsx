@@ -11,6 +11,7 @@ import StatusChip from '../StatusChip';
 import EmptyState from '../EmptyState';
 import ConfirmDialog from '../feedback/ConfirmDialog';
 import { beginMilestone, failMilestone, succeedMilestone } from '../../lib/feedback';
+import { stripeRecipientVerificationBlockers } from '../../../supabase/functions/_shared/stripe-recipient-verification';
 
 type QueueRow = {
   id: string;
@@ -24,6 +25,14 @@ type QueueRow = {
   payout_verification_status: string | null;
   payout_verification_submitted_at: string | null;
   payout_verification_feedback: string | null;
+  stripe_connected_account_id?: string | null;
+  connect_onboarding_status?: string | null;
+  connect_payouts_enabled?: boolean | null;
+  connect_details_submitted?: boolean | null;
+  connect_disabled_reason?: string | null;
+  connect_requirements_currently_due?: string[] | null;
+  connect_requirements_past_due?: string[] | null;
+  connect_account_livemode?: boolean | null;
   updated_at: string | null;
 };
 
@@ -105,7 +114,7 @@ export default function AdminSupplierVerificationPanel() {
   const reviewCopy = {
     approve_business: {
       title: 'Approve this business?',
-      description: 'The company review is marked approved. This does not send a payout.',
+      description: 'Approves the supplier only after Stripe verification is complete. This does not send a payout.',
       confirm: 'Approve business',
       pending: 'Saving the business review...',
       success: 'Business approved',
@@ -343,6 +352,7 @@ export default function AdminSupplierVerificationPanel() {
                     )}
                   {bizPending && (
                     <>
+                      <StripeReviewSummary row={row} />
                       <label className="block text-xs font-medium text-ink-muted pt-1">
                         Note for Request changes / Reject (required for Request changes)
                       </label>
@@ -361,7 +371,7 @@ export default function AdminSupplierVerificationPanel() {
                       <div className="flex flex-wrap gap-2 pt-1">
                         <button
                           type="button"
-                          disabled={actingId === row.id}
+                          disabled={actingId === row.id || stripeRecipientVerificationBlockers(row).length > 0}
                           onClick={() => setPendingReview({ supplierId: row.id, action: 'approve_business' })}
                           className="tv-btn-primary min-h-11 px-3 text-sm disabled:opacity-50"
                         >
@@ -390,7 +400,7 @@ export default function AdminSupplierVerificationPanel() {
                 <div className="tv-card p-3 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-finland">
-                      Banking / payout
+                      Stripe verification
                     </p>
                     <StatusChip tone={statusTone(row.payout_verification_status)}>
                       {humanStatus(row.payout_verification_status)}
@@ -473,6 +483,27 @@ export default function AdminSupplierVerificationPanel() {
         }}
         onCancel={() => setPendingReview(null)}
       />
+    </div>
+  );
+}
+
+function StripeReviewSummary({ row }: { row: QueueRow }) {
+  const blockers = stripeRecipientVerificationBlockers(row);
+  const requirements = [
+    ...(row.connect_requirements_currently_due ?? []),
+    ...(row.connect_requirements_past_due ?? []),
+  ];
+  return (
+    <div className="rounded-lg bg-paper-raised px-2.5 py-2 text-xs text-ink-muted ring-1 ring-black/[0.06]">
+      <p>
+        <span className="font-medium text-ink">Stripe: </span>
+        {(row.connect_onboarding_status ?? '').trim() || (row.stripe_connected_account_id ? 'pending' : 'not submitted')}
+        {row.connect_account_livemode === true ? ' · live' : row.stripe_connected_account_id ? ' · test' : ''}
+        {row.connect_payouts_enabled ? ' · payout capability active' : ''}
+      </p>
+      {row.connect_disabled_reason ? <p>Restriction: {row.connect_disabled_reason}</p> : null}
+      {requirements.length > 0 ? <p>Requirements: {requirements.join(', ')}</p> : null}
+      {blockers.length > 0 ? <p>Approval waits until Stripe verification is complete.</p> : <p>Stripe verification is complete.</p>}
     </div>
   );
 }

@@ -6,6 +6,10 @@
 import { humanizeConnectRequirements } from './connect-requirement-labels';
 import type { SupplierOnboardingScreenId } from './supplier-onboarding-steps';
 import { SUPPLIER_ONBOARDING_SCREENS, supplierOnboardingScreen } from './supplier-onboarding-steps';
+import {
+  stripeRecipientSupplierRequirements,
+  stripeRecipientVerificationComplete,
+} from '../../supabase/functions/_shared/stripe-recipient-verification';
 import { PARTNER_APP_BASE } from './partnerPortalPaths';
 
 export type OnboardingLaneStatus =
@@ -215,27 +219,19 @@ export function supplierSetupMenuLabel(snapshot: SupplierOnboardingSnapshot): st
   return snapshot.nextAction;
 }
 
-/** Where setup continues. A submitted review stays on Home. A verified business opens payout setup until that account is approved. */
+/** Where setup continues. A submitted recipient stays on Home while Stripe and Traverion review it. */
 export function supplierSetupResumeHref(profile: OnboardingProgressProfile | null | undefined): string | null {
   if (!profile) return `${PARTNER_APP_BASE}/onboarding?phase=business&screen=company`;
   const status = (profile.verification_status ?? '').trim().toLowerCase();
   const submitted = Boolean((profile.verification_submitted_at ?? '').trim());
   const feedback = Boolean((profile.business_verification_feedback ?? '').trim());
-  if (submitted && status !== 'rejected' && status !== 'verified' && !feedback) return null;
-  if (status === 'verified' && !feedback) {
-    const due = [
-      ...(profile.connect_requirements_currently_due ?? []),
-      ...(profile.connect_requirements_past_due ?? []),
-    ];
-    const payoutReady =
-      profile.connect_payouts_enabled === true &&
-      profile.connect_details_submitted === true &&
-      due.length === 0 &&
-      (profile.connect_onboarding_status ?? '').trim().toLowerCase() === 'complete' &&
-      Boolean(profile.stripe_connected_account_id?.trim()) &&
-      profile.connect_account_livemode !== false;
-    if (payoutReady) return null;
+  const hasAccount = Boolean(profile.stripe_connected_account_id?.trim());
+  const supplierDue = stripeRecipientSupplierRequirements(profile);
+  if (submitted && !hasAccount && status !== 'rejected' && !feedback) {
+    return `${PARTNER_APP_BASE}/onboarding?phase=status&screen=status`;
   }
+  if (submitted && status !== 'rejected' && status !== 'verified' && !feedback && supplierDue.length === 0) return null;
+  if (status === 'verified' && !feedback && stripeRecipientVerificationComplete(profile)) return null;
   const snapshot = supplierOnboardingSnapshot(profile);
   const next = snapshot.nextScreen === 'status' && status === 'verified' ? 'bank' : snapshot.nextScreen;
   const phase = supplierOnboardingScreen(next).phase;

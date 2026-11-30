@@ -133,6 +133,17 @@ describe('supplier onboarding progress', () => {
         verification_submitted_at: '2026-11-22T00:00:00.000Z',
         company_legal_name: 'Example Oy',
       })
+    ).toBe('/partner/onboarding?phase=status&screen=status');
+    expect(
+      supplierSetupResumeHref({
+        verification_status: 'pending',
+        verification_submitted_at: '2026-11-22T00:00:00.000Z',
+        company_legal_name: 'Example Oy',
+        stripe_connected_account_id: 'acct_live',
+        connect_details_submitted: true,
+        connect_requirements_currently_due: [],
+        connect_requirements_past_due: [],
+      })
     ).toBeNull();
     expect(
       supplierSetupResumeHref({

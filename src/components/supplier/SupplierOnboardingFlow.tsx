@@ -1149,9 +1149,9 @@ export default function SupplierOnboardingFlow({
     onExit();
   };
 
-  const submitIdentity = async (quiet = false): Promise<string | null> => {
+  const submitIdentity = async (quiet = false, dobSource?: string): Promise<string | null> => {
     if (submitting.current) return 'Submission is already in progress.';
-    const dob = parsePayoutWizardDob(repDob);
+    const dob = parsePayoutWizardDob(dobSource || repDob);
     if (!dob) return 'Enter a valid date of birth.';
     const country = normalizeCountryCode(profile?.address_country || '') || 'FI';
     if (isCompany && country === 'FI' && !isValidFinnishBusinessId(profile?.company_registration_number)) {
@@ -1264,12 +1264,12 @@ export default function SupplierOnboardingFlow({
     return null;
   };
 
-  const submitBank = async (quiet = false): Promise<string | null> => {
+  const submitBank = async (quiet = false, ibanSource?: string): Promise<string | null> => {
     if (submitting.current) return 'Submission is already in progress.';
     if (isVerifiedPayoutAccount(profile)) return null;
     const country = normalizeCountryCode(companyCountry || profile?.address_country) || 'FI';
     const holder = (profile?.company_legal_name || companyLegal || '').trim();
-    const storedIban = iban.trim() ? iban : readStoredIban(userId);
+    const storedIban = (ibanSource ?? '').trim() || (iban.trim() ? iban : readStoredIban(userId));
     const ibanError = validateIban(storedIban, country);
     if (!holder || ibanError) return ibanError ?? 'The company legal name is missing.';
     submitting.current = true;
@@ -1338,6 +1338,15 @@ export default function SupplierOnboardingFlow({
     let done = false;
     try {
     const representativeName = [draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ').trim();
+    let dobValue = repDob;
+    let ibanValue = iban;
+    if (userId && (!parsePayoutWizardDob(dobValue) || (!ibanValue.trim() && !draft.bankSavedAt))) {
+      const stored = await fetchSupplierIdentityPrivate(userId);
+      if (!parsePayoutWizardDob(dobValue) && stored?.representative_date_of_birth) {
+        dobValue = stored.representative_date_of_birth;
+      }
+      if (!ibanValue.trim() && stored?.iban) ibanValue = stored.iban;
+    }
     const supplierTermsAccepted =
       draft.supplier_terms_version === PARTNER_TERMS_VERSION && Boolean(draft.supplier_terms_accepted_at);
     const baseBlocker = onboardingReviewBlocker({
@@ -1355,8 +1364,8 @@ export default function SupplierOnboardingFlow({
       representativeName,
       consent: supplierTermsAccepted,
       termsAccepted: supplierTermsAccepted,
-      ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt) || isVerifiedPayoutAccount(profile),
-      dateOfBirthPresent: Boolean(parsePayoutWizardDob(repDob)),
+      ibanPresent: ibanValue.trim().length > 0 || Boolean(draft.bankSavedAt) || isVerifiedPayoutAccount(profile),
+      dateOfBirthPresent: Boolean(parsePayoutWizardDob(dobValue)),
     });
     const ownsEntireCompany =
       isCompany && draft.rep_is_owner && parseOwnershipPercent(draft.rep_percent_ownership) === 100;
@@ -1376,16 +1385,16 @@ export default function SupplierOnboardingFlow({
               repLast: draft.rep_last_name,
               owners: draft.beneficial_owners,
             }))[0] ?? null;
-    const payoutError = isVerifiedPayoutAccount(profile) || (!iban.trim() && draft.bankSavedAt)
+    const payoutError = isVerifiedPayoutAccount(profile) || (!ibanValue.trim() && draft.bankSavedAt)
       ? null
-      : validateIban(iban, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
+      : validateIban(ibanValue, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
     const blocker = baseBlocker || roleError || payoutError;
     if (blocker) {
       if (!/supplier terms/i.test(blocker)) setError(blocker);
       return;
     }
     if (!isVerifiedPayoutAccount(profile)) {
-      const compact = compactIban(iban);
+      const compact = compactIban(ibanValue);
       if (compact) {
         const savedBank = await saveSupplierPayoutIban(userId, compact);
         if (!savedBank.success) {
@@ -1397,7 +1406,7 @@ export default function SupplierOnboardingFlow({
     }
     const savedIdentity = await saveSupplierIdentityPrivate(
       userId,
-      repDob,
+      dobValue,
       draft.beneficial_owners.map((owner) => ({ id: owner.id, dob: owner.dob }))
     );
     if (!savedIdentity.success) {
@@ -1412,22 +1421,6 @@ export default function SupplierOnboardingFlow({
       title: 'Submitting your setup...',
       message: 'Sending the company, representative, and payout details.',
     });
-    const identityError = await submitIdentity(true);
-    const deferPayout = payoutAccountDeferredUntilReview(identityError);
-    if (identityError && !deferPayout) {
-      setError(identityError);
-      failAuthTransition(transitionId, identityError);
-      return;
-    }
-    if (deferPayout) setError(null);
-    if (!deferPayout) {
-      const bankError = await submitBank(true);
-      if (bankError) {
-        setError(bankError);
-        failAuthTransition(transitionId, bankError);
-        return;
-      }
-    }
     const review = await submitSupplierBusinessForReview(
       userId,
       onboardingBusinessReviewDraft({
@@ -1455,12 +1448,28 @@ export default function SupplierOnboardingFlow({
       return;
     }
     if (review.profile) onProfile(review.profile);
+    const identityError = await submitIdentity(true, dobValue);
+    const deferPayout = payoutAccountDeferredUntilReview(identityError);
+    if (identityError && !deferPayout) {
+      setError(identityError);
+      failAuthTransition(transitionId, identityError);
+      return;
+    }
+    if (deferPayout) setError(null);
+    if (!deferPayout) {
+      const bankError = await submitBank(true, ibanValue);
+      if (bankError) {
+        setError(bankError);
+        failAuthTransition(transitionId, bankError);
+        return;
+      }
+    }
     writeRepresentativeDob(userId, '');
     setRepDob('');
     done = true;
     succeedAuthTransition(transitionId, {
-      title: 'Verification pending',
-      message: "Your information has been submitted. We're reviewing your account. No action is needed right now.",
+      title: 'Application under review',
+      message: 'Your information has been submitted. No action is needed right now.',
       page: 'partner',
     });
     } finally {

@@ -78,8 +78,8 @@ export function onboardingReviewBlocker(input: OnboardingReviewInput): string | 
 }
 
 /**
- * Live payout accounts stay closed until Traverion has approved the business.
- * That refusal must not block the business application itself.
+ * A closed pilot gate must not discard a saved application.
+ * Traverion approval is not required before the recipient account is created.
  */
 export function payoutAccountDeferredUntilReview(message: string | null | undefined): boolean {
   const text = (message ?? '').trim();

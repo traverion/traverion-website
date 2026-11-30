@@ -192,7 +192,17 @@ describe('Accounts v2 TEST recipient configuration', () => {
         businessVerified: false,
         supplierApproved: false,
       }).allowed
-    ).toBe(false);
+    ).toBe(true);
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
+        flagValue: 1,
+        onboardingMode: 'pilot',
+        businessVerified: false,
+        supplierApproved: true,
+        pilotApproved: true,
+      }).allowed
+    ).toBe(true);
     expect(supplierOnboardingModeFromConfig(undefined)).toBe('pilot');
     expect(supplierOnboardingModeFromConfig(0)).toBe('pilot');
     expect(supplierOnboardingModeFromConfig(1)).toBe('public');

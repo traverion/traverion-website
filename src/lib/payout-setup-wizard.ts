@@ -320,9 +320,7 @@ export function buildPayoutReadinessLanes(opts: {
   }
 
   let nextStep: string;
-  if (businessVerification !== 'Approved') {
-    nextStep = 'Finish Traverion business verification first.';
-  } else if (!opts.hasConnectedAccount) {
+  if (!opts.hasConnectedAccount) {
     if (opts.liveCreateAllowed || opts.platformEnvironment === 'test') {
       nextStep = 'Continue secure verification for identity and bank details.';
     } else {

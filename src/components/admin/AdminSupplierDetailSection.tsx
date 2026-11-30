@@ -1,4 +1,5 @@
 import { Loader2, FileText, ExternalLink } from 'lucide-react';
+import { stripeRecipientVerificationBlockers } from '../../../supabase/functions/_shared/stripe-recipient-verification';
 
 export type DetailProfile = Record<string, unknown>;
 
@@ -62,9 +63,22 @@ export function AdminSupplierDetailSection({
   if (!detail) return null;
 
   const hasDocs = Boolean(detail.documents.identity || detail.documents.company_registration);
+  const stripeBlockers = stripeRecipientVerificationBlockers(detail.profile);
 
   return (
     <div className="space-y-4">
+      <div className="tv-card p-3 text-sm">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-finland mb-2">Stripe verification</p>
+        {stripeBlockers.length === 0 ? (
+          <p>Stripe verification is complete. Traverion can approve this application. Payouts stay controlled separately.</p>
+        ) : (
+          <ul className="list-disc pl-4 text-ink-muted">
+            {stripeBlockers.map((item) => (
+              <li key={item}>{item}</li>
+            ))}
+          </ul>
+        )}
+      </div>
       <div className="flex flex-wrap gap-2">
         {detail.documents.identity?.signedUrl ? (
           <a

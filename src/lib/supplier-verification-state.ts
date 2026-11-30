@@ -6,6 +6,10 @@
 
 import { humanizeConnectRequirements } from './connect-requirement-labels';
 import type { OnboardingProgressProfile } from './supplier-onboarding-progress';
+import {
+  stripeRecipientSupplierRequirements,
+  stripeRecipientVerificationComplete,
+} from '../../supabase/functions/_shared/stripe-recipient-verification';
 
 export type SupplierVerificationStatus =
   | 'not_verified'
@@ -34,15 +38,15 @@ const COPY: Record<SupplierVerificationStatus, { title: string; summary: string;
     actionLabel: 'Start verification',
   },
   action_required: {
-    title: 'Action required',
+    title: 'Not verified',
     summary: 'We need some additional information to complete your verification.',
     next: 'Continue to send the missing details.',
     actionLabel: 'Continue',
   },
   verification_pending: {
-    title: 'Verification pending',
-    summary: "Your information has been submitted. We're reviewing your account. No action is needed right now.",
-    next: 'This page updates when the review is finished.',
+    title: 'Not verified',
+    summary: 'Your application is under review.',
+    next: 'This page updates when the review is finished. No action is needed right now.',
     actionLabel: null,
   },
   verified: {
@@ -63,25 +67,14 @@ export function supplierVerificationState(
   const row = profile ?? {};
   const company = (row.verification_status ?? '').trim().toLowerCase();
   const feedback = (row.business_verification_feedback ?? '').trim();
-  const due = [
-    ...(row.connect_requirements_currently_due ?? []),
-    ...(row.connect_requirements_past_due ?? []),
-  ].map(String);
+  const due = stripeRecipientSupplierRequirements(row);
   const requirements = humanizeConnectRequirements(due).map(plain);
   if (feedback && (company === 'rejected' || company === 'pending')) requirements.unshift(feedback);
   const hasAccount = Boolean(row.stripe_connected_account_id?.trim());
   const details = row.connect_details_submitted === true;
-  const payouts = row.connect_payouts_enabled === true;
   const connectStatus = (row.connect_onboarding_status ?? '').trim().toLowerCase();
-  const liveOk = row.connect_account_livemode !== false;
   const companyVerified = company === 'verified';
-  const payoutAccountVerified =
-    companyVerified &&
-    payouts &&
-    details &&
-    due.length === 0 &&
-    connectStatus === 'complete' &&
-    liveOk;
+  const recipientVerified = stripeRecipientVerificationComplete(row);
 
   const submittedForReview = Boolean((row.verification_submitted_at ?? '').trim());
   const started =
@@ -102,36 +95,42 @@ export function supplierVerificationState(
   const providerOpen =
     due.length > 0 || connectStatus === 'restricted' || connectStatus === 'rejected';
 
+  const waitingOnReview =
+    submittedForReview &&
+    !feedback &&
+    due.length === 0 &&
+    !providerOpen &&
+    (company === 'pending' || (hasAccount && !companyVerified));
+
   let status: SupplierVerificationStatus;
-  if (company === 'pending' && submittedForReview && !feedback) status = 'verification_pending';
+  if (companyVerified && recipientVerified && !feedback) status = 'verified';
+  else if (waitingOnReview && hasAccount) status = 'verification_pending';
   else if (!started) status = 'not_verified';
-  else if (companyVerified && !feedback && !providerOpen) status = 'verified';
-  else if (providerNeedsInput) status = 'action_required';
-  else if (details) status = 'verification_pending';
+  else if (providerNeedsInput || (submittedForReview && !hasAccount) || (companyVerified && !recipientVerified)) {
+    status = 'action_required';
+  } else if (details || waitingOnReview) status = 'verification_pending';
   else status = 'action_required';
 
   const copy = COPY[status];
-  const payoutReady = payoutAccountVerified;
+  const savedButNotSent = submittedForReview && !hasAccount && !feedback;
   return {
     status,
     title: copy.title,
-    summary:
-      status === 'verified' && payoutReady
-        ? 'Your business is verified. Your payout account is approved.'
-        : status === 'verified'
-          ? 'Your business is verified. Payout setup is separate and is not finished.'
-          : copy.summary,
-    next:
-      status === 'verified' && !payoutReady
-        ? 'Continue to set up payouts. This does not change the business decision.'
-        : copy.next,
+    summary: savedButNotSent
+      ? 'Your details are saved. Submit the application to start review.'
+      : status === 'verified'
+        ? 'Your business is verified. Payouts stay subject to Traverion’s payout controls.'
+        : copy.summary,
+    next: savedButNotSent
+      ? 'The saved company, identity, and bank details are reused. You do not enter them again.'
+      : copy.next,
     actionLabel:
       status === 'action_required' || status === 'not_verified'
-        ? copy.actionLabel
-        : status === 'verified' && !payoutReady
-          ? 'Set up payouts'
-          : null,
-    requirements: status === 'action_required' ? requirements : [],
+        ? savedButNotSent
+          ? 'Submit application'
+          : copy.actionLabel
+        : null,
+    requirements: status === 'action_required' && !savedButNotSent ? requirements : [],
   };
 }
 
@@ -187,7 +186,7 @@ export function supplierOperationalIndicators(
     accountDetail = 'Your account is verified and can operate on Traverion.';
   } else if (view.status === 'verification_pending') {
     accountKind = 'pending';
-    accountDetail = 'Your information is being reviewed. No action is needed right now.';
+    accountDetail = 'Your application is under review.';
   } else if (view.status === 'action_required') {
     accountKind = restricted ? 'restricted' : 'action';
     accountDetail = view.requirements[0] || 'We need some additional information before the account can operate.';
