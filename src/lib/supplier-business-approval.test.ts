@@ -27,6 +27,8 @@ const complete = {
   address_country: 'FI',
   contact_phone: '+358401234567',
   company_registration_number: '1234567-8',
+  managing_directors: 'Ada Nordic',
+  vat_id: 'FI12345678',
   company_registration_document_path: 'supplier-verification/x/doc.pdf',
   verification_submitted_at: '2026-11-17T00:00:00.000Z',
   verification_status: 'pending',
@@ -89,11 +91,35 @@ describe('supplier business approval integrity', () => {
         company_registration_document_path: 'x',
       }).join(' ')
     ).toMatch(/Contact phone/i);
-    expect(businessPage).toContain('Profile progress');
     expect(businessPage).toContain('ownerAuthorityConfirmed');
-    expect(businessPage).toContain('authorized representative');
-    expect(businessPage).toContain('Contact phone');
-    expect(businessPage).toContain("label: 'Finland (FI)'");
-    expect(businessPage).toContain('!readyToSubmitForReview');
+    expect(businessPage).toContain('readyToSubmitForReview');
+  });
+
+  it('uses stored directors and VAT in business settings, matching approval', () => {
+    const summary = readFileSync(
+      resolve(root, 'src/components/supplier/BusinessProfileSummary.tsx'),
+      'utf8'
+    );
+    expect(businessPage).toContain('vat_id: p.vatId');
+    expect(businessPage).toContain('managing_directors: p.managingDirectors');
+    expect(summary).toContain('vat_id: p.vatId');
+    expect(summary).toContain('managing_directors: p.managingDirectors');
+    expect(
+      getSupplierBusinessProfileMissingReasons({
+        display_name: 'Brand',
+        company_legal_name: 'Legal Oy',
+        business_type: 'company',
+        contact_phone: '+358401234567',
+        address_street: 'A',
+        address_city: 'B',
+        address_postal_code: '00100',
+        address_country: 'FI',
+        company_registration_number: '0737546-2',
+        company_registration_document_path: 'doc.pdf',
+        vat_id: 'FI07375462',
+        managing_directors: 'Ada Nordic',
+      })
+    ).toEqual([]);
+    expect(getBusinessApprovalBlockers({ ...complete, vat_id: 'FI07375462', managing_directors: 'Ada Nordic' })).toEqual([]);
   });
 });

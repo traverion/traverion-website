@@ -70,6 +70,8 @@ export default function BusinessProfileSummary(p: BusinessProfileSummaryProps) {
     business_type: (p.businessType as 'company' | 'individual' | '') || null,
     company_registration_number: p.companyRegistrationNumber,
     tax_id: p.taxId,
+    vat_id: p.vatId,
+    managing_directors: p.managingDirectors,
     company_registration_document_path: p.companyRegistrationPath,
   });
   const draftComplete = missing.length === 0;

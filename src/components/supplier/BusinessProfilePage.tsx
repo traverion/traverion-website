@@ -196,6 +196,8 @@ export default function BusinessProfilePage(p: BusinessProfilePageProps) {
     business_type: p.businessType || null,
     company_registration_number: p.companyRegistrationNumber,
     tax_id: p.taxId,
+    vat_id: p.vatId,
+    managing_directors: p.managingDirectors,
     company_registration_document_path: p.companyRegistrationPath,
   });
   const draftBusinessComplete = businessProfileMissingReasons.length === 0;
