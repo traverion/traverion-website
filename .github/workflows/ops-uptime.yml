@@ -1,0 +1,18 @@
+name: Production uptime
+
+on:
+  schedule:
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
+
+jobs:
+  probe:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe production health
+        run: |
+          code=$(curl -sS -o /tmp/ops-watch.json -w '%{http_code}' \
+            https://xcopqllkulxfkpunetbc.supabase.co/functions/v1/ops-watch)
+          echo "status ${code}"
+          cat /tmp/ops-watch.json
+          test "${code}" = "200"

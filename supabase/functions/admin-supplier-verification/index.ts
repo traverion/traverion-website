@@ -2396,6 +2396,9 @@ serve(async (req) => {
     const profileIds = new Set((allProfiles ?? []).map((row) => row.id as string));
     const { data: orphanMemberships } = await admin.from('supplier_team_members').select('supplier_id, user_id, role');
     const orphans = (orphanMemberships ?? []).filter((row) => !profileIds.has(row.supplier_id as string));
+    const { count: archivedOrphans } = await admin
+      .from('supplier_team_orphan_archive')
+      .select('id', { count: 'exact', head: true });
 
     const items = (rows ?? []).map((row) => {
       const assessment = assessLiveAccountsV2PilotEligibility(row as LivePilotProfileInput, {
@@ -2427,6 +2430,7 @@ serve(async (req) => {
         user_id: row.user_id,
         role: row.role,
       })),
+      archived_orphan_team_memberships: archivedOrphans ?? 0,
       items,
       note: 'Approval records eligibility only. It does not allowlist the supplier or enable LIVE account creation.',
     });

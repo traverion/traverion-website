@@ -9,6 +9,7 @@ import { supplierOperationalIndicators, supplierVerificationState } from '../../
 import { supplierOnboardingSnapshot, supplierSetupResumeHref } from '../../lib/supplier-onboarding-progress';
 import PartnerOperationalStatus from '../../components/supplier/PartnerOperationalStatus';
 import { fetchPayoutExecutionGates } from '../../data/payout-execution-gates';
+import { supabase } from '../../lib/supabase';
 import { useSupplierAuth } from '../../contexts/SupplierAuthContext';
 import { fetchMyListings } from '../../data/supabase-listings';
 import { fetchBookingsForSupplier, type BookingRow } from '../../data/supabase-bookings';
@@ -449,6 +450,19 @@ export default function SupplierDashboard() {
     () => (profile ? supplierOperationalIndicators(profile, payoutGatesOpen) : null),
     [profile, payoutGatesOpen]
   );
+  const [onboardingGaps, setOnboardingGaps] = useState<string[]>([]);
+  useEffect(() => {
+    if (!profile?.id || !supabase) return;
+    let cancelled = false;
+    void supabase.rpc('supplier_onboarding_field_gaps', { p_supplier_id: profile.id }).then(({ data }) => {
+      if (cancelled || !data || typeof data !== 'object') return;
+      const missing = (data as { missing?: unknown }).missing;
+      setOnboardingGaps(Array.isArray(missing) ? missing.filter((item) => typeof item === 'string') : []);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [profile?.id]);
 
   /** Incomplete / rejected verification counts toward Needs attention; pending review is shown in Account status. */
   const verificationNeedsAction = verification?.status === 'action_required';
@@ -730,6 +744,30 @@ export default function SupplierDashboard() {
 
       {operations && !dashboardLoading ? (
         <PartnerOperationalStatus account={operations.account} payouts={operations.payouts} />
+      ) : null}
+
+      {profile?.verification_status === 'verified' && onboardingGaps.length > 0 ? (
+        <section className="partner-home-section" data-onboarding-gaps="1" aria-label="Missing business details">
+          <div className="partner-home__panel px-4 py-4 sm:px-5">
+            <h2 className="text-[1.05rem] font-semibold text-ink">Details to add later</h2>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-muted">
+              Existing verification and the payout account stay unchanged. Add the missing details when you next
+              update the business profile:{' '}
+              {onboardingGaps
+                .map((gap) =>
+                  gap === 'contact_phone'
+                    ? 'contact phone'
+                    : gap === 'identity_record'
+                      ? 'identity record'
+                      : gap === 'payout_iban_last4'
+                        ? 'payout account last four'
+                        : gap
+                )
+                .join(', ')}
+              .
+            </p>
+          </div>
+        </section>
       ) : null}
 
       {profile && supplierSetupResumeHref(profile) ? (

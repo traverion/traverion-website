@@ -86,3 +86,7 @@ verify_jwt = false
 # calls this from a client today.
 [functions.send-supplier-message]
 verify_jwt = false
+
+[functions.ops-watch]
+# Public uptime probe. It returns only ok and checked_at.
+verify_jwt = false

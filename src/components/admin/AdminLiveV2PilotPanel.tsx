@@ -26,6 +26,7 @@ type ListPayload = {
   gate_enabled?: boolean;
   allowlist_count?: number;
   orphan_team_memberships?: Array<{ supplier_id: string; user_id: string; role: string }>;
+  archived_orphan_team_memberships?: number;
   items?: Candidate[];
   note?: string;
 };
@@ -176,12 +177,18 @@ export default function AdminLiveV2PilotPanel() {
 
       {(payload?.orphan_team_memberships?.length ?? 0) > 0 ? (
         <NoticeCallout tone="warn">
-          Orphan team memberships exist for supplier ids with no profile. They were not reassigned.
+          Team rows still point at a supplier id with no profile. They were not reassigned.
           {payload?.orphan_team_memberships?.map((row) => (
             <div key={`${row.supplier_id}-${row.user_id}`} className="mt-1 font-mono text-[11px]">
               {row.supplier_id} · {row.role}
             </div>
           ))}
+        </NoticeCallout>
+      ) : null}
+      {(payload?.archived_orphan_team_memberships ?? 0) > 0 ? (
+        <NoticeCallout tone="info">
+          {payload?.archived_orphan_team_memberships} historical owner rows are in the review archive.
+          Each one had no login and no supplier profile. They were not reassigned.
         </NoticeCallout>
       ) : null}
 

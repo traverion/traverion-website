@@ -36,6 +36,7 @@ import {
   type V2AccountSnapshot,
 } from '../_shared/accounts-v2-config.ts';
 import { STRIPE_RECIPIENT_AGREEMENT } from '../_shared/stripe-recipient-agreement.ts';
+import { onboardingRefusalStatus } from '../_shared/onboarding-refusal.ts';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -2259,6 +2260,8 @@ serve(async (req) => {
 
     return json({ success: false, error: 'Unknown action' }, 400);
   } catch (e) {
-    return json({ success: false, error: e instanceof Error ? e.message : 'Unknown error' }, 500);
+    const message = e instanceof Error ? e.message : 'Unknown error';
+    const refusal = onboardingRefusalStatus(message);
+    return json({ success: false, error: message }, refusal ?? 500);
   }
 });
