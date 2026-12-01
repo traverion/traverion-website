@@ -232,6 +232,7 @@ export function supplierSetupResumeHref(profile: OnboardingProgressProfile | nul
   }
   if (submitted && status !== 'rejected' && status !== 'verified' && !feedback && supplierDue.length === 0) return null;
   if (status === 'verified' && !feedback && stripeRecipientVerificationComplete(profile)) return null;
+  if (hasAccount && status === 'verified' && !feedback && supplierDue.length === 0) return null;
   const agreementDue = supplierDue.some((key) => /terms_of_service|tos_acceptance/i.test(key));
   const snapshot = supplierOnboardingSnapshot(profile);
   const next = agreementDue
@@ -241,4 +242,18 @@ export function supplierSetupResumeHref(profile: OnboardingProgressProfile | nul
       : snapshot.nextScreen;
   const phase = supplierOnboardingScreen(next).phase;
   return `${PARTNER_APP_BASE}/onboarding?phase=${phase}&screen=${next}`;
+}
+
+/** The existing review step, including when Traverion already approved the company but Stripe still needs the agreement. */
+export function supplierReviewSubmissionOpen(input: {
+  screen: string;
+  verificationStatus: string;
+  submitted: boolean;
+  correctionOpen: boolean;
+  agreementDue: boolean;
+}): boolean {
+  if (input.screen !== 'status') return false;
+  if (input.agreementDue) return true;
+  const status = input.verificationStatus.trim().toLowerCase();
+  return status !== 'verified' && (!input.submitted || input.correctionOpen);
 }

@@ -90,9 +90,10 @@ describe('supplier verification state', () => {
       connect_payouts_enabled: false,
       connect_onboarding_status: 'pending',
     });
-    expect(view.status).toBe('action_required');
+    expect(view.status).toBe('verification_pending');
     expect(view.title).toBe('Not verified');
-    expect(view.actionLabel).not.toBe('Set up payouts');
+    expect(view.summary).toBe('Your application is under review.');
+    expect(view.actionLabel).toBeNull();
   });
 
   it('is verified only when Traverion has approved and Stripe verification is complete', () => {

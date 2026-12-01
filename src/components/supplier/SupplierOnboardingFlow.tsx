@@ -102,6 +102,7 @@ import {
 import {
   onboardingLanesVerified,
   supplierOnboardingSnapshot,
+  supplierReviewSubmissionOpen,
   supplierSetupCompletionCopy,
 } from '../../lib/supplier-onboarding-progress';
 import { beginAuthTransition, failAuthTransition, succeedAuthTransition } from '../../lib/auth-transition';
@@ -1413,7 +1414,10 @@ export default function SupplierOnboardingFlow({
       title: 'Submitting your setup...',
       message: 'Sending the company, representative, and payout details.',
     });
-    const review = await submitSupplierBusinessForReview(
+    const alreadyVerified = (profile?.verification_status ?? '').trim().toLowerCase() === 'verified';
+    const review = alreadyVerified
+      ? { ok: true as const, profile, submittedAt: profile?.verification_submitted_at ?? '', supplierId: userId }
+      : await submitSupplierBusinessForReview(
       userId,
       onboardingBusinessReviewDraft({
         legalName: companyLegal,
@@ -1440,7 +1444,7 @@ export default function SupplierOnboardingFlow({
       return;
     }
     if (review.profile) onProfile(review.profile);
-    const identityError = await submitIdentity(true, dobValue);
+    const identityError = hasAccount ? null : await submitIdentity(true, dobValue);
     const deferPayout = payoutAccountDeferredUntilReview(identityError);
     if (identityError && !deferPayout) {
       setError(identityError);
@@ -1448,7 +1452,7 @@ export default function SupplierOnboardingFlow({
       return;
     }
     if (deferPayout) setError(null);
-    if (!deferPayout) {
+    if (!hasAccount && !deferPayout) {
       const bankError = await submitBank(true, ibanValue);
       if (bankError) {
         setError(bankError);
@@ -1548,7 +1552,17 @@ export default function SupplierOnboardingFlow({
   const submittedForReview = Boolean((profile?.verification_submitted_at ?? '').trim());
   const companyStatus = (profile?.verification_status ?? '').toLowerCase();
   const correctionOpen = companyStatus === 'rejected' || Boolean((profile?.business_verification_feedback ?? '').trim());
-  const draftReview = screen === 'status' && companyStatus !== 'verified' && (!submittedForReview || correctionOpen);
+  const agreementDue = [
+    ...(profile?.connect_requirements_currently_due ?? []),
+    ...(profile?.connect_requirements_past_due ?? []),
+  ].some((key) => /terms_of_service|tos_acceptance/i.test(String(key)));
+  const draftReview = supplierReviewSubmissionOpen({
+    screen,
+    verificationStatus: companyStatus,
+    submitted: submittedForReview,
+    correctionOpen,
+    agreementDue,
+  });
   const title =
     draftReview
       ? 'Review and submit'

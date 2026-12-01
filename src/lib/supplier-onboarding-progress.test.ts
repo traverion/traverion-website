@@ -4,6 +4,7 @@ import {
   supplierOnboardingSnapshot,
   supplierSetupCompletionCopy,
   supplierSetupMenuLabel,
+  supplierReviewSubmissionOpen,
   supplierSetupResumeHref,
 } from './supplier-onboarding-progress';
 
@@ -180,6 +181,37 @@ describe('supplier onboarding progress', () => {
         connect_requirements_past_due: [],
       })
     ).toBeNull();
+    expect(
+      supplierSetupResumeHref({
+        verification_status: 'verified',
+        verification_submitted_at: '2026-11-30T22:59:15.000Z',
+        company_legal_name: 'Example Oy',
+        stripe_connected_account_id: 'acct_live',
+        connect_details_submitted: false,
+        connect_payouts_enabled: false,
+        connect_onboarding_status: 'pending',
+        connect_requirements_currently_due: [],
+        connect_requirements_past_due: [],
+      })
+    ).toBeNull();
+    expect(
+      supplierReviewSubmissionOpen({
+        screen: 'status',
+        verificationStatus: 'verified',
+        submitted: true,
+        correctionOpen: false,
+        agreementDue: true,
+      })
+    ).toBe(true);
+    expect(
+      supplierReviewSubmissionOpen({
+        screen: 'status',
+        verificationStatus: 'verified',
+        submitted: true,
+        correctionOpen: false,
+        agreementDue: false,
+      })
+    ).toBe(false);
     expect(
       supplierSetupResumeHref({
         verification_status: 'pending',

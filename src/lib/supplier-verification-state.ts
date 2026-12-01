@@ -105,6 +105,7 @@ export function supplierVerificationState(
   let status: SupplierVerificationStatus;
   if (companyVerified && recipientVerified && !feedback) status = 'verified';
   else if (waitingOnReview && hasAccount) status = 'verification_pending';
+  else if (companyVerified && hasAccount && due.length === 0 && !recipientVerified && !feedback) status = 'verification_pending';
   else if (!started) status = 'not_verified';
   else if (providerNeedsInput || (submittedForReview && !hasAccount) || (companyVerified && !recipientVerified)) {
     status = 'action_required';
