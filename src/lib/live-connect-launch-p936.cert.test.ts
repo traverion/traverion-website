@@ -39,9 +39,10 @@ describe('P9.36 LIVE Connect launch readiness (safe)', () => {
     ).toBe(true);
   });
 
-  it('creates a LIVE recipient from a submitted application and still requires pilot approval', () => {
+  it('creates a LIVE recipient from an allowlisted application without treating a missing pilot row as a denial', () => {
     expect(gate).not.toContain('Finish Traverion business verification first.');
     expect(gate).toContain('LIVE pilot approval has not been recorded');
+    expect(edge).toContain('pilotRecorded ? true : undefined');
     expect(gate).toContain("mode === 'public'");
     expect(edge).toContain('live_accounts_v2_pilot_approvals');
     expect(edge).toContain('supplier_onboarding_mode');

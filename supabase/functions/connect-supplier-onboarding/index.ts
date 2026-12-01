@@ -499,14 +499,15 @@ serve(async (req) => {
         .select('supplier_id')
         .eq('supplier_id', targetSupplierId)
         .maybeSingle();
-      const pilotApproved = Boolean(pilotRow?.supplier_id);
+      const pilotRecorded = Boolean(pilotRow?.supplier_id);
       const decision = liveCustomCreateAllowed({
         platformMode,
         flagValue: flagErr ? 0 : flagValue,
         supplierApproved: supplierAllowlisted,
         onboardingMode,
         businessVerified,
-        pilotApproved,
+        // A missing checklist is not an explicit denial. The allowlist is the creation grant.
+        pilotApproved: pilotRecorded ? true : undefined,
       });
       return {
         live_gate_enabled: liveGateEnabled,
@@ -519,7 +520,7 @@ serve(async (req) => {
               decision.reason ?? 'LIVE payout account creation is turned off.'
             ),
         business_verified: businessVerified,
-        pilot_approved: pilotApproved,
+        pilot_approved: pilotRecorded,
       };
     }
 
