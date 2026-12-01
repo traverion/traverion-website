@@ -110,6 +110,7 @@ describe('unified supplier verification lifecycle', () => {
     expect(stored).toContain('Accept the recipient agreement to submit this application.');
     expect(stored).not.toContain('createAccountsV2Supplier');
     expect(stored.indexOf('supplierConsent')).toBeLessThan(stored.indexOf('recordRecipientAgreement'));
+    expect(stored.indexOf('recordRecipientAgreement')).toBeLessThan(stored.indexOf("submitted.push('company')"));
     expect(admin).toContain('stripeRecipientVerificationBlockers');
   });
 

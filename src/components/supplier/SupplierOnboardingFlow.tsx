@@ -1415,7 +1415,7 @@ export default function SupplierOnboardingFlow({
     const agreementError = draft.tos_accepted ? null : 'Accept the recipient agreement to submit this application.';
     const blocker = baseBlocker || roleError || payoutError || agreementError;
     if (blocker) {
-      if (!/supplier terms/i.test(blocker)) setError(blocker);
+      setError(blocker);
       return;
     }
     if (!isVerifiedPayoutAccount(profile)) {

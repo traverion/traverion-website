@@ -183,12 +183,22 @@ function allowlistedOrigin(raw: string | undefined, publicSite: string, extras: 
   return unique[0] || PARTNER_PORTAL_ORIGIN;
 }
 
+function unusableClientIp(ip: string): boolean {
+  const value = ip.trim().toLowerCase();
+  if (!value || value === '0.0.0.0' || value === '::' || value === '::1') return true;
+  if (value.startsWith('10.') || value.startsWith('127.') || value.startsWith('192.168.')) return true;
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(value)) return true;
+  if (value.startsWith('fc') || value.startsWith('fd') || value.startsWith('fe80')) return true;
+  return false;
+}
+
 function clientIp(req: Request): string {
-  const forwarded = req.headers.get('x-forwarded-for')?.split(',')[0]?.trim();
-  if (forwarded) return forwarded;
-  const real = req.headers.get('x-real-ip')?.trim();
-  if (real) return real;
-  return '0.0.0.0';
+  const forwarded = (req.headers.get('x-forwarded-for') ?? '').split(',').map((part) => part.trim());
+  const candidates = [req.headers.get('cf-connecting-ip') ?? '', req.headers.get('x-real-ip') ?? '', ...forwarded];
+  for (const ip of candidates) {
+    if (!unusableClientIp(ip)) return ip.trim();
+  }
+  return '';
 }
 
 serve(async (req) => {
@@ -2344,6 +2354,14 @@ serve(async (req) => {
       if (!v2Account) {
         return json({ success: false, error: 'The existing recipient is not an Accounts v2 account. Nothing was created.', created_account: false }, 409);
       }
+      if (supplierConsent) {
+        const agreementError = await recordRecipientAgreement(accountId);
+        if (agreementError) {
+          return json({ success: false, error: agreementError, created_account: false }, 400);
+        }
+        submitted.push('recipient_agreement');
+      }
+      try {
       if (legalName && street && city && postal && country === 'FI') {
         const digits = registration.replace(/\D/g, '');
         const normalized = digits.length === 8 ? `${digits.slice(0, 7)}-${digits.slice(7)}` : registration;
@@ -2452,12 +2470,10 @@ serve(async (req) => {
           submitted.push('bank_account');
         }
       }
-      if (supplierConsent) {
-        const agreementError = await recordRecipientAgreement(accountId);
-        if (agreementError) {
-          return json({ success: false, error: agreementError, created_account: false }, 400);
-        }
-        submitted.push('recipient_agreement');
+      } catch (replayErr) {
+        if (!submitted.includes('recipient_agreement')) throw replayErr;
+        const replayMessage = replayErr instanceof Error ? replayErr.message : 'Saved details could not be sent again.';
+        missing.push(`replay:${replayMessage.replace(/[A-Z]{2}\d{2}[A-Z0-9]{10,}/gi, 'IBAN').slice(0, 180)}`);
       }
       const { mirror } = await syncAccount(accountId);
       const remaining = [
