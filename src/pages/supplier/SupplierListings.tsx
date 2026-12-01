@@ -852,6 +852,10 @@ export default function SupplierListings() {
       if (gen !== profileGateGenRef.current) return;
       const businessCompleteForPublish = isSupplierBusinessProfileCompleteForPublish(profile);
       const payoutConfigured = isSupplierPayoutConfigured(profile);
+      const connectBankOnFile = Boolean(
+        profile?.stripe_connected_account_id?.trim() && profile?.payout_iban_last4?.trim()
+      );
+      const payoutKnown = payoutConfigured || connectBankOnFile;
       const v = profile?.verification_status ?? null;
       const pv = profile?.payout_verification_status ?? null;
       const feedback = (profile?.business_verification_feedback ?? '').trim();
@@ -865,9 +869,9 @@ export default function SupplierListings() {
       const businessNeedsAction =
         (v ?? '').trim().toLowerCase() === 'rejected' ||
         ((v ?? '').trim().toLowerCase() === 'pending' && feedback !== '');
-      setPayoutOnFile(payoutConfigured);
+      setPayoutOnFile(payoutKnown);
       setMissingPayoutForPublish(
-        Boolean(businessCompleteForPublish && businessVerified && (!payoutConfigured || !payoutVerified))
+        Boolean(businessCompleteForPublish && businessVerified && (!payoutKnown || !payoutVerified))
       );
       setCanPostNewListing(isSupplierReadyToPublishTours(profile));
       if (!businessCompleteForPublish) {
@@ -881,7 +885,7 @@ export default function SupplierListings() {
         );
       } else if (!businessVerified) {
         setProfileGateMessage(PARTNER_LISTINGS_BUSINESS_REVIEW_NOTE);
-      } else if (!payoutConfigured) {
+      } else if (!payoutKnown) {
         setProfileGateMessage(
           'Business is verified. Add IBAN and BIC in Income settings and save to submit your bank details for verification.'
         );
