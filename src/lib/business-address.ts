@@ -1,4 +1,6 @@
 import { getCountries, type CountryCode } from 'libphonenumber-js';
+import { normalizeCountryCode } from './business-identity-validation';
+import { countryAcceptsIbanPayout, ibanPayoutCountryCodes } from './payout-setup-wizard';
 
 /** Structured company address. Empty parts stay empty — nothing is inferred from a formatted line. */
 
@@ -57,6 +59,18 @@ function regionName(code: string): string {
   }
 }
 
+/** ISO code for a stored code or an English country name. Empty when it cannot be resolved. */
+export function businessCountryCode(nameOrCode: string | null | undefined): string {
+  const direct = normalizeCountryCode(nameOrCode);
+  if (/^[A-Z]{2}$/.test(direct)) return direct;
+  const wanted = (nameOrCode ?? '').trim().toLowerCase();
+  if (!wanted) return '';
+  for (const code of getCountries()) {
+    if (regionName(code).toLowerCase() === wanted) return code;
+  }
+  return '';
+}
+
 /** English country name for a stored ISO code or an existing country name. */
 export function businessCountryName(codeOrName: string | null | undefined): string {
   const raw = (codeOrName ?? '').trim();
@@ -83,6 +97,31 @@ export function businessCountryOptions(current?: string | null): { value: string
   const extra = businessCountryName(current);
   if (extra && !seen.has(extra)) options.unshift({ value: extra, label: extra });
   return options;
+}
+
+/**
+ * Countries that can complete supplier payout setup.
+ * A previously saved country stays visible so an existing application is not rewritten.
+ */
+export function supplierOnboardingCountryOptions(current?: string | null): { value: string; label: string }[] {
+  const supported = new Set(ibanPayoutCountryCodes());
+  const seen = new Set<string>();
+  const options: { value: string; label: string }[] = [];
+  for (const code of ibanPayoutCountryCodes()) {
+    if (!supported.has(code)) continue;
+    const name = regionName(code);
+    if (!name || seen.has(name)) continue;
+    seen.add(name);
+    options.push({ value: name, label: name });
+  }
+  options.sort((a, b) => a.label.localeCompare(b.label));
+  const extra = businessCountryName(current);
+  if (extra && !seen.has(extra)) options.unshift({ value: extra, label: extra });
+  return options;
+}
+
+export function onboardingCountrySupportsPayouts(country: string | null | undefined): boolean {
+  return countryAcceptsIbanPayout(businessCountryCode(country));
 }
 
 export function addressFieldErrors(address: StructuredBusinessAddress): Record<string, string> {

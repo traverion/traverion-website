@@ -61,7 +61,8 @@ describe('Stripe Recipient Agreement acceptance', () => {
     expect(accept.indexOf("accountType === 'express'")).toBeLessThan(accept.indexOf('recordRecipientAgreement'));
     expect(record).not.toContain('verified: true');
     const flow = readFileSync(resolve(root, 'src/components/supplier/SupplierOnboardingFlow.tsx'), 'utf8');
-    const review = flow.slice(flow.indexOf('data-field="recipient-agreement"'), flow.indexOf('submissionIssues.length'));
+    const agreementsAt = flow.indexOf('id="review-agreements"');
+    const review = flow.slice(agreementsAt, agreementsAt + 3200);
     expect(review).toContain('STRIPE_RECIPIENT_DISCLOSURE');
     expect(review).toContain('required');
     expect(review).toContain('STRIPE_RECIPIENT_AGREEMENT.url');

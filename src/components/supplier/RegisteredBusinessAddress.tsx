@@ -4,8 +4,9 @@ import { computeAnchoredActionMenuBox } from '../../lib/anchored-popover';
 import {
   businessAddressSuggestionText,
   businessCountryName,
-  businessCountryOptions,
+  onboardingCountrySupportsPayouts,
   structuredBusinessAddress,
+  supplierOnboardingCountryOptions,
   type StructuredBusinessAddress,
 } from '../../lib/business-address';
 import { autocompleteAddresses, placesSearchConfigured, resolveAddress, type PlaceSuggestion } from '../../lib/places-client';
@@ -37,7 +38,7 @@ export default function RegisteredBusinessAddress({ value, onChange, errors = {}
   const [activeIndex, setActiveIndex] = useState(0);
   const [menuBox, setMenuBox] = useState<{ top: number; left: number; width: number } | null>(null);
   const configured = placesSearchConfigured();
-  const countryOptions = useMemo(() => businessCountryOptions(value.country), [value.country]);
+  const countryOptions = useMemo(() => supplierOnboardingCountryOptions(value.country), [value.country]);
   const countryValue = businessCountryName(value.country);
   const [manual, setManual] = useState(false);
   const saved = Boolean(value.street.trim() || value.postal.trim() || value.city.trim());
@@ -272,7 +273,7 @@ export default function RegisteredBusinessAddress({ value, onChange, errors = {}
             className="tv-input"
             value={value.street}
             autoComplete="street-address"
-            placeholder="Street, apartment, suite, or unit"
+            placeholder="Street address"
             aria-invalid={Boolean(errors['address-street']) || undefined}
             onChange={(event) => edit({ street: event.target.value })}
           />
@@ -287,6 +288,7 @@ export default function RegisteredBusinessAddress({ value, onChange, errors = {}
             className="tv-input"
             value={value.postal}
             autoComplete="postal-code"
+            placeholder="Postal code"
             aria-invalid={Boolean(errors['address-postal']) || undefined}
             onChange={(event) => edit({ postal: event.target.value })}
           />
@@ -321,6 +323,9 @@ export default function RegisteredBusinessAddress({ value, onChange, errors = {}
             onChange={(next) => edit({ country: next })}
           />
           {errors['address-country'] ? <p className="supplier-onboarding-field__error">{errors['address-country']}</p> : null}
+          {value.country.trim() && !onboardingCountrySupportsPayouts(value.country) ? (
+            <p className="supplier-onboarding-note">Payouts are not available for this country yet.</p>
+          ) : null}
         </div>
       </div>
       </div>

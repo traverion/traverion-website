@@ -24,14 +24,15 @@ import {
   connectOnboardingUserMessage,
   invokeConnectSupplierOnboarding,
 } from '../../data/supabase-connect-onboarding';
-import { isValidFinnishBusinessId, normalizeCountryCode, normalizeFinnishBusinessId } from '../../lib/business-identity-validation';
+import { BUSINESS_REGISTRATION_HELP, businessRegistrationPlaceholder, isValidFinnishBusinessId, normalizeCountryCode, normalizeFinnishBusinessId } from '../../lib/business-identity-validation';
 import {
   addressFieldErrors,
+  businessCountryCode,
   businessCountryName,
   type StructuredBusinessAddress,
 } from '../../lib/business-address';
 import { feedback } from '../../lib/feedback';
-import { formatDobNumeric, validateIsoDob } from '../../lib/date-of-birth';
+import { formatDobDisplay, validateIsoDob } from '../../lib/date-of-birth';
 import {
   defaultPhoneCountry,
   formatStoredPhone,
@@ -72,6 +73,7 @@ import {
   suggestRepresentativeNameFromDirectors,
   toServerPayoutWizardDraft,
   compactIban,
+  countryAcceptsIbanPayout,
   formatIban,
   formatIbanKeepingCaret,
   isVerifiedPayoutAccount,
@@ -128,13 +130,13 @@ function finishSupplierSetupStep(
 function ReviewSection({ title, onEdit, children }: { title: string; onEdit: () => void; children: ReactNode }) {
   return (
     <section className="supplier-review__section">
-      <div className="supplier-review__body">
+      <div className="supplier-review__head">
         <h2>{title}</h2>
-        {children}
+        <button type="button" className="supplier-review__edit no-lux-interaction" onClick={onEdit}>
+          Edit
+        </button>
       </div>
-      <button type="button" className="supplier-review__edit no-lux-interaction" onClick={onEdit}>
-        Edit
-      </button>
+      <div className="supplier-review__body">{children}</div>
     </section>
   );
 }
@@ -150,21 +152,22 @@ function ReviewFact({ label, value, wide = false }: { label: string; value: stri
 
 function ReviewDocument({ path }: { path: string }) {
   const fallback = path.split('/').filter(Boolean).pop() || 'Registration document';
-  const [name, setName] = useState(fallback);
+  const [name, setName] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   useEffect(() => {
     let cancelled = false;
+    setName(null);
     void getVerificationDocumentFileInfo(path).then((info) => {
-      if (!cancelled && info.name) setName(info.name);
+      if (!cancelled) setName(info.name || fallback);
     });
     return () => {
       cancelled = true;
     };
-  }, [path]);
+  }, [path, fallback]);
   return (
     <div className="supplier-review__file">
-      <p className="supplier-review__filename" title={name}>{name}</p>
+      <p className="supplier-review__filename" title={name || 'Registration document'}>{name || 'Registration document'}</p>
       <button
         type="button"
         className="supplier-document__action no-lux-interaction"
@@ -388,6 +391,7 @@ export default function SupplierOnboardingFlow({
   const reviewReturnImmediate = useRef(false);
   const reviewEditStart = useRef<SupplierOnboardingScreenId | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [reviewAttempted, setReviewAttempted] = useState(false);
   useEffect(() => {
     const submitted = Boolean((profile?.verification_submitted_at ?? '').trim());
     const status = (profile?.verification_status ?? '').toLowerCase();
@@ -698,13 +702,11 @@ export default function SupplierOnboardingFlow({
   const businessIdError = () => {
     const registration = companyReg.trim();
     if (!registration) return 'Enter the business registration number.';
-    const countryCode = normalizeCountryCode(companyCountry);
-    const normalized = normalizeFinnishBusinessId(registration);
-    const finnishShape = /^\d{7}-\d$/.test(normalized);
-    if ((countryCode === 'FI' || finnishShape) && !isValidFinnishBusinessId(normalized)) {
+    const countryCode = businessCountryCode(companyCountry);
+    if (countryCode === 'FI' && !isValidFinnishBusinessId(registration)) {
       return 'Enter a valid Finnish business ID.';
     }
-    if (!finnishShape && countryCode !== 'FI' && registration.length < 3) {
+    if (countryCode !== 'FI' && registration.length < 3) {
       return 'Enter the business registration number.';
     }
     return null;
@@ -1159,7 +1161,7 @@ export default function SupplierOnboardingFlow({
         await advance('bank');
         return;
       }
-      const ibanError = validateIban(iban, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
+      const ibanError = validateIban(iban, businessCountryCode(companyCountry || profile?.address_country || ''));
       if (ibanError) {
         revealFieldErrors({ iban: ibanError });
         return;
@@ -1169,6 +1171,10 @@ export default function SupplierOnboardingFlow({
       return;
     }
     if (draftReview) {
+      if (submissionIssues.length > 0) {
+        setReviewAttempted(true);
+        return;
+      }
       void completeSetup();
       return;
     }
@@ -1187,7 +1193,7 @@ export default function SupplierOnboardingFlow({
     if (submitting.current) return 'Submission is already in progress.';
     const dob = parsePayoutWizardDob(dobSource || repDob);
     if (!dob) return 'Enter a valid date of birth.';
-    const country = normalizeCountryCode(profile?.address_country || '') || 'FI';
+    const country = businessCountryCode(profile?.address_country || companyCountry || '');
     if (isCompany && country === 'FI' && !isValidFinnishBusinessId(profile?.company_registration_number)) {
       return 'The Finnish Business ID on the company record needs to be corrected before it can be sent.';
     }
@@ -1301,9 +1307,11 @@ export default function SupplierOnboardingFlow({
   const submitBank = async (quiet = false, ibanSource?: string): Promise<string | null> => {
     if (submitting.current) return 'Submission is already in progress.';
     if (isVerifiedPayoutAccount(profile)) return null;
-    const country = normalizeCountryCode(companyCountry || profile?.address_country) || 'FI';
     const holder = (profile?.company_legal_name || companyLegal || '').trim();
     const storedIban = (ibanSource ?? '').trim() || (iban.trim() ? iban : readStoredIban(userId));
+    const companyCode = businessCountryCode(companyCountry || profile?.address_country || '');
+    const ibanCountry = compactIban(storedIban).slice(0, 2);
+    const country = companyCode || (countryAcceptsIbanPayout(ibanCountry) ? ibanCountry : '');
     const ibanError = validateIban(storedIban, country);
     if (!holder || ibanError) return ibanError ?? 'The company legal name is missing.';
     submitting.current = true;
@@ -1428,7 +1436,7 @@ export default function SupplierOnboardingFlow({
             }))[0] ?? null;
     const payoutError = isVerifiedPayoutAccount(profile) || (!ibanValue.trim() && (draft.bankSavedAt || profile?.payout_iban_last4?.trim()))
       ? null
-      : validateIban(ibanValue, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
+      : validateIban(ibanValue, businessCountryCode(companyCountry || profile?.address_country || ''));
     const agreementError = draft.tos_accepted ? null : 'Accept the recipient agreement to submit this application.';
     const blocker = baseBlocker || roleError || payoutError || agreementError;
     if (blocker) {
@@ -1647,7 +1655,7 @@ export default function SupplierOnboardingFlow({
     : null;
   const payoutBlocker = isVerifiedPayoutAccount(profile) || (!iban.trim() && (draft.bankSavedAt || profile?.payout_iban_last4?.trim()))
     ? null
-    : validateIban(iban, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
+    : validateIban(iban, businessCountryCode(companyCountry || profile?.address_country || ''));
   const submissionIssues: OnboardingReviewIssue[] = draftReview
     ? [
         ...onboardingReviewIssues({
@@ -1738,6 +1746,8 @@ export default function SupplierOnboardingFlow({
     owners: draft.beneficial_owners,
   })['other-owners'];
   const combinedOwnershipMessage = combinedOwnershipError?.includes('cannot exceed') ? combinedOwnershipError : null;
+  const payoutCountry = businessCountryCode(companyCountry || profile?.address_country || '');
+  const payoutsUseIban = !payoutCountry || countryAcceptsIbanPayout(payoutCountry);
   const primary = draftReview
     ? 'Submit for verification'
     : screen === 'status'
@@ -1770,7 +1780,7 @@ export default function SupplierOnboardingFlow({
     iban,
     bankSaved: Boolean(draft.bankSavedAt),
     payoutLocked: isVerifiedPayoutAccount(profile),
-    country: normalizeCountryCode(companyCountry || profile?.address_country) || 'FI',
+    country: businessCountryCode(companyCountry || profile?.address_country || ''),
     phoneReady: internationalPhone(phoneCountry, phoneNational).ok,
     draftReview,
     reviewBlocked: Boolean(submissionBlocker),
@@ -1869,10 +1879,10 @@ export default function SupplierOnboardingFlow({
               <OnboardingField
                 id="company-reg"
                 label="Business ID"
-                help="Your official business registration number. In Finland, this is your Y-tunnus."
+                help={BUSINESS_REGISTRATION_HELP}
                 error={fieldErrors['company-reg']}
               >
-                <input className="tv-input" value={companyReg} aria-invalid={Boolean(fieldErrors['company-reg']) || undefined} onChange={(event) => { companyEdited.current = true; clearFieldError('company-reg'); setCompanyReg(event.target.value); }} inputMode="text" />
+                <input className="tv-input" value={companyReg} placeholder={businessRegistrationPlaceholder(companyCountry || profile?.address_country)} aria-invalid={Boolean(fieldErrors['company-reg']) || undefined} onChange={(event) => { companyEdited.current = true; clearFieldError('company-reg'); setCompanyReg(event.target.value); }} inputMode="text" />
               </OnboardingField>
             </div>
           ) : null}
@@ -1950,7 +1960,7 @@ export default function SupplierOnboardingFlow({
                   inputMode="tel"
                   autoComplete="tel-national"
                   aria-invalid={Boolean(fieldErrors['contact-phone']) || undefined}
-                  placeholder={phoneCountry === 'FI' ? '40 123 4567' : undefined}
+                  placeholder="Enter your phone number"
                   onChange={(event) => {
                     phoneDirty.current = true;
                     clearFieldError('contact-phone');
@@ -2141,6 +2151,7 @@ export default function SupplierOnboardingFlow({
                 <p className="supplier-onboarding-note supplier-onboarding-grid__wide">This payout account is already verified.</p>
               ) : (
               <>
+              {payoutsUseIban ? (
               <OnboardingField
                 id="iban"
                 label="IBAN"
@@ -2156,7 +2167,7 @@ export default function SupplierOnboardingFlow({
                   autoCorrect="off"
                   spellCheck={false}
                   inputMode="text"
-                  placeholder="FI00 0000 0000 0000 00"
+                  placeholder="Enter your IBAN"
                   aria-invalid={Boolean(fieldErrors.iban) || undefined}
                   onChange={(event) => {
                     const next = formatIbanKeepingCaret(event.target.value, event.target.selectionStart ?? event.target.value.length);
@@ -2189,6 +2200,11 @@ export default function SupplierOnboardingFlow({
                   }}
                 />
               </OnboardingField>
+              ) : (
+                <p className="supplier-onboarding-note supplier-onboarding-grid__wide">
+                  Payouts are not available for this country yet. Traverion pays supported countries by IBAN.
+                </p>
+              )}
               <p className="supplier-onboarding-note supplier-onboarding-grid__wide">
                 {STRIPE_RECIPIENT_DISCLOSURE}{' '}
                 <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer">
@@ -2219,7 +2235,7 @@ export default function SupplierOnboardingFlow({
               <ReviewSection title="Identity" onEdit={() => editStep('person')}>
                 <dl className="supplier-review__facts">
                   <ReviewFact label="Representative" value={[draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ')} />
-                  <ReviewFact label="Date of birth" value={formatDobNumeric(repDob)} />
+                  <ReviewFact label="Date of birth" value={formatDobDisplay(repDob)} />
                   {isCompany ? (
                     <ReviewFact label="Director" value={draft.rep_director_answered ? (draft.rep_is_director ? 'Yes' : 'No') : ''} />
                   ) : null}
@@ -2244,7 +2260,7 @@ export default function SupplierOnboardingFlow({
                         <dd key={owner.id}>
                           {[owner.first_name, owner.last_name].filter(Boolean).join(' ') || 'Owner'}
                           {owner.percent_ownership.trim() ? ` · ${owner.percent_ownership.trim()}%` : ''}
-                          {formatDobNumeric(owner.dob) ? ` · ${formatDobNumeric(owner.dob)}` : ''}
+                          {formatDobDisplay(owner.dob) ? ` · ${formatDobDisplay(owner.dob)}` : ''}
                           {owner.controls ? ' · Controls the company' : ''}
                         </dd>
                       )) : null}
@@ -2269,65 +2285,68 @@ export default function SupplierOnboardingFlow({
                   />
                 </dl>
               </ReviewSection>
-              <div className="supplier-review__terms" data-field="supplier-terms">
-                <label className="supplier-review__agree">
-                  <input
-                    type="checkbox"
-                    checked={supplierTermsAccepted}
-                    onChange={(event) => {
-                      const checked = event.target.checked;
-                      draftEdited.current = true;
-                      clearFieldError('supplier-terms');
-                      setDraft((current) => {
-                        const updated = {
-                          ...current,
-                          verification_consent: checked,
-                          supplier_terms_version: checked ? PARTNER_TERMS_VERSION : null,
-                          supplier_terms_accepted_at: checked ? new Date().toISOString() : null,
-                        };
-                        draftRef.current = updated;
-                        return updated;
-                      });
-                    }}
-                  />
-                  <span>I have read and agree to the</span>
-                </label>
-                <a href={PARTNER_TERMS_OF_SERVICE_PATH} target="_blank" rel="noreferrer">
-                  Traverion Supplier Terms
-                </a>
-                <span>.</span>
-              </div>
-              <div className="supplier-review__terms" data-field="recipient-agreement">
+              <section className="supplier-review__section supplier-review__agreements" aria-labelledby="review-agreements">
+                <h2 id="review-agreements">Agreements</h2>
                 <p className="supplier-review__disclosure">{STRIPE_RECIPIENT_DISCLOSURE}</p>
-                <label className="supplier-review__agree">
-                  <input
-                    type="checkbox"
-                    required
-                    aria-required="true"
-                    checked={draft.tos_accepted}
-                    onChange={(event) => {
-                      const checked = event.target.checked;
-                      draftEdited.current = true;
-                      clearFieldError('recipient-agreement');
-                      setDraft((current) => {
-                        const updated = { ...current, tos_accepted: checked };
-                        draftRef.current = updated;
-                        return updated;
-                      });
-                    }}
-                  />
-                  <span>I agree to the</span>
-                </label>
-                <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer">
-                  Recipient agreement
-                </a>
-                <span>and the</span>
-                <a href={STRIPE_RECIPIENT_AGREEMENT.privacyUrl} target="_blank" rel="noreferrer">
-                  Stripe Privacy Policy
-                </a>
-                <span>.</span>
-              </div>
-              {submissionIssues.length > 0 ? (
+                <div className="supplier-review__terms" data-field="supplier-terms">
+                  <label className="supplier-review__agree">
+                    <input
+                      type="checkbox"
+                      checked={supplierTermsAccepted}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        draftEdited.current = true;
+                        clearFieldError('supplier-terms');
+                        setDraft((current) => {
+                          const updated = {
+                            ...current,
+                            verification_consent: checked,
+                            supplier_terms_version: checked ? PARTNER_TERMS_VERSION : null,
+                            supplier_terms_accepted_at: checked ? new Date().toISOString() : null,
+                          };
+                          draftRef.current = updated;
+                          return updated;
+                        });
+                      }}
+                    />
+                    <span>I have read and agree to the</span>
+                  </label>
+                  <a href={PARTNER_TERMS_OF_SERVICE_PATH} target="_blank" rel="noreferrer">
+                    Traverion Supplier Terms
+                  </a>
+                  <span>.</span>
+                </div>
+                <div className="supplier-review__terms" data-field="recipient-agreement">
+                  <label className="supplier-review__agree">
+                    <input
+                      type="checkbox"
+                      required
+                      aria-required="true"
+                      checked={draft.tos_accepted}
+                      onChange={(event) => {
+                        const checked = event.target.checked;
+                        draftEdited.current = true;
+                        clearFieldError('recipient-agreement');
+                        setDraft((current) => {
+                          const updated = { ...current, tos_accepted: checked };
+                          draftRef.current = updated;
+                          return updated;
+                        });
+                      }}
+                    />
+                    <span>I agree to the</span>
+                  </label>
+                  <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer">
+                    Recipient agreement
+                  </a>
+                  <span>and the</span>
+                  <a href={STRIPE_RECIPIENT_AGREEMENT.privacyUrl} target="_blank" rel="noreferrer">
+                    Stripe Privacy Policy
+                  </a>
+                  <span>.</span>
+                </div>
+              </section>
+              {reviewAttempted && submissionIssues.length > 0 ? (
                 <div className="supplier-review__issues">
                   {submissionIssues.map((issue) => (
                     <button
@@ -2439,7 +2458,7 @@ function screenReady(input: {
     if (!input.iban.trim() && input.bankSaved) return true;
     return validateIban(input.iban, input.country) == null;
   }
-  if (input.draftReview) return !input.reviewBlocked;
+  if (input.draftReview) return true;
   return true;
 }
 

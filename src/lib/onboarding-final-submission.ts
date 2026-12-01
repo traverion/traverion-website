@@ -1,5 +1,7 @@
 import { emptyBusinessOnboardingDraft, type BusinessOnboardingDraft } from './business-onboarding-wizard';
+import { businessCountryCode } from './business-address';
 import { isValidFinnishBusinessId, normalizeCountryCode, normalizeFinnishBusinessId } from './business-identity-validation';
+import { countryAcceptsIbanPayout } from './payout-setup-wizard';
 
 export type OnboardingReviewInput = {
   legalName: string;
@@ -67,7 +69,16 @@ export function onboardingReviewIssues(input: OnboardingReviewInput): Onboarding
   if (!input.dateOfBirthPresent) {
     issues.push({ message: 'Enter the representative’s date of birth.', screen: 'person' });
   }
-  if (!input.ibanPresent) issues.push({ message: 'Enter the company IBAN.', screen: 'bank' });
+  if (!input.ibanPresent) {
+    const payoutCountry = businessCountryCode(input.country);
+    issues.push({
+      message:
+        payoutCountry && !countryAcceptsIbanPayout(payoutCountry)
+          ? 'Payouts are not available for this country yet.'
+          : 'Enter the IBAN.',
+      screen: 'bank',
+    });
+  }
   if (!input.termsAccepted) issues.push({ message: 'Agree to the Traverion Supplier Terms.', screen: 'terms' });
   return issues;
 }

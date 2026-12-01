@@ -460,6 +460,9 @@ describe('ownership percent validation', () => {
     expect(validateIban('FI211234560000078', 'FI')).toMatch(/18 characters/);
     expect(validateIban('DE89370400440532013000', 'FI')).toMatch(/Finnish IBAN/);
     expect(validateIban('DE89370400440532013000', 'DE')).toBeNull();
+    expect(validateIban('DE89370400440532013000')).toBeNull();
+    expect(validateIban('FI2112345600000785')).toBeNull();
+    expect(validateIban('', 'US')).toMatch(/cannot send payouts/);
     expect(validateIban('GB82WEST12345698765432', 'GB')).toMatch(/cannot send payouts|valid IBAN/);
     expect(formatIban('fi2112345600000785')).toBe('FI21 1234 5600 0007 85');
     expect(maskIban('FI2112345600000785')).toBe('FI21 •••• •••• ••07 85');

@@ -1274,11 +1274,24 @@ export function isVerifiedPayoutAccount(profile: {
   return (payoutVerified && Boolean(profile.stripe_connected_account_id || hasBank)) || (businessVerified && hasBank);
 }
 
+export function ibanPayoutCountryCodes(): string[] {
+  return Object.keys(PAYOUT_IBAN_LENGTH);
+}
+
+/** Euro payouts use an IBAN. Other countries are not offered as onboardable payout destinations. */
+export function countryAcceptsIbanPayout(country: string | null | undefined): boolean {
+  const code = (country ?? '').trim().toUpperCase();
+  return /^[A-Z]{2}$/.test(code) && Boolean(PAYOUT_IBAN_LENGTH[code]);
+}
+
 /** IBAN length, country, checksum, and payout eligibility. The number is not stored on the server. */
 export function validateIban(raw: string | null | undefined, country?: string | null): string | null {
+  const supplier = (country ?? '').trim().toUpperCase();
+  if (supplier && !PAYOUT_IBAN_LENGTH[supplier]) {
+    return 'Traverion cannot send payouts to bank accounts in this country.';
+  }
   const compact = compactIban(raw);
   if (!compact) return 'Enter the IBAN.';
-  const supplier = (country ?? 'FI').trim().toUpperCase();
   const finnish = 'Enter a Finnish IBAN. It starts with FI and has 18 characters.';
   const ibanCountry = compact.slice(0, 2);
   const expected = PAYOUT_IBAN_LENGTH[ibanCountry];
@@ -1288,11 +1301,8 @@ export function validateIban(raw: string | null | undefined, country?: string | 
   if (compact.length !== expected) {
     return supplier === 'FI' && ibanCountry === 'FI' ? finnish : `A ${ibanCountry} IBAN has ${expected} characters.`;
   }
-  if (ibanCountry !== supplier) {
+  if (supplier && ibanCountry !== supplier) {
     return supplier === 'FI' ? finnish : `Use an IBAN from the company's country (${supplier}).`;
-  }
-  if (!PAYOUT_IBAN_LENGTH[ibanCountry]) {
-    return 'Traverion cannot send payouts to bank accounts in this country.';
   }
   const rearranged = compact.slice(4) + compact.slice(0, 4);
   let remainder = 0;

@@ -153,3 +153,45 @@ export function businessCountryLabel(code: string | null | undefined): string {
   if (!cc) return '—';
   return BUSINESS_COUNTRY_LABELS[cc] ?? cc;
 }
+
+export const BUSINESS_REGISTRATION_HELP =
+  'Enter your official business registration number as issued by the relevant authority in your country.';
+
+const REGISTRATION_NUMBER_PLACEHOLDERS: Record<string, string> = {
+  AT: 'FN 123456a',
+  BE: '0123.456.789',
+  DE: 'HRB 123456',
+  DK: '12345678',
+  EE: '12345678',
+  ES: 'B12345678',
+  FI: '1234567-8',
+  FR: '123 456 789',
+  GB: '12345678',
+  IT: '12345678901',
+  NL: '12345678',
+  NO: '123 456 789',
+  PL: '1234567890',
+  SE: '123456-7890',
+  US: '12-3456789',
+};
+
+function registrationCountryCode(country: string | null | undefined): string {
+  const direct = normalizeCountryCode(country);
+  if (/^[A-Z]{2}$/.test(direct)) return direct;
+  const wanted = (country ?? '').trim().toLowerCase();
+  if (!wanted) return '';
+  try {
+    const names = new Intl.DisplayNames(['en'], { type: 'region' });
+    for (const code of Object.keys(REGISTRATION_NUMBER_PLACEHOLDERS)) {
+      if ((names.of(code) ?? '').toLowerCase() === wanted) return code;
+    }
+  } catch {
+    return '';
+  }
+  return '';
+}
+
+/** Example for the selected country. Empty until a country with a known format is selected. */
+export function businessRegistrationPlaceholder(country: string | null | undefined): string {
+  return REGISTRATION_NUMBER_PLACEHOLDERS[registrationCountryCode(country)] ?? '';
+}

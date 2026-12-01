@@ -57,6 +57,8 @@ import {
   summarizePayoutWizardLocalProgress,
   toServerPayoutWizardDraft,
   validateOwnershipPercent,
+  compactIban,
+  countryAcceptsIbanPayout,
   validateIban,
   validatePayoutBusinessFromProfile,
   validatePayoutWizardIdentity,
@@ -797,8 +799,7 @@ export default function PayoutSetupWizard({
       return true;
     }
 
-    const country =
-      normalizeCountryCode(draft.address_country || profile?.address_country || '') || 'FI';
+    const country = normalizeCountryCode(draft.address_country || profile?.address_country || '');
     const businessSubmit = await invokeConnectSupplierOnboarding('submit_business', {
       business: {
         legal_name: (profile?.company_legal_name || draft.company_legal_name).trim() || undefined,
@@ -1039,10 +1040,8 @@ export default function PayoutSetupWizard({
       setError('Accept the terms before the bank account is sent.');
       return false;
     }
-    const ibanError = validateIban(
-      bankIban,
-      normalizeCountryCode(draft.address_country || profile?.address_country || '') || 'FI'
-    );
+    const companyCode = normalizeCountryCode(draft.address_country || profile?.address_country || '');
+    const ibanError = validateIban(bankIban, companyCode);
     if (ibanError) {
       setError(ibanError);
       return false;
@@ -1050,8 +1049,9 @@ export default function PayoutSetupWizard({
     setBusy(true);
     setError(null);
     const last4 = bankIban.replace(/\s+/g, '').slice(-4);
+    const ibanCountry = compactIban(bankIban).slice(0, 2);
     const tokenized = await createBankAccountToken({
-      country: normalizeCountryCode(draft.address_country) || 'FI',
+      country: companyCode || (countryAcceptsIbanPayout(ibanCountry) ? ibanCountry : ''),
       currency,
       accountNumber: bankIban,
       accountHolderName: bankHolder,
@@ -2352,7 +2352,7 @@ export default function PayoutSetupWizard({
                         value={bankIban}
                         onChange={(e) => setBankIban(e.target.value)}
                         autoComplete="off"
-                        placeholder="FI00 0000 0000 0000 00"
+                        placeholder="Enter your IBAN"
                         spellCheck={false}
                       />
                     </label>

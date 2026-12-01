@@ -7,8 +7,6 @@ import {
 import { businessCountryName } from './business-address';
 import { normalizeCountryCode } from './business-identity-validation';
 
-const PRIORITY_COUNTRY_CODES = ['FI', 'SE', 'NO', 'DK', 'EE', 'DE', 'GB', 'US', 'FR', 'ES', 'IT', 'NL'];
-
 export type PhoneCountryOption = {
   value: string;
   label: string;
@@ -21,27 +19,35 @@ function isCountryCode(value: string): value is CountryCode {
 
 let cachedOptions: PhoneCountryOption[] | null = null;
 
-/** Searchable country calling-code list. Priority markets stay at the top. */
+/** Searchable country calling-code list, in country-name order. */
 export function phoneCountryOptions(): PhoneCountryOption[] {
   if (cachedOptions) return cachedOptions;
-  const codes = getCountries();
-  const priority = PRIORITY_COUNTRY_CODES.filter((code) => codes.includes(code as CountryCode));
-  const rest = codes
-    .filter((code) => !priority.includes(code))
-    .sort((a, b) => businessCountryName(a).localeCompare(businessCountryName(b)));
-  cachedOptions = [...priority, ...rest].map((code) => {
-    const dial = `+${getCountryCallingCode(code)}`;
-    const name = businessCountryName(code);
-    return { value: code, label: `${name} ${dial}`, hint: dial };
-  });
+  cachedOptions = getCountries()
+    .map((code) => {
+      const dial = `+${getCountryCallingCode(code)}`;
+      const name = businessCountryName(code);
+      return { value: code, label: `${name} ${dial}`, hint: dial };
+    })
+    .sort((a, b) => a.label.localeCompare(b.label));
   return cachedOptions;
 }
 
-/** Dial-code country for a new number. Follows the registered business country, then Finland. */
+function localePhoneCountry(): CountryCode | null {
+  try {
+    const locale = Intl.DateTimeFormat().resolvedOptions().locale || '';
+    const region = locale.split('-')[1]?.toUpperCase() ?? '';
+    if (isCountryCode(region)) return region;
+  } catch {
+    return null;
+  }
+  return null;
+}
+
+/** Dial-code country for a new number. Follows the registered business country, then the browser locale. */
 export function defaultPhoneCountry(businessCountry: string | null | undefined): CountryCode {
   const code = normalizeCountryCode(businessCountry);
   if (code && isCountryCode(code)) return code;
-  return 'FI';
+  return localePhoneCountry() ?? 'US';
 }
 
 export function splitStoredPhone(

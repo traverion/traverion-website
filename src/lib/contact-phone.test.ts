@@ -12,8 +12,8 @@ describe('contact phone', () => {
     expect(defaultPhoneCountry('FI')).toBe('FI');
     expect(defaultPhoneCountry('Finland')).toBe('FI');
     expect(defaultPhoneCountry('DE')).toBe('DE');
-    expect(defaultPhoneCountry('')).toBe('FI');
-    expect(defaultPhoneCountry('Atlantis')).toBe('FI');
+    expect(defaultPhoneCountry('')).toMatch(/^[A-Z]{2}$/);
+    expect(defaultPhoneCountry('Atlantis')).toBe(defaultPhoneCountry(''));
   });
 
   it('validates a national number and stores it in international format', () => {
@@ -28,6 +28,8 @@ describe('contact phone', () => {
     expect(splitStoredPhone('+358401234567', 'DE').country).toBe('FI');
     expect(splitStoredPhone('', 'SE')).toEqual({ country: 'SE', national: '' });
     expect(formatStoredPhone('+358401234567')).toBe('+358 40 1234567');
-    expect(phoneCountryOptions()[0]).toMatchObject({ value: 'FI', hint: '+358' });
+    const options = phoneCountryOptions();
+    expect(options.some((option) => option.value === 'FI' && option.hint === '+358')).toBe(true);
+    expect(options.map((option) => option.label)).toEqual([...options.map((option) => option.label)].sort((a, b) => a.localeCompare(b)));
   });
 });
