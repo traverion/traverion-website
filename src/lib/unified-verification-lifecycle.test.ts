@@ -108,9 +108,12 @@ describe('unified supplier verification lifecycle', () => {
     expect(stored).toContain('created_account: false');
     expect(stored).toContain('recordRecipientAgreement');
     expect(stored).toContain('Accept the recipient agreement to submit this application.');
+    expect(stored).toContain('ensureConnectedAccount');
     expect(stored).not.toContain('createAccountsV2Supplier');
     expect(stored).toContain('Agree to the Traverion Supplier Terms.');
     expect(stored).toContain('supplier_terms_accepted !== true');
+    expect(stored.indexOf('supplier_terms_accepted !== true')).toBeLessThan(stored.indexOf('ensureConnectedAccount'));
+    expect(stored.indexOf('ensureConnectedAccount')).toBeLessThan(stored.indexOf('recordRecipientAgreement'));
     expect(stored.indexOf('supplier_terms_accepted !== true')).toBeLessThan(stored.indexOf('recordRecipientAgreement'));
     expect(stored.indexOf('supplierConsent')).toBeLessThan(stored.indexOf('recordRecipientAgreement'));
     expect(stored.indexOf('recordRecipientAgreement')).toBeLessThan(stored.indexOf("submitted.push('company')"));

@@ -213,6 +213,16 @@ describe('supplier onboarding progress', () => {
       })
     ).toBe(false);
     expect(
+      supplierReviewSubmissionOpen({
+        screen: 'status',
+        verificationStatus: 'pending',
+        submitted: true,
+        correctionOpen: false,
+        agreementDue: false,
+        recipientMissing: true,
+      })
+    ).toBe(true);
+    expect(
       supplierSetupResumeHref({
         verification_status: 'pending',
         verification_submitted_at: '2026-11-22T00:00:00.000Z',

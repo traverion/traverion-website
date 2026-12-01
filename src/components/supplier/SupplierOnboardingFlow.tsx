@@ -1614,6 +1614,7 @@ export default function SupplierOnboardingFlow({
     submitted: submittedForReview,
     correctionOpen,
     agreementDue,
+    recipientMissing: !hasAccount,
   });
   const title =
     draftReview

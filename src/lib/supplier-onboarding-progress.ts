@@ -251,9 +251,12 @@ export function supplierReviewSubmissionOpen(input: {
   submitted: boolean;
   correctionOpen: boolean;
   agreementDue: boolean;
+  recipientMissing?: boolean;
 }): boolean {
   if (input.screen !== 'status') return false;
   if (input.agreementDue) return true;
   const status = input.verificationStatus.trim().toLowerCase();
-  return status !== 'verified' && (!input.submitted || input.correctionOpen);
+  if (status === 'verified') return false;
+  if (input.recipientMissing) return true;
+  return !input.submitted || input.correctionOpen;
 }

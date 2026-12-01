@@ -2296,14 +2296,8 @@ serve(async (req) => {
     }
 
     if (action === 'submit_stored_application') {
-      const accountId = (profile.stripe_connected_account_id ?? '').trim();
-      if (!accountId) {
-        return json({
-          success: false,
-          error: 'No recipient account exists. Nothing was created.',
-          created_account: false,
-        }, 409);
-      }
+      let accountId = (profile.stripe_connected_account_id ?? '').trim();
+      let createdAccount = false;
       const supplierConsent = !serviceRoleAuthorized;
       if (supplierConsent) {
         if (body.supplier_terms_accepted !== true || body.supplier_terms_version !== SUPPLIER_TERMS_VERSION) {
@@ -2327,6 +2321,19 @@ serve(async (req) => {
             created_account: false,
           }, 400);
         }
+      }
+      if (!accountId && !supplierConsent) {
+        return json({
+          success: false,
+          error: 'No recipient account exists. Nothing was created.',
+          created_account: false,
+        }, 409);
+      }
+      if (!accountId) {
+        // A supplier's first submission opens one recipient. The claim reuses an account that already exists.
+        const ensured = await ensureConnectedAccount();
+        accountId = ensured.accountId;
+        createdAccount = true;
       }
       const { data: secretRow, error: secretErr } = await admin.rpc('read_supplier_submission_secrets', {
         p_supplier_id: supplierId,
@@ -2496,7 +2503,7 @@ serve(async (req) => {
       ];
       return json({
         success: true,
-        created_account: false,
+        created_account: createdAccount,
         submitted,
         missing,
         withheld,
