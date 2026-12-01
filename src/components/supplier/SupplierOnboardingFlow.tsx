@@ -438,6 +438,38 @@ export default function SupplierOnboardingFlow({
   screenRef.current = screen;
 
   useEffect(() => {
+    if (!profile?.payout_wizard_draft || draftEdited.current) return;
+    setDraft((current) => {
+      if (
+        current.rep_first_name.trim() &&
+        current.rep_last_name.trim() &&
+        current.rep_director_answered &&
+        current.rep_owner_answered
+      ) {
+        return current;
+      }
+      const merged = mergeServerPayoutWizardDraft(current, profile.payout_wizard_draft ?? null, {
+        serverUpdatedAt: profile.payout_wizard_draft_updated_at,
+        localUpdatedAt: current.updatedAt,
+      });
+      const suggested = suggestRepresentativeNameFromDirectors(profile.managing_directors);
+      if (!merged.rep_first_name.trim() && suggested?.first_name) merged.rep_first_name = suggested.first_name;
+      if (!merged.rep_last_name.trim() && suggested?.last_name) merged.rep_last_name = suggested.last_name;
+      if (
+        merged.rep_first_name === current.rep_first_name &&
+        merged.rep_last_name === current.rep_last_name &&
+        merged.rep_director_answered === current.rep_director_answered &&
+        merged.rep_owner_answered === current.rep_owner_answered &&
+        merged.rep_is_owner === current.rep_is_owner &&
+        merged.rep_percent_ownership === current.rep_percent_ownership
+      ) {
+        return current;
+      }
+      return merged;
+    });
+  }, [profile]);
+
+  useEffect(() => {
     if (companyEdited.current || !profile) return;
     setCompanyLegal(profile.company_legal_name ?? '');
     setCompanyReg(profile.company_registration_number ?? '');
@@ -1356,7 +1388,7 @@ export default function SupplierOnboardingFlow({
       representativeName,
       consent: supplierTermsAccepted,
       termsAccepted: supplierTermsAccepted,
-      ibanPresent: ibanValue.trim().length > 0 || Boolean(draft.bankSavedAt) || isVerifiedPayoutAccount(profile),
+      ibanPresent: ibanValue.trim().length > 0 || Boolean(draft.bankSavedAt) || Boolean(profile?.payout_iban_last4?.trim()) || isVerifiedPayoutAccount(profile),
       dateOfBirthPresent: Boolean(parsePayoutWizardDob(dobValue)),
     });
     const ownsEntireCompany =
@@ -1377,7 +1409,7 @@ export default function SupplierOnboardingFlow({
               repLast: draft.rep_last_name,
               owners: draft.beneficial_owners,
             }))[0] ?? null;
-    const payoutError = isVerifiedPayoutAccount(profile) || (!ibanValue.trim() && draft.bankSavedAt)
+    const payoutError = isVerifiedPayoutAccount(profile) || (!ibanValue.trim() && (draft.bankSavedAt || profile?.payout_iban_last4?.trim()))
       ? null
       : validateIban(ibanValue, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
     const agreementError = draft.tos_accepted ? null : 'Accept the recipient agreement to submit this application.';
@@ -1601,7 +1633,7 @@ export default function SupplierOnboardingFlow({
         owners: draft.beneficial_owners,
       }))[0] ?? null
     : null;
-  const payoutBlocker = isVerifiedPayoutAccount(profile) || (!iban.trim() && draft.bankSavedAt)
+  const payoutBlocker = isVerifiedPayoutAccount(profile) || (!iban.trim() && (draft.bankSavedAt || profile?.payout_iban_last4?.trim()))
     ? null
     : validateIban(iban, normalizeCountryCode(companyCountry || profile?.address_country) || 'FI');
   const submissionIssues: OnboardingReviewIssue[] = draftReview
@@ -1621,7 +1653,7 @@ export default function SupplierOnboardingFlow({
           representativeName: [draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ').trim(),
           consent: supplierTermsAccepted,
           termsAccepted: supplierTermsAccepted,
-          ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt) || isVerifiedPayoutAccount(profile),
+          ibanPresent: iban.trim().length > 0 || Boolean(draft.bankSavedAt) || Boolean(profile?.payout_iban_last4?.trim()) || isVerifiedPayoutAccount(profile),
           dateOfBirthPresent: Boolean(parsePayoutWizardDob(repDob)),
         }).filter((issue) => issue.screen !== 'bank' && issue.screen !== 'terms'),
         ...(isCompany && (!draft.rep_director_answered || !draft.rep_owner_answered)
@@ -2216,8 +2248,8 @@ export default function SupplierOnboardingFlow({
                     value={
                       iban.trim()
                         ? maskIban(iban)
-                        : draft.bankLast4
-                          ? `Account ending ${draft.bankLast4}`
+                        : draft.bankLast4 || profile?.payout_iban_last4
+                          ? `Account ending ${draft.bankLast4 || profile?.payout_iban_last4}`
                           : isVerifiedPayoutAccount(profile) || draft.bankSavedAt
                             ? 'Payout account saved'
                             : ''
