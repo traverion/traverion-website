@@ -113,6 +113,10 @@ export type ConnectOnboardingResult = {
   /** Non-sensitive server draft (no IBAN / full DOB). */
   wizard_draft?: Record<string, unknown> | null;
   wizard_draft_updated_at?: string | null;
+  submitted?: string[];
+  missing?: string[];
+  remaining?: string[];
+  created_account?: boolean;
 };
 
 async function edgeFunctionErrorMessage(error: unknown): Promise<string> {
@@ -211,6 +215,59 @@ export function connectOnboardingUserMessage(raw: string | null | undefined): st
   return msg;
 }
 
+const SUBMIT_STORED_TIMEOUT_MS = 60_000;
+
+async function invokeStoredApplication(
+  body: Record<string, unknown>
+): Promise<ConnectOnboardingResult> {
+  if (!supabase) return { success: false, error: 'Supabase not configured' };
+  const url = (import.meta.env.VITE_SUPABASE_URL as string | undefined)?.replace(/\/$/, '');
+  const anon = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
+  if (!url || !anon) return { success: false, error: 'Supabase not configured' };
+  const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+  const token = sessionData.session?.access_token;
+  if (sessionError || !token) {
+    return {
+      success: false,
+      error: 'Your partner session ended. Sign in again, then choose Submit for verification.',
+    };
+  }
+  let response: Response;
+  try {
+    response = await fetch(`${url}/functions/v1/connect-supplier-onboarding`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${token}`,
+        apikey: anon,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(SUBMIT_STORED_TIMEOUT_MS),
+    });
+  } catch (err) {
+    const message = err instanceof Error ? err.message : '';
+    if (/abort|timeout/i.test(message)) {
+      return {
+        success: false,
+        error: 'The submission did not finish. Your details are saved. Submit again.',
+      };
+    }
+    return {
+      success: false,
+      error: 'Could not reach payout verification. Check your connection and try again.',
+    };
+  }
+  const payload = (await response.json().catch(() => ({}))) as ConnectOnboardingResult;
+  if (!response.ok || !payload.success) {
+    const fallback = response.status === 401
+      ? 'Unauthorized'
+      : 'The application could not be submitted.';
+    return { success: false, error: payload.error?.trim() || fallback, ...payload };
+  }
+  invalidateSupplierProfileCache();
+  return payload;
+}
+
 export async function invokeConnectSupplierOnboarding(
   action: ConnectOnboardingAction,
   opts?: {
@@ -222,6 +279,8 @@ export async function invokeConnectSupplierOnboarding(
     bank_token?: string;
     tos_accepted?: boolean;
     agreement_version?: string;
+    supplier_terms_accepted?: boolean;
+    supplier_terms_version?: string;
     identity?: { person_id?: string; file_id?: string; side?: 'front' | 'back' };
     identity_upload?: {
       person_id?: string;
@@ -235,27 +294,29 @@ export async function invokeConnectSupplierOnboarding(
   }
 ): Promise<ConnectOnboardingResult> {
   if (!supabase) return { success: false, error: 'Supabase not configured' };
+  const requestBody = {
+    action,
+    component: opts?.component,
+    business: opts?.business,
+    representative: opts?.representative,
+    owners: opts?.owners,
+    bank_token: opts?.bank_token,
+    tos_accepted: opts?.tos_accepted,
+    agreement_version: opts?.agreement_version,
+    supplier_terms_accepted: opts?.supplier_terms_accepted,
+    supplier_terms_version: opts?.supplier_terms_version,
+    identity: opts?.identity,
+    identity_upload: opts?.identity_upload,
+    confirm_archive_express: opts?.confirm_archive_express,
+    wizard_draft: opts?.wizard_draft,
+    returnOrigin:
+      opts?.returnOrigin ??
+      (typeof window !== 'undefined' ? window.location.origin : undefined),
+  };
+  if (action === 'submit_stored_application') return invokeStoredApplication(requestBody);
   const { data, error } = await supabase.functions.invoke<ConnectOnboardingResult>(
     'connect-supplier-onboarding',
-    {
-      body: {
-        action,
-        component: opts?.component,
-        business: opts?.business,
-        representative: opts?.representative,
-        owners: opts?.owners,
-        bank_token: opts?.bank_token,
-        tos_accepted: opts?.tos_accepted,
-        agreement_version: opts?.agreement_version,
-        identity: opts?.identity,
-        identity_upload: opts?.identity_upload,
-        confirm_archive_express: opts?.confirm_archive_express,
-        wizard_draft: opts?.wizard_draft,
-        returnOrigin:
-          opts?.returnOrigin ??
-          (typeof window !== 'undefined' ? window.location.origin : undefined),
-      },
-    }
+    { body: requestBody }
   );
   if (error) {
     return { success: false, error: await edgeFunctionErrorMessage(error) };

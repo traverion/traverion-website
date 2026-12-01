@@ -106,6 +106,7 @@ import {
   supplierSetupCompletionCopy,
 } from '../../lib/supplier-onboarding-progress';
 import { beginAuthTransition, failAuthTransition, succeedAuthTransition } from '../../lib/auth-transition';
+import { supabase } from '../../lib/supabase';
 import { supplierVerificationState } from '../../lib/supplier-verification-state';
 import { partnerToast } from '../../lib/partner-toast';
 
@@ -1357,10 +1358,26 @@ export default function SupplierOnboardingFlow({
   };
 
   const completeSetup = async () => {
-    if (submitting.current || finalizing.current || busy) return;
+    if (submitting.current || finalizing.current || busy) {
+      setError('Submission is already in progress. Wait for it to finish.');
+      return;
+    }
     finalizing.current = true;
-    let done = false;
     try {
+    if (!supabase) {
+      setError('The application could not be submitted.');
+      return;
+    }
+    const existingSession = await supabase.auth.getSession();
+    const expiresAt = (existingSession.data.session?.expires_at ?? 0) * 1000;
+    const sessionReady = Boolean(existingSession.data.session) && expiresAt > Date.now() + 60_000;
+    if (!sessionReady) {
+      const refreshed = await supabase.auth.refreshSession();
+      if (refreshed.error || !refreshed.data.session) {
+        setError('Your partner session ended. Sign in again, then choose Submit for verification.');
+        return;
+      }
+    }
     const representativeName = [draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ').trim();
     let dobValue = repDob;
     let ibanValue = iban;
@@ -1441,11 +1458,6 @@ export default function SupplierOnboardingFlow({
     setReviewBusy(true);
     const saved = await persistDraft();
     if (saved === 'failed') return;
-    const transitionId = beginAuthTransition({
-      intent: 'setup',
-      title: 'Submitting your setup...',
-      message: 'Sending the company, representative, and payout details.',
-    });
     const alreadyVerified = (profile?.verification_status ?? '').trim().toLowerCase() === 'verified';
     const review = alreadyVerified
       ? { ok: true as const, profile, submittedAt: profile?.verification_submitted_at ?? '', supplierId: userId }
@@ -1472,7 +1484,6 @@ export default function SupplierOnboardingFlow({
     );
     if (!review.ok) {
       setError(review.error);
-      failAuthTransition(transitionId, review.error);
       return;
     }
     if (review.profile) onProfile(review.profile);
@@ -1480,7 +1491,6 @@ export default function SupplierOnboardingFlow({
     const deferPayout = payoutAccountDeferredUntilReview(identityError);
     if (identityError && !deferPayout) {
       setError(identityError);
-      failAuthTransition(transitionId, identityError);
       return;
     }
     if (deferPayout) setError(null);
@@ -1488,33 +1498,35 @@ export default function SupplierOnboardingFlow({
       const bankError = await submitBank(true, ibanValue);
       if (bankError) {
         setError(bankError);
-        failAuthTransition(transitionId, bankError);
         return;
       }
     }
     const storedSubmit = await invokeConnectSupplierOnboarding('submit_stored_application', {
-      tos_accepted: true,
+      tos_accepted: draft.tos_accepted === true,
       agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
+      supplier_terms_accepted: supplierTermsAccepted,
+      supplier_terms_version: draft.supplier_terms_version ?? undefined,
     });
     if (!storedSubmit.success) {
-      const storedMessage = connectOnboardingUserMessage(storedSubmit.error);
-      if (!/no recipient account/i.test(storedMessage) && !payoutAccountDeferredUntilReview(storedMessage)) {
-        setError(storedMessage);
-        failAuthTransition(transitionId, storedMessage);
-        return;
-      }
+      setError(connectOnboardingUserMessage(storedSubmit.error));
+      return;
     }
+    const agreementRecorded = (storedSubmit.submitted ?? []).includes('recipient_agreement');
+    const agreementStillDue = (storedSubmit.remaining ?? []).some((key) =>
+      /terms_of_service|tos_acceptance/i.test(key)
+    );
+    if (!agreementRecorded || agreementStillDue) {
+      setError('The recipient agreement was not recorded. Check both agreements and submit again.');
+      return;
+    }
+    const next = await fetchSupplierProfile(userId);
+    if (next) onProfile(next);
     writeRepresentativeDob(userId, '');
     setRepDob('');
-    done = true;
-    succeedAuthTransition(transitionId, {
-      title: 'Application under review',
-      message: 'Your information has been submitted. No action is needed right now.',
-      page: 'partner',
-    });
+    setError(null);
     } finally {
-      if (!done) finalizing.current = false;
-      if (!done) setReviewBusy(false);
+      finalizing.current = false;
+      setReviewBusy(false);
     }
   };
 

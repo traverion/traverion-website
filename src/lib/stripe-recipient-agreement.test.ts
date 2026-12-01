@@ -67,6 +67,10 @@ describe('Stripe Recipient Agreement acceptance', () => {
     expect(review).toContain('STRIPE_RECIPIENT_AGREEMENT.url');
     const submit = flow.slice(flow.indexOf('const completeSetup'), flow.indexOf('const onUpload'));
     expect(submit).toContain('Accept the recipient agreement to submit this application.');
+    expect(submit).toContain('Your partner session ended. Sign in again, then choose Submit for verification.');
     expect(submit).toContain("agreement_version: STRIPE_RECIPIENT_AGREEMENT.version");
+    expect(submit).toContain('supplier_terms_accepted: supplierTermsAccepted');
+    expect(submit).toContain('The recipient agreement was not recorded.');
+    expect(submit).not.toContain('succeedAuthTransition');
   });
 });

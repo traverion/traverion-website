@@ -167,7 +167,11 @@ type Body = {
   };
   tos_accepted?: boolean;
   agreement_version?: string;
+  supplier_terms_accepted?: boolean;
+  supplier_terms_version?: string;
 };
+
+const SUPPLIER_TERMS_VERSION = '2026-04-06';
 
 const PARTNER_PORTAL_ORIGIN = 'https://partner.traverion.com';
 
@@ -1911,6 +1915,8 @@ serve(async (req) => {
           agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
           agreement_url: STRIPE_RECIPIENT_AGREEMENT.url,
           privacy_url: STRIPE_RECIPIENT_AGREEMENT.privacyUrl,
+          supplier_terms_version: body.supplier_terms_version ?? null,
+          supplier_terms_accepted: body.supplier_terms_accepted === true,
           accepted_at: acceptedAt,
           ip,
           user_agent: userAgent || null,
@@ -2299,6 +2305,13 @@ serve(async (req) => {
       }
       const supplierConsent = !serviceRoleAuthorized;
       if (supplierConsent) {
+        if (body.supplier_terms_accepted !== true || body.supplier_terms_version !== SUPPLIER_TERMS_VERSION) {
+          return json({
+            success: false,
+            error: 'Agree to the Traverion Supplier Terms.',
+            created_account: false,
+          }, 400);
+        }
         if (body.tos_accepted !== true || body.agreement_version !== STRIPE_RECIPIENT_AGREEMENT.version) {
           return json({
             success: false,
