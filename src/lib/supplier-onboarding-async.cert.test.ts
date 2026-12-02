@@ -62,9 +62,12 @@ describe('asynchronous supplier onboarding', () => {
 
   it('keeps payout gates and staff verification out of the worker', () => {
     const worker = readFileSync(resolve(root, 'supabase/functions/process-supplier-onboarding/index.ts'), 'utf8');
+    const connect = readFileSync(resolve(root, 'supabase/functions/connect-supplier-onboarding/index.ts'), 'utf8');
     const webhook = readFileSync(resolve(root, 'supabase/functions/stripe-webhook/index.ts'), 'utf8');
     expect(worker).toContain('verificationEmailIdempotencyKey');
     expect(worker).toContain('stored_acceptance');
+    expect(worker).toContain('provision_saved_application');
+    expect(connect).toContain('supplierTermsAcceptedAt');
     expect(worker).not.toContain('payout_execution_enabled');
     expect(worker).not.toContain("verification_status: 'verified'");
     expect(webhook).toContain('supplier_onboarding_jobs');

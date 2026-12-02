@@ -100,7 +100,7 @@ describe('unified supplier verification lifecycle', () => {
   });
 
   it('fills an existing recipient from stored onboarding and sends the agreement only after explicit acceptance', () => {
-    const stored = connect.slice(connect.indexOf("if (action === 'submit_stored_application')"), connect.indexOf("return json({ success: false, error: 'Unknown action' }"));
+    const stored = connect.slice(connect.indexOf('const replaySaved'), connect.indexOf("return json({ success: false, error: 'Unknown action' }"));
     expect(stored).toContain('read_supplier_submission_secrets');
     expect(stored).toContain('business_details');
     expect(stored).toContain('fi_yt');

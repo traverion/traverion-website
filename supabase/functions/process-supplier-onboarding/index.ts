@@ -51,6 +51,49 @@ serve(async (req) => {
     limit = 5;
   }
 
+  const { data: waitingProfiles } = await admin
+    .from('supplier_profiles')
+    .select('id')
+    .not('verification_submitted_at', 'is', null)
+    .is('stripe_connected_account_id', null)
+    .is('archived_at', null)
+    .eq('verification_status', 'pending')
+    .limit(10);
+  const provisioned: Array<Record<string, unknown>> = [];
+  for (const row of waitingProfiles ?? []) {
+    const supplierId = String(row.id ?? '');
+    if (!supplierId) continue;
+    const { data: allowed } = await admin
+      .from('live_custom_onboarding_allowlist')
+      .select('supplier_id')
+      .eq('supplier_id', supplierId)
+      .maybeSingle();
+    if (!allowed) continue;
+    const { data: existingJob } = await admin
+      .from('supplier_onboarding_jobs')
+      .select('supplier_id')
+      .eq('supplier_id', supplierId)
+      .maybeSingle();
+    if (existingJob) continue;
+    const provisionResponse = await fetch(`${url}/functions/v1/connect-supplier-onboarding`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'provision_saved_application', supplier_id: supplierId }),
+    });
+    const provisionBody = await provisionResponse.json().catch(() => ({})) as Record<string, unknown>;
+    provisioned.push({
+      ok: provisionResponse.ok,
+      success: provisionBody.success === true,
+      submitted: provisionBody.submitted ?? [],
+      missing: provisionBody.missing ?? [],
+      error: typeof provisionBody.error === 'string' ? provisionBody.error.slice(0, 180) : null,
+    });
+  }
+
   const { data: claimed, error: claimErr } = await admin.rpc('claim_supplier_onboarding_jobs', { p_limit: limit });
   if (claimErr) return json({ success: false, error: claimErr.message }, 500);
   const jobs = Array.isArray(claimed) ? claimed : [];
@@ -150,5 +193,5 @@ serve(async (req) => {
       .eq('supplier_id', supplierId);
     processed += 1;
   }
-  return json({ success: true, claimed: jobs.length, processed });
+  return json({ success: true, claimed: jobs.length, processed, provisioned });
 });

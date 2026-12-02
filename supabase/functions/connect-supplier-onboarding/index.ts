@@ -91,6 +91,8 @@ type Body = {
     | 'ensure_after_approval'
     /** Fill a recipient from stored onboarding. A supplier call can open the first recipient. */
     | 'submit_stored_application'
+    /** Service role: create the recipient from a saved application without inventing agreement acceptance. */
+    | 'provision_saved_application'
     /** Save the application and agreement, then leave Stripe to the background worker. */
     | 'queue_onboarding';
   supplier_id?: string;
@@ -663,6 +665,10 @@ serve(async (req) => {
             typeof markers.preferencesSavedAt === 'string' ? markers.preferencesSavedAt : null,
           wizardCompletedAt:
             typeof markers.wizardCompletedAt === 'string' ? markers.wizardCompletedAt : null,
+          supplierTermsVersion:
+            typeof markers.supplierTermsVersion === 'string' ? markers.supplierTermsVersion.slice(0, 40) : null,
+          supplierTermsAcceptedAt:
+            typeof markers.supplierTermsAcceptedAt === 'string' ? markers.supplierTermsAcceptedAt : null,
         },
       };
     }
@@ -875,7 +881,7 @@ serve(async (req) => {
 
     const serviceEnsure =
       action === 'ensure_after_approval' ||
-      (action === 'submit_stored_application' && serviceRoleAuthorized);
+      ((action === 'submit_stored_application' || action === 'provision_saved_application') && serviceRoleAuthorized);
     let userId = '';
     let authData: { user: { id: string; email?: string | null } };
     if (serviceEnsure) {
@@ -2405,10 +2411,11 @@ serve(async (req) => {
       return json({ success: true, queued: true, created_account: false });
     }
 
-    if (action === 'submit_stored_application') {
+    if (action === 'submit_stored_application' || action === 'provision_saved_application') {
       let accountId = (profile.stripe_connected_account_id ?? '').trim();
       let createdAccount = false;
-      const supplierConsent = !serviceRoleAuthorized || Boolean(storedAcceptance);
+      const replaySaved = action === 'provision_saved_application' && serviceRoleAuthorized;
+      const supplierConsent = (!serviceRoleAuthorized || Boolean(storedAcceptance)) && !replaySaved;
       if (storedAcceptance) {
         if (storedAcceptance.termsVersion !== SUPPLIER_TERMS_VERSION || storedAcceptance.agreementVersion !== STRIPE_RECIPIENT_AGREEMENT.version) {
           return json({ success: false, error: 'The stored agreement is not the current version.', created_account: false }, 400);
@@ -2436,18 +2443,82 @@ serve(async (req) => {
           }, 400);
         }
       }
-      if (!accountId && !supplierConsent) {
+      if (!accountId && !supplierConsent && !replaySaved) {
         return json({
           success: false,
           error: 'No recipient account exists. Nothing was created.',
           created_account: false,
         }, 409);
       }
+      if (supplierConsent && !storedAcceptance) {
+        const acceptedAt = new Date().toISOString();
+        const userAgent = (req.headers.get('user-agent') ?? '').trim().slice(0, 512);
+        const { data: priorAcceptance } = await admin
+          .from('financial_audit_log')
+          .select('id')
+          .eq('supplier_id', supplierId)
+          .eq('action', 'supplier_recipient_agreement_accepted')
+          .limit(1);
+        if (!priorAcceptance?.length) {
+          const { error: auditErr } = await admin.from('financial_audit_log').insert({
+            actor_id: supplierId,
+            action: 'supplier_recipient_agreement_accepted',
+            supplier_id: supplierId,
+            amount_minor: 0,
+            currency: 'EUR',
+            reason: 'Supplier accepted the Stripe Recipient Agreement. Stripe provisioning is queued.',
+            after_state: {
+              agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
+              agreement_url: STRIPE_RECIPIENT_AGREEMENT.url,
+              privacy_url: STRIPE_RECIPIENT_AGREEMENT.privacyUrl,
+              supplier_terms_version: SUPPLIER_TERMS_VERSION,
+              supplier_terms_accepted: true,
+              accepted_at: acceptedAt,
+              ip,
+              user_agent: userAgent || null,
+            },
+          });
+          if (auditErr) return json({ success: false, error: 'The application could not be saved.', created_account: false }, 500);
+        }
+        const { data: existingJob } = await admin
+          .from('supplier_onboarding_jobs')
+          .select('supplier_id')
+          .eq('supplier_id', supplierId)
+          .maybeSingle();
+        const jobWrite = existingJob
+          ? await admin.from('supplier_onboarding_jobs').update({
+              status: 'queued',
+              next_attempt_at: acceptedAt,
+              locked_at: null,
+              last_error: null,
+              updated_at: acceptedAt,
+            }).eq('supplier_id', supplierId)
+          : await admin.from('supplier_onboarding_jobs').insert({
+              supplier_id: supplierId,
+              status: 'queued',
+              next_attempt_at: acceptedAt,
+              agreement_accepted_at: acceptedAt,
+              agreement_ip: ip,
+              agreement_user_agent: userAgent || null,
+              agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
+              supplier_terms_version: SUPPLIER_TERMS_VERSION,
+              supplier_terms_accepted_at: acceptedAt,
+            });
+        if (jobWrite.error) return json({ success: false, error: 'The application could not be saved.', created_account: false }, 500);
+      }
       if (!accountId) {
         // A supplier's first submission opens one recipient. The claim reuses an account that already exists.
-        const ensured = await ensureConnectedAccount();
-        accountId = ensured.accountId;
-        createdAccount = true;
+        try {
+          const ensured = await ensureConnectedAccount();
+          accountId = ensured.accountId;
+          createdAccount = true;
+        } catch (createErr) {
+          const message = createErr instanceof Error ? createErr.message : '';
+          if (supplierConsent && /not approved for LIVE|turned off|pilot approval/i.test(message)) {
+            return json({ success: true, queued: true, created_account: false, submitted: [], missing: [] });
+          }
+          throw createErr;
+        }
       }
       const { data: secretRow, error: secretErr } = await admin.rpc('read_supplier_submission_secrets', {
         p_supplier_id: supplierId,
