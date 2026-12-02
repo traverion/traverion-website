@@ -89,8 +89,10 @@ type Body = {
     | 'admin_ensure_live_connect'
     /** Service-role only: start or resume payout setup after business approval. */
     | 'ensure_after_approval'
-    /** Fill an existing recipient from stored onboarding. Never creates an account. */
-    | 'submit_stored_application';
+    /** Fill a recipient from stored onboarding. A supplier call can open the first recipient. */
+    | 'submit_stored_application'
+    /** Save the application and agreement, then leave Stripe to the background worker. */
+    | 'queue_onboarding';
   supplier_id?: string;
   /** Non-sensitive payout wizard draft — stripped server-side before write. */
   wizard_draft?: Record<string, unknown>;
@@ -169,7 +171,36 @@ type Body = {
   agreement_version?: string;
   supplier_terms_accepted?: boolean;
   supplier_terms_version?: string;
+  /** Service-role worker only. The supplier's original acceptance, never a new one. */
+  stored_acceptance?: {
+    accepted_at?: string;
+    ip?: string;
+    user_agent?: string | null;
+    agreement_version?: string;
+    supplier_terms_version?: string;
+  };
 };
+
+type StoredAcceptance = {
+  acceptedAt: string;
+  ip: string;
+  userAgent: string | null;
+  agreementVersion: string;
+  termsVersion: string;
+};
+
+function parseStoredAcceptance(value: Body['stored_acceptance']): StoredAcceptance | null {
+  if (!value) return null;
+  const acceptedAt = (value.accepted_at ?? '').trim();
+  const ip = (value.ip ?? '').trim();
+  const agreementVersion = (value.agreement_version ?? '').trim();
+  const termsVersion = (value.supplier_terms_version ?? '').trim();
+  if (!acceptedAt || Number.isNaN(Date.parse(acceptedAt))) return null;
+  if (!ip || ip === '0.0.0.0' || /^(127\.|10\.|192\.168\.|172\.(1[6-9]|2\d|3[0-1])\.)/.test(ip)) return null;
+  if (!agreementVersion || !termsVersion) return null;
+  const userAgent = (value.user_agent ?? '').trim().slice(0, 512);
+  return { acceptedAt, ip, userAgent: userAgent || null, agreementVersion, termsVersion };
+}
 
 const SUPPLIER_TERMS_VERSION = '2026-04-06';
 
@@ -923,6 +954,7 @@ serve(async (req) => {
     const returnUrl = `${origin}/partner/onboarding?phase=status&connect=return`;
     const refreshUrl = `${origin}/partner/onboarding?phase=status&connect=refresh`;
     const ip = clientIp(req);
+    const storedAcceptance = serviceRoleAuthorized ? parseStoredAcceptance(body.stored_acceptance) : null;
 
     let latestStripeTransfersStatus: string | undefined;
 
@@ -1893,17 +1925,27 @@ serve(async (req) => {
      * Returns an error string and writes nothing when consent is missing.
      */
     async function recordRecipientAgreement(accountId: string): Promise<string | null> {
-      if (body.tos_accepted !== true) {
-        return 'Accept the recipient agreement to submit this application.';
+      const acceptedAt = storedAcceptance?.acceptedAt ?? new Date().toISOString();
+      const acceptanceIp = storedAcceptance?.ip ?? ip;
+      const userAgent = storedAcceptance?.userAgent ?? (req.headers.get('user-agent') ?? '').trim().slice(0, 512);
+      if (!storedAcceptance) {
+        if (body.tos_accepted !== true) {
+          return 'Accept the recipient agreement to submit this application.';
+        }
+        if (body.agreement_version !== STRIPE_RECIPIENT_AGREEMENT.version) {
+          return 'Accept the current recipient agreement to submit this application.';
+        }
+        if (!acceptanceIp || acceptanceIp === '0.0.0.0') {
+          return 'A network address is required to record agreement acceptance.';
+        }
       }
-      if (body.agreement_version !== STRIPE_RECIPIENT_AGREEMENT.version) {
-        return 'Accept the current recipient agreement to submit this application.';
-      }
-      if (!ip || ip === '0.0.0.0') {
-        return 'A network address is required to record agreement acceptance.';
-      }
-      const userAgent = (req.headers.get('user-agent') ?? '').trim().slice(0, 512);
-      const acceptedAt = new Date().toISOString();
+      const { data: existingAcceptance } = await admin
+        .from('financial_audit_log')
+        .select('id')
+        .eq('supplier_id', supplierId)
+        .eq('action', 'supplier_recipient_agreement_accepted')
+        .limit(1);
+      if (!existingAcceptance?.length) {
       const { error: auditErr } = await admin.from('financial_audit_log').insert({
         actor_id: supplierId,
         action: 'supplier_recipient_agreement_accepted',
@@ -1916,17 +1958,18 @@ serve(async (req) => {
           agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
           agreement_url: STRIPE_RECIPIENT_AGREEMENT.url,
           privacy_url: STRIPE_RECIPIENT_AGREEMENT.privacyUrl,
-          supplier_terms_version: body.supplier_terms_version ?? null,
-          supplier_terms_accepted: body.supplier_terms_accepted === true,
+          supplier_terms_version: storedAcceptance?.termsVersion ?? body.supplier_terms_version ?? null,
+          supplier_terms_accepted: true,
           accepted_at: acceptedAt,
-          ip,
+          ip: acceptanceIp,
           user_agent: userAgent || null,
         },
       });
       if (auditErr) return auditErr.message;
+      }
       const acceptance = {
         date: acceptedAt,
-        ip,
+        ip: acceptanceIp,
         ...(userAgent ? { user_agent: userAgent } : {}),
       };
       const tosV2 = await nativeV2Account(accountId);
@@ -1944,7 +1987,7 @@ serve(async (req) => {
           await stripe.accounts.update(accountId, {
             tos_acceptance: {
               date: Math.floor(Date.parse(acceptedAt) / 1000),
-              ip,
+              ip: acceptanceIp,
               ...(userAgent ? { user_agent: userAgent } : {}),
             },
           });
@@ -2295,11 +2338,82 @@ serve(async (req) => {
       });
     }
 
+    if (action === 'queue_onboarding') {
+      if (body.supplier_terms_accepted !== true || body.supplier_terms_version !== SUPPLIER_TERMS_VERSION) {
+        return json({ success: false, error: 'Agree to the Traverion Supplier Terms.', queued: false }, 400);
+      }
+      if (body.tos_accepted !== true || body.agreement_version !== STRIPE_RECIPIENT_AGREEMENT.version) {
+        return json({ success: false, error: 'Accept the recipient agreement to submit this application.', queued: false }, 400);
+      }
+      if (!ip || ip === '0.0.0.0') {
+        return json({ success: false, error: 'A network address is required to record agreement acceptance.', queued: false }, 400);
+      }
+      const acceptedAt = new Date().toISOString();
+      const userAgent = (req.headers.get('user-agent') ?? '').trim().slice(0, 512);
+      const { data: existingAcceptance } = await admin
+        .from('financial_audit_log')
+        .select('id')
+        .eq('supplier_id', supplierId)
+        .eq('action', 'supplier_recipient_agreement_accepted')
+        .limit(1);
+      if (!existingAcceptance?.length) {
+        const { error: auditErr } = await admin.from('financial_audit_log').insert({
+          actor_id: supplierId,
+          action: 'supplier_recipient_agreement_accepted',
+          supplier_id: supplierId,
+          amount_minor: 0,
+          currency: 'EUR',
+          reason: 'Supplier accepted the Stripe Recipient Agreement. Stripe provisioning is queued.',
+          after_state: {
+            agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
+            agreement_url: STRIPE_RECIPIENT_AGREEMENT.url,
+            privacy_url: STRIPE_RECIPIENT_AGREEMENT.privacyUrl,
+            supplier_terms_version: SUPPLIER_TERMS_VERSION,
+            supplier_terms_accepted: true,
+            accepted_at: acceptedAt,
+            ip,
+            user_agent: userAgent || null,
+          },
+        });
+        if (auditErr) return json({ success: false, error: 'The application could not be saved.', queued: false }, 500);
+      }
+      const { data: existingJob } = await admin
+        .from('supplier_onboarding_jobs')
+        .select('supplier_id, agreement_accepted_at')
+        .eq('supplier_id', supplierId)
+        .maybeSingle();
+      const jobWrite = existingJob
+        ? await admin.from('supplier_onboarding_jobs').update({
+            status: 'queued',
+            next_attempt_at: acceptedAt,
+            locked_at: null,
+            last_error: null,
+            updated_at: acceptedAt,
+          }).eq('supplier_id', supplierId)
+        : await admin.from('supplier_onboarding_jobs').insert({
+            supplier_id: supplierId,
+            status: 'queued',
+            next_attempt_at: acceptedAt,
+            agreement_accepted_at: acceptedAt,
+            agreement_ip: ip,
+            agreement_user_agent: userAgent || null,
+            agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
+            supplier_terms_version: SUPPLIER_TERMS_VERSION,
+            supplier_terms_accepted_at: acceptedAt,
+          });
+      if (jobWrite.error) return json({ success: false, error: 'The application could not be saved.', queued: false }, 500);
+      return json({ success: true, queued: true, created_account: false });
+    }
+
     if (action === 'submit_stored_application') {
       let accountId = (profile.stripe_connected_account_id ?? '').trim();
       let createdAccount = false;
-      const supplierConsent = !serviceRoleAuthorized;
-      if (supplierConsent) {
+      const supplierConsent = !serviceRoleAuthorized || Boolean(storedAcceptance);
+      if (storedAcceptance) {
+        if (storedAcceptance.termsVersion !== SUPPLIER_TERMS_VERSION || storedAcceptance.agreementVersion !== STRIPE_RECIPIENT_AGREEMENT.version) {
+          return json({ success: false, error: 'The stored agreement is not the current version.', created_account: false }, 400);
+        }
+      } else if (supplierConsent) {
         if (body.supplier_terms_accepted !== true || body.supplier_terms_version !== SUPPLIER_TERMS_VERSION) {
           return json({
             success: false,

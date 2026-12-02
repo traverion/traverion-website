@@ -84,12 +84,13 @@ describe('unified supplier verification lifecycle', () => {
       connect_requirements_currently_due: ['individual.verification.pending_verification'],
       connect_requirements_past_due: [],
     });
-    expect(reviewing.title).toBe('Not verified');
+    expect(reviewing.title).toBe('Verification pending');
     expect(reviewing.summary).toBe('Your application is under review.');
     expect(reviewing.actionLabel).toBeNull();
     expect(supplierVerificationState({ verification_status: 'verified', ...readyRecipient }).title).toBe('Verified');
     const submit = flow.slice(flow.indexOf('const completeSetup'), flow.indexOf('const onUpload'));
-    expect(submit.indexOf('submitSupplierBusinessForReview')).toBeLessThan(submit.indexOf('submitIdentity'));
+    expect(submit.indexOf('submitSupplierBusinessForReview')).toBeLessThan(submit.indexOf('queue_onboarding'));
+    expect(submit).not.toContain('submitIdentity');
     expect(submit).toContain('fetchSupplierIdentityPrivate');
     const ensureAt = connect.indexOf('async function ensureConnectedAccount');
     const reuseAt = connect.indexOf('if (accountId)', ensureAt);

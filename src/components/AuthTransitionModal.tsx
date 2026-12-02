@@ -47,7 +47,7 @@ function AuthTransitionCard({ state, page }: { state: AuthTransition; page: stri
   }, [state.id, state.phase]);
 
   useEffect(() => {
-    if (state.phase !== 'success' || state.navigated) return;
+    if (state.phase !== 'success' || state.navigated || state.actionLabel) return;
     const id = state.id;
     const timer = window.setTimeout(() => markAuthTransitionNavigated(id), authTransitionSuccessHold(prefersReducedMotion()));
     return () => window.clearTimeout(timer);
@@ -83,6 +83,11 @@ function AuthTransitionCard({ state, page }: { state: AuthTransition; page: stri
         </h2>
         {state.email ? <p className="tv-auth-transition__email">{state.email}</p> : null}
         <p className="tv-auth-transition__message">{state.message}</p>
+        {state.phase === 'success' && state.actionLabel ? (
+          <button type="button" className="tv-auth-transition__action" onClick={() => markAuthTransitionNavigated(state.id)}>
+            {state.actionLabel}
+          </button>
+        ) : null}
         {recoverable ? (
           <button
             type="button"

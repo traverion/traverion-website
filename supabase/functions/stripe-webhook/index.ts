@@ -1239,6 +1239,11 @@ serve(async (req) => {
           .update({ ...mirror, updated_at: new Date().toISOString() })
           .eq('id', supplier!.id);
         if (updErr) throw new Error(updErr.message);
+        await admin
+          .from('supplier_onboarding_jobs')
+          .update({ next_attempt_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .eq('supplier_id', supplier!.id)
+          .in('status', ['queued', 'retry', 'waiting']);
         await admin.from('supplier_payout_reconciliation_events').insert({
           supplier_id: supplier!.id,
           event_type: event.type === 'account.updated' ? 'connect.account.updated' : event.type,

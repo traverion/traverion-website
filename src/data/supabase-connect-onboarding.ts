@@ -17,7 +17,8 @@ export type ConnectOnboardingAction =
   | 'submit_identity_file'
   | 'upload_identity_document'
   | 'save_wizard_draft'
-  | 'submit_stored_application';
+  | 'submit_stored_application'
+  | 'queue_onboarding';
 
 export type ConnectEmbeddedComponent = 'account_onboarding' | 'account_management';
 
@@ -117,6 +118,7 @@ export type ConnectOnboardingResult = {
   missing?: string[];
   remaining?: string[];
   created_account?: boolean;
+  queued?: boolean;
 };
 
 async function edgeFunctionErrorMessage(error: unknown): Promise<string> {

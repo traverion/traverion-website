@@ -72,7 +72,7 @@ export function beginAuthTransition(input: {
 /** Checkmark only after the server has confirmed the action. */
 export function succeedAuthTransition(
   id: number,
-  input: { title: string; message: string; page: string; navigate?: () => void }
+  input: { title: string; message: string; page: string; navigate?: () => void; actionLabel?: string }
 ): void {
   if (!current || current.id !== id || current.phase !== 'pending') return;
   navigateOnce = input.navigate ?? null;
@@ -84,7 +84,7 @@ export function succeedAuthTransition(
     page: input.page,
     navigated: false,
     email: null,
-    actionLabel: null,
+    actionLabel: input.actionLabel?.trim() || null,
   };
   emit();
 }

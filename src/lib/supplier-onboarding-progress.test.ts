@@ -134,7 +134,7 @@ describe('supplier onboarding progress', () => {
         verification_submitted_at: '2026-11-22T00:00:00.000Z',
         company_legal_name: 'Example Oy',
       })
-    ).toBe('/partner/onboarding?phase=status&screen=status');
+    ).toBeNull();
     expect(
       supplierSetupResumeHref({
         verification_status: 'pending',
@@ -221,7 +221,7 @@ describe('supplier onboarding progress', () => {
         agreementDue: false,
         recipientMissing: true,
       })
-    ).toBe(true);
+    ).toBe(false);
     expect(
       supplierSetupResumeHref({
         verification_status: 'pending',

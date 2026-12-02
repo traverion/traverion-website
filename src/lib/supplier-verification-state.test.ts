@@ -45,7 +45,7 @@ describe('supplier verification state', () => {
     expect(view.requirements).toContain('Accept payout terms');
   });
 
-  it('keeps a saved application editable until the recipient account is submitted', () => {
+  it('keeps a submitted application pending while the recipient is still being provisioned', () => {
     const view = supplierVerificationState({
       verification_status: 'pending',
       verification_submitted_at: '2026-11-22T00:00:00.000Z',
@@ -53,10 +53,10 @@ describe('supplier verification state', () => {
       connect_details_submitted: false,
       connect_payouts_enabled: false,
     });
-    expect(view.status).toBe('action_required');
-    expect(view.title).toBe('Not verified');
-    expect(view.summary).toBe('Your details are saved. Submit the application to start review.');
-    expect(view.actionLabel).toBe('Submit application');
+    expect(view.status).toBe('verification_pending');
+    expect(view.title).toBe('Verification pending');
+    expect(view.summary).toBe('Your application is under review.');
+    expect(view.actionLabel).toBeNull();
     expect(view.requirements).toEqual([]);
   });
 
@@ -91,7 +91,7 @@ describe('supplier verification state', () => {
       connect_onboarding_status: 'pending',
     });
     expect(view.status).toBe('verification_pending');
-    expect(view.title).toBe('Not verified');
+    expect(view.title).toBe('Verification pending');
     expect(view.summary).toBe('Your application is under review.');
     expect(view.actionLabel).toBeNull();
   });
@@ -163,6 +163,7 @@ describe('supplier verification state', () => {
       },
       true
     );
+    expect(pending.account.headline).toBe('Verification pending');
     expect(pending.account.operational).toBe(false);
     expect(pending.account.kind).toBe('pending');
     expect(pending.account.actionLabel).toBeNull();

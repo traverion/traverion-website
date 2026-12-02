@@ -227,9 +227,7 @@ export function supplierSetupResumeHref(profile: OnboardingProgressProfile | nul
   const feedback = Boolean((profile.business_verification_feedback ?? '').trim());
   const hasAccount = Boolean(profile.stripe_connected_account_id?.trim());
   const supplierDue = stripeRecipientSupplierRequirements(profile);
-  if (submitted && !hasAccount && status !== 'rejected' && !feedback) {
-    return `${PARTNER_APP_BASE}/onboarding?phase=status&screen=status`;
-  }
+  if (submitted && !hasAccount && status !== 'rejected' && !feedback) return null;
   if (submitted && status !== 'rejected' && status !== 'verified' && !feedback && supplierDue.length === 0) return null;
   if (status === 'verified' && !feedback && stripeRecipientVerificationComplete(profile)) return null;
   if (hasAccount && status === 'verified' && !feedback && supplierDue.length === 0) return null;
@@ -257,6 +255,6 @@ export function supplierReviewSubmissionOpen(input: {
   if (input.agreementDue) return true;
   const status = input.verificationStatus.trim().toLowerCase();
   if (status === 'verified') return false;
-  if (input.recipientMissing) return true;
+  if (input.recipientMissing && !input.submitted) return true;
   return !input.submitted || input.correctionOpen;
 }

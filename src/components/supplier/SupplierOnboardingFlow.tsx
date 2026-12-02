@@ -1495,36 +1495,21 @@ export default function SupplierOnboardingFlow({
       return;
     }
     if (review.profile) onProfile(review.profile);
-    const identityError = hasAccount ? null : await submitIdentity(true, dobValue);
-    const deferPayout = payoutAccountDeferredUntilReview(identityError);
-    if (identityError && !deferPayout) {
-      setError(identityError);
-      return;
-    }
-    if (deferPayout) setError(null);
-    if (!hasAccount && !deferPayout) {
-      const bankError = await submitBank(true, ibanValue);
-      if (bankError) {
-        setError(bankError);
-        return;
-      }
-    }
-    const storedSubmit = await invokeConnectSupplierOnboarding('submit_stored_application', {
+    const transitionId = beginAuthTransition({
+      intent: 'setup',
+      title: 'Submitting your application',
+      message: 'Saving your application.',
+    });
+    const queued = await invokeConnectSupplierOnboarding('queue_onboarding', {
       tos_accepted: draft.tos_accepted === true,
       agreement_version: STRIPE_RECIPIENT_AGREEMENT.version,
       supplier_terms_accepted: supplierTermsAccepted,
       supplier_terms_version: draft.supplier_terms_version ?? undefined,
     });
-    if (!storedSubmit.success) {
-      setError(connectOnboardingUserMessage(storedSubmit.error));
-      return;
-    }
-    const agreementRecorded = (storedSubmit.submitted ?? []).includes('recipient_agreement');
-    const agreementStillDue = (storedSubmit.remaining ?? []).some((key) =>
-      /terms_of_service|tos_acceptance/i.test(key)
-    );
-    if (!agreementRecorded || agreementStillDue) {
-      setError('The recipient agreement was not recorded. Check both agreements and submit again.');
+    if (!queued.success || queued.queued !== true) {
+      const message = 'Your application could not be saved. Nothing was submitted.';
+      failAuthTransition(transitionId, message);
+      setError(message);
       return;
     }
     const next = await fetchSupplierProfile(userId);
@@ -1532,6 +1517,14 @@ export default function SupplierOnboardingFlow({
     writeRepresentativeDob(userId, '');
     setRepDob('');
     setError(null);
+    succeedAuthTransition(transitionId, {
+      title: 'Application submitted',
+      message:
+        'Thank you for submitting your details. We are now reviewing your application. You will receive an email once your account has been verified.',
+      page: 'partner',
+      actionLabel: 'Go to dashboard',
+      navigate: () => onExit(),
+    });
     } finally {
       finalizing.current = false;
       setReviewBusy(false);

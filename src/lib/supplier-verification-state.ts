@@ -44,7 +44,7 @@ const COPY: Record<SupplierVerificationStatus, { title: string; summary: string;
     actionLabel: 'Continue',
   },
   verification_pending: {
-    title: 'Not verified',
+    title: 'Verification pending',
     summary: 'Your application is under review.',
     next: 'This page updates when the review is finished. No action is needed right now.',
     actionLabel: null,
@@ -88,9 +88,7 @@ export function supplierVerificationState(
   const providerNeedsInput =
     due.length > 0 ||
     Boolean(feedback) ||
-    company === 'rejected' ||
-    connectStatus === 'restricted' ||
-    connectStatus === 'rejected';
+    company === 'rejected';
 
   const providerOpen =
     due.length > 0 || connectStatus === 'restricted' || connectStatus === 'rejected';
@@ -104,34 +102,24 @@ export function supplierVerificationState(
 
   let status: SupplierVerificationStatus;
   if (companyVerified && recipientVerified && !feedback) status = 'verified';
-  else if (waitingOnReview && hasAccount) status = 'verification_pending';
+  else if (waitingOnReview) status = 'verification_pending';
   else if (companyVerified && hasAccount && due.length === 0 && !recipientVerified && !feedback) status = 'verification_pending';
   else if (!started) status = 'not_verified';
-  else if (providerNeedsInput || (submittedForReview && !hasAccount) || (companyVerified && !recipientVerified)) {
+  else if (providerNeedsInput || (companyVerified && !recipientVerified)) {
     status = 'action_required';
-  } else if (details || waitingOnReview) status = 'verification_pending';
+  } else if (details || waitingOnReview || (submittedForReview && !feedback)) status = 'verification_pending';
   else status = 'action_required';
 
   const copy = COPY[status];
-  const savedButNotSent = submittedForReview && !hasAccount && !feedback;
   return {
     status,
     title: copy.title,
-    summary: savedButNotSent
-      ? 'Your details are saved. Submit the application to start review.'
-      : status === 'verified'
+    summary: status === 'verified'
         ? 'Your business is verified. Payouts stay subject to Traverion’s payout controls.'
         : copy.summary,
-    next: savedButNotSent
-      ? 'The saved company, identity, and bank details are reused. You do not enter them again.'
-      : copy.next,
-    actionLabel:
-      status === 'action_required' || status === 'not_verified'
-        ? savedButNotSent
-          ? 'Submit application'
-          : copy.actionLabel
-        : null,
-    requirements: status === 'action_required' && !savedButNotSent ? requirements : [],
+    next: copy.next,
+    actionLabel: status === 'action_required' || status === 'not_verified' ? copy.actionLabel : null,
+    requirements: status === 'action_required' ? requirements : [],
   };
 }
 
@@ -221,7 +209,7 @@ export function supplierOperationalIndicators(
   return {
     account: {
       key: 'account',
-      headline: accountOperational ? 'Account operational' : 'Account not operational',
+      headline: accountOperational ? 'Account operational' : view.status === 'verification_pending' ? 'Verification pending' : 'Account not operational',
       detail: accountDetail,
       operational: accountOperational,
       kind: accountKind,

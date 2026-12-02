@@ -1,0 +1,73 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import {
+  onboardingJobOutcome,
+  onboardingRetryDelayMs,
+  supplierSubmissionPersisted,
+  verificationEmailIdempotencyKey,
+} from '../../supabase/functions/_shared/supplier-onboarding-job';
+
+const root = resolve(__dirname, '../..');
+
+describe('asynchronous supplier onboarding', () => {
+  it('does not report success unless the application and job are both saved', () => {
+    expect(supplierSubmissionPersisted({ applicationSaved: true, jobSaved: false })).toBe(false);
+    expect(supplierSubmissionPersisted({ applicationSaved: false, jobSaved: true })).toBe(false);
+    expect(supplierSubmissionPersisted({ applicationSaved: true, jobSaved: true })).toBe(true);
+  });
+
+  it('retries technical failures and waits through delayed Stripe review', () => {
+    expect(onboardingJobOutcome({
+      ok: false,
+      technical: true,
+      supplierDue: [],
+      stripeComplete: false,
+      traverionVerified: false,
+    }).status).toBe('retry');
+    expect(onboardingRetryDelayMs(1)).toBeLessThan(onboardingRetryDelayMs(4));
+    const waiting = onboardingJobOutcome({
+      ok: true,
+      technical: false,
+      supplierDue: ['individual.verification.pending_verification'],
+      stripeComplete: false,
+      traverionVerified: false,
+    });
+    expect(waiting.status).toBe('waiting');
+    expect(waiting.sendVerificationEmail).toBe(false);
+  });
+
+  it('asks the supplier to act only for a real requirement and sends one verification email', () => {
+    const due = onboardingJobOutcome({
+      ok: true,
+      technical: false,
+      supplierDue: ['external_account'],
+      stripeComplete: false,
+      traverionVerified: true,
+    });
+    expect(due.status).toBe('action_required');
+    expect(due.sendVerificationEmail).toBe(false);
+    const ready = onboardingJobOutcome({
+      ok: true,
+      technical: false,
+      supplierDue: [],
+      stripeComplete: true,
+      traverionVerified: true,
+    });
+    expect(ready.status).toBe('succeeded');
+    expect(ready.sendVerificationEmail).toBe(true);
+    expect(verificationEmailIdempotencyKey('supplier-1')).toBe(verificationEmailIdempotencyKey('supplier-1'));
+    expect(verificationEmailIdempotencyKey('supplier-1')).not.toBe(verificationEmailIdempotencyKey('supplier-2'));
+  });
+
+  it('keeps payout gates and staff verification out of the worker', () => {
+    const worker = readFileSync(resolve(root, 'supabase/functions/process-supplier-onboarding/index.ts'), 'utf8');
+    const webhook = readFileSync(resolve(root, 'supabase/functions/stripe-webhook/index.ts'), 'utf8');
+    expect(worker).toContain('verificationEmailIdempotencyKey');
+    expect(worker).toContain('stored_acceptance');
+    expect(worker).not.toContain('payout_execution_enabled');
+    expect(worker).not.toContain("verification_status: 'verified'");
+    expect(webhook).toContain('supplier_onboarding_jobs');
+    expect(webhook).not.toContain("verification_status: 'verified'");
+  });
+});

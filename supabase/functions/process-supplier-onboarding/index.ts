@@ -1,0 +1,154 @@
+/**
+ * Processes queued supplier onboarding. The supplier request only saves the
+ * application. This worker creates the recipient, sends the stored agreement,
+ * and reconciles verification. Failures stay on the job.
+ *
+ * Auth: EMAIL_DELIVERY_CRON_SECRET only.
+ */
+import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
+import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
+import { enqueueTransactionalEmail } from '../_shared/transactional-email.ts';
+import {
+  onboardingJobOutcome,
+  onboardingRetryDelayMs,
+  verificationEmailIdempotencyKey,
+} from '../_shared/supplier-onboarding-job.ts';
+
+function json(body: unknown, status = 200): Response {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function authorized(req: Request): boolean {
+  const auth = req.headers.get('authorization')?.trim() ?? '';
+  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
+  const expected = Deno.env.get('EMAIL_DELIVERY_CRON_SECRET')?.trim();
+  if (!bearer || !expected || bearer.length !== expected.length) return false;
+  let mismatch = 0;
+  for (let i = 0; i < expected.length; i += 1) mismatch |= bearer.charCodeAt(i) ^ expected.charCodeAt(i);
+  return mismatch === 0;
+}
+
+function supplierDue(value: unknown): string[] {
+  if (!Array.isArray(value)) return [];
+  return value.map((item) => String(item)).filter((item) => item && !/pending_verification/i.test(item));
+}
+
+serve(async (req) => {
+  if (req.method !== 'POST') return json({ success: false, error: 'POST required' }, 405);
+  if (!authorized(req)) return json({ success: false, error: 'Unauthorized' }, 401);
+  const url = Deno.env.get('SUPABASE_URL')?.trim();
+  const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim();
+  if (!url || !serviceKey) return json({ success: false, error: 'Server is missing its database credentials.' }, 500);
+  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+  let limit = 5;
+  try {
+    const body = await req.json();
+    if (typeof body?.limit === 'number' && body.limit > 0) limit = Math.min(10, Math.floor(body.limit));
+  } catch {
+    limit = 5;
+  }
+
+  const { data: claimed, error: claimErr } = await admin.rpc('claim_supplier_onboarding_jobs', { p_limit: limit });
+  if (claimErr) return json({ success: false, error: claimErr.message }, 500);
+  const jobs = Array.isArray(claimed) ? claimed : [];
+  let processed = 0;
+  for (const job of jobs) {
+    const supplierId = String(job.supplier_id ?? '');
+    if (!supplierId) continue;
+    const acceptance = {
+      accepted_at: job.agreement_accepted_at,
+      ip: job.agreement_ip,
+      user_agent: job.agreement_user_agent ?? null,
+      agreement_version: job.agreement_version,
+      supplier_terms_version: job.supplier_terms_version,
+    };
+    const response = await fetch(`${url}/functions/v1/connect-supplier-onboarding`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({
+        action: 'submit_stored_application',
+        supplier_id: supplierId,
+        tos_accepted: true,
+        agreement_version: acceptance.agreement_version,
+        supplier_terms_accepted: true,
+        supplier_terms_version: acceptance.supplier_terms_version,
+        stored_acceptance: acceptance,
+      }),
+    });
+    const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
+    const { data: profile } = await admin
+      .from('supplier_profiles')
+      .select('verification_status, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, display_name')
+      .eq('id', supplierId)
+      .maybeSingle();
+    const due = [
+      ...supplierDue(profile?.connect_requirements_currently_due),
+      ...supplierDue(profile?.connect_requirements_past_due),
+      ...supplierDue(payload.remaining),
+    ];
+    const stripeComplete =
+      Boolean(profile?.stripe_connected_account_id) &&
+      profile?.connect_details_submitted === true &&
+      profile?.connect_payouts_enabled === true &&
+      String(profile?.connect_onboarding_status ?? '').toLowerCase() === 'complete' &&
+      !String(profile?.connect_disabled_reason ?? '').trim() &&
+      due.length === 0;
+    const technical = !response.ok || payload.success !== true;
+    const outcome = onboardingJobOutcome({
+      ok: !technical,
+      technical,
+      supplierDue: due,
+      stripeComplete,
+      traverionVerified: String(profile?.verification_status ?? '').toLowerCase() === 'verified',
+    });
+    let emailSentAt = job.verification_email_sent_at ?? null;
+    if (outcome.sendVerificationEmail && !emailSentAt) {
+      const { data: authUser } = await admin.auth.admin.getUserById(supplierId);
+      const email = authUser?.user?.email?.trim();
+      if (email) {
+        const name = String(profile?.display_name ?? 'your business').trim() || 'your business';
+        const queued = await enqueueTransactionalEmail(admin, {
+          idempotencyKey: verificationEmailIdempotencyKey(supplierId),
+          channel: 'supplier',
+          templateKey: 'supplier_account_verified',
+          recipientEmail: email,
+          entityType: 'supplier',
+          entityId: supplierId,
+          payload: {
+            from: Deno.env.get('SUPPLIER_EMAIL_FROM') ?? 'Traverion <no-reply@traverion.com>',
+            to: [email],
+            subject: 'Your Traverion account is verified',
+            text: `Your ${name} account has been verified. You can continue in the partner dashboard. Payouts stay subject to Traverion’s payout controls.`,
+            html: `<p>Your ${name} account has been verified.</p><p>You can continue in the partner dashboard. Payouts stay subject to Traverion’s payout controls.</p>`,
+          },
+        });
+        if (queued.ok) emailSentAt = new Date().toISOString();
+      }
+    }
+    const status = outcome.sendVerificationEmail && !emailSentAt ? 'waiting' : outcome.status;
+    const delay = status === 'waiting' ? 120_000 : outcome.retry ? onboardingRetryDelayMs(Number(job.attempts ?? 1)) : 0;
+    const next = status === 'action_required' || status === 'succeeded'
+      ? job.next_attempt_at
+      : new Date(Date.now() + delay).toISOString();
+    await admin
+      .from('supplier_onboarding_jobs')
+      .update({
+        status,
+        locked_at: null,
+        last_error: technical ? String(payload.error ?? 'Provisioning needs another attempt.').slice(0, 500) : null,
+        next_attempt_at: next ?? job.next_attempt_at,
+        verification_email_sent_at: emailSentAt,
+        updated_at: new Date().toISOString(),
+      })
+      .eq('supplier_id', supplierId);
+    processed += 1;
+  }
+  return json({ success: true, claimed: jobs.length, processed });
+});

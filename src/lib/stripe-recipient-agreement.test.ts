@@ -56,7 +56,7 @@ describe('Stripe Recipient Agreement acceptance', () => {
     expect(failedAt).toBeGreaterThan(stripeAt);
     expect(recordedAt).toBeGreaterThan(failedAt);
     expect(record).toContain('user_agent');
-    expect(record).toContain("ip === '0.0.0.0'");
+    expect(record).toContain("acceptanceIp === '0.0.0.0'");
     expect(accept).toContain('account_type: \'express\'');
     expect(accept.indexOf("accountType === 'express'")).toBeLessThan(accept.indexOf('recordRecipientAgreement'));
     expect(record).not.toContain('verified: true');
@@ -71,7 +71,11 @@ describe('Stripe Recipient Agreement acceptance', () => {
     expect(submit).toContain('Your partner session ended. Sign in again, then choose Submit for verification.');
     expect(submit).toContain("agreement_version: STRIPE_RECIPIENT_AGREEMENT.version");
     expect(submit).toContain('supplier_terms_accepted: supplierTermsAccepted');
-    expect(submit).toContain('The recipient agreement was not recorded.');
-    expect(submit).not.toContain('succeedAuthTransition');
+    expect(submit).toContain("invokeConnectSupplierOnboarding('queue_onboarding'");
+    expect(submit).toContain('Your application could not be saved. Nothing was submitted.');
+    expect(submit).toContain('Application submitted');
+    expect(submit).toContain('Go to dashboard');
+    expect(submit.indexOf('if (!review.ok)')).toBeLessThan(submit.indexOf('queue_onboarding'));
+    expect(submit).not.toContain('submit_stored_application');
   });
 });
