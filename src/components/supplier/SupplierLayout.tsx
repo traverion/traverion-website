@@ -763,6 +763,12 @@ export default function SupplierLayout() {
   }, [refreshSupplierOnboardingSignals, section]);
 
   useEffect(() => {
+    if (verificationStatus !== 'pending') return;
+    const timer = window.setInterval(() => void refreshSupplierOnboardingSignals(), 15000);
+    return () => window.clearInterval(timer);
+  }, [verificationStatus, refreshSupplierOnboardingSignals]);
+
+  useEffect(() => {
     const ev = 'traverion:supplier-onboarding-refresh';
     const onRefresh = () => void refreshSupplierOnboardingSignals();
     window.addEventListener(ev, onRefresh);

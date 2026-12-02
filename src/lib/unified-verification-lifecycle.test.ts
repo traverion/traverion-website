@@ -73,6 +73,10 @@ describe('unified supplier verification lifecycle', () => {
     const approve = admin.slice(admin.indexOf("body.action === 'approve_business'"), admin.indexOf("body.action === 'reject_business'"));
     expect(approve).toContain("verification_status: 'verified'");
     expect(approve).toContain('requireLivemode: livePayments');
+    expect(approve).toContain('verificationEmailIdempotencyKey');
+    expect(admin).toContain('A payout account already exists');
+    expect(admin).toContain('representative');
+    expect(admin).toContain('recipient_recorded_on_stripe');
   });
 
   it('shows one supplier status and reuses saved details for the recipient submission', () => {

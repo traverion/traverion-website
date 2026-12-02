@@ -19,6 +19,19 @@ export type AdminSupplierDetailPayload = {
     identity: { path: string; signedUrl: string | null } | null;
     company_registration: { path: string; signedUrl: string | null } | null;
   };
+  representative?: {
+    first_name: string | null;
+    last_name: string | null;
+    title: string | null;
+    is_director: boolean;
+    is_owner: boolean;
+  } | null;
+  agreements?: {
+    supplier_terms_accepted: boolean;
+    supplier_terms_version: string | null;
+    recipient_agreement_accepted: boolean;
+    recipient_recorded_on_stripe: boolean;
+  } | null;
   reviewHistory?: AdminReviewHistoryRow[];
   signedUrlExpiresInSeconds?: number;
 };
@@ -117,6 +130,29 @@ export function AdminSupplierDetailSection({
         {!hasDocs ? (
           <p className="text-xs text-ink-faint">No verification documents uploaded.</p>
         ) : null}
+      </div>
+      <div className="tv-card p-3 text-sm">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-finland mb-2">Representative</p>
+        <p>
+          {[detail.representative?.first_name, detail.representative?.last_name].filter(Boolean).join(' ') || '—'}
+          {detail.representative?.title ? ` · ${detail.representative.title}` : ''}
+        </p>
+        <p className="text-ink-muted">
+          {detail.representative?.is_director ? 'Director' : 'Not recorded as a director'}
+          {' · '}
+          {detail.representative?.is_owner ? 'Owner' : 'Not recorded as an owner'}
+        </p>
+      </div>
+      <div className="tv-card p-3 text-sm">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-finland mb-2">Agreements</p>
+        <p>
+          Supplier terms {detail.agreements?.supplier_terms_accepted ? 'accepted' : 'not recorded'}
+          {detail.agreements?.supplier_terms_version ? ` (${detail.agreements.supplier_terms_version})` : ''}
+        </p>
+        <p>
+          Recipient agreement {detail.agreements?.recipient_agreement_accepted ? 'accepted' : 'not recorded'}
+          {detail.agreements?.recipient_recorded_on_stripe ? ' and recorded with Stripe' : ''}
+        </p>
       </div>
       {detail.signedUrlExpiresInSeconds != null ? (
         <p className="text-xs text-ink-faint">

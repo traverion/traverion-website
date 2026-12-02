@@ -38,6 +38,26 @@ export function verificationEmailIdempotencyKey(supplierId: string): string {
   return `supplier-verified:${supplierId}`;
 }
 
+export function verificationConfirmationEmail(businessName: string, portalUrl: string): {
+  subject: string;
+  text: string;
+  html: string;
+} {
+  const name = businessName.trim() || 'your business';
+  const portal = portalUrl.trim() || 'https://partner.traverion.com/partner';
+  return {
+    subject: 'Your Traverion business is verified',
+    text: [
+      `Good news — ${name} is verified on Traverion.`,
+      '',
+      'Your account is operational. You can publish eligible listings. Payouts remain controlled separately.',
+      '',
+      `Open your partner portal: ${portal}`,
+    ].join('\n'),
+    html: `<p>Good news — ${name} is verified on Traverion.</p><p>Your account is operational. You can publish eligible listings. Payouts remain controlled separately.</p><p><a href="${portal}">Open your partner portal</a></p>`,
+  };
+}
+
 export function supplierSubmissionPersisted(input: { applicationSaved: boolean; jobSaved: boolean }): boolean {
   return input.applicationSaved && input.jobSaved;
 }

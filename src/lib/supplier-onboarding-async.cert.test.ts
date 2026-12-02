@@ -5,6 +5,7 @@ import {
   onboardingJobOutcome,
   onboardingRetryDelayMs,
   supplierSubmissionPersisted,
+  verificationConfirmationEmail,
   verificationEmailIdempotencyKey,
 } from '../../supabase/functions/_shared/supplier-onboarding-job';
 
@@ -65,6 +66,15 @@ describe('asynchronous supplier onboarding', () => {
     const connect = readFileSync(resolve(root, 'supabase/functions/connect-supplier-onboarding/index.ts'), 'utf8');
     const webhook = readFileSync(resolve(root, 'supabase/functions/stripe-webhook/index.ts'), 'utf8');
     expect(worker).toContain('verificationEmailIdempotencyKey');
+    expect(worker).toContain('alreadyProvisioned');
+    expect(worker).toContain('business_verified_email_sent_at');
+    const message = verificationConfirmationEmail('EM Global Oy', 'https://partner.traverion.com/partner');
+    expect(message.subject).toBe('Your Traverion business is verified');
+    expect(message.text).toContain('Payouts remain controlled separately');
+    const admin = readFileSync(resolve(root, 'supabase/functions/admin-supplier-verification/index.ts'), 'utf8');
+    const approve = admin.slice(admin.indexOf("body.action === 'approve_business'"), admin.indexOf("body.action === 'reject_business'"));
+    expect(approve).toContain('verificationEmailIdempotencyKey');
+    expect(approve).not.toContain('sendResendEmail');
     expect(worker).toContain('stored_acceptance');
     expect(worker).toContain('provision_saved_application');
     expect(connect).toContain('supplierTermsAcceptedAt');

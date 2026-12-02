@@ -23,6 +23,11 @@ import {
   liveCustomCreateAllowed,
   supplierOnboardingModeFromConfig,
 } from '../_shared/live-custom-onboarding-gate.ts';
+import { enqueueTransactionalEmail } from '../_shared/transactional-email.ts';
+import {
+  verificationConfirmationEmail,
+  verificationEmailIdempotencyKey,
+} from '../_shared/supplier-onboarding-job.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -61,9 +66,17 @@ async function startPayoutAccountIfPermitted(input: {
     const mode = supplierOnboardingModeFromConfig(valueOf('supplier_onboarding_mode'));
     const { data: profile } = await input.admin
       .from('supplier_profiles')
-      .select('verification_status')
+      .select('verification_status, stripe_connected_account_id')
       .eq('id', input.supplierId)
       .maybeSingle();
+    if (String(profile?.stripe_connected_account_id ?? '').trim()) {
+      return {
+        started: false,
+        reason: 'A payout account already exists. Approval does not create another one.',
+        mode,
+        livemode: null,
+      };
+    }
     const { data: allowRow } = await input.admin
       .from('live_custom_onboarding_allowlist')
       .select('supplier_id')
@@ -2213,6 +2226,35 @@ serve(async (req) => {
         .limit(40),
     ]);
 
+    const [draftRes, agreementRes] = await Promise.all([
+      admin.from('supplier_profiles').select('payout_wizard_draft').eq('id', supplierId).maybeSingle(),
+      admin
+        .from('financial_audit_log')
+        .select('action, created_at')
+        .eq('supplier_id', supplierId)
+        .like('action', 'supplier_recipient_agreement%')
+        .order('created_at', { ascending: true })
+        .limit(20),
+    ]);
+    const draft = (draftRes.data?.payout_wizard_draft ?? {}) as Record<string, unknown>;
+    const rep = (draft.rep ?? {}) as Record<string, unknown>;
+    const markers = (draft.markers ?? {}) as Record<string, unknown>;
+    const agreementActions = (agreementRes.data ?? []).map((item) => String(item.action ?? ''));
+    const yes = (value: unknown) => value === true || value === 'true';
+    const representative = {
+      first_name: String(rep.first_name ?? draft.rep_first_name ?? '').trim() || null,
+      last_name: String(rep.last_name ?? draft.rep_last_name ?? '').trim() || null,
+      title: String(rep.title ?? draft.rep_title ?? '').trim() || null,
+      is_director: yes(rep.is_director) || yes(draft.rep_is_director),
+      is_owner: yes(rep.is_owner) || yes(draft.rep_is_owner),
+    };
+    const agreements = {
+      supplier_terms_accepted: Boolean(String(markers.supplierTermsAcceptedAt ?? '').trim()),
+      supplier_terms_version: String(markers.supplierTermsVersion ?? '').trim() || null,
+      recipient_agreement_accepted: agreementActions.includes('supplier_recipient_agreement_accepted'),
+      recipient_recorded_on_stripe: agreementActions.includes('supplier_recipient_agreement_stripe_recorded'),
+    };
+
     const profile = { ...row } as Record<string, unknown>;
     for (const key of ['payout_iban', 'payout_bic', 'payout_paypal_email'] as const) {
       const value = profile[key];
@@ -2232,6 +2274,8 @@ serve(async (req) => {
           : null,
       },
       reviewHistory: historyRes.error ? [] : historyRes.data ?? [],
+      representative,
+      agreements,
       signedUrlExpiresInSeconds: SIGNED_URL_TTL,
     });
   }
@@ -2654,46 +2698,47 @@ serve(async (req) => {
       (typeof before.company_legal_name === 'string' && before.company_legal_name.trim()) ||
       (typeof before.display_name === 'string' && before.display_name.trim()) ||
       'your business';
-    const subject = 'Your Traverion business is verified';
-    const text = [
-      `Good news — ${businessName} is verified on Traverion.`,
-      '',
-      'You can continue using partner features that require a verified business profile (including publishing listings once payout details are also verified).',
-      '',
-      `Open your partner portal: ${PARTNER_PORTAL}/partner`,
-      '',
-      '— Traverion',
-    ].join('\n');
-    const html = verificationDecisionHtml({
-      headline: 'Your business is verified',
-      sub: 'Traverion has approved your business profile. You can continue with partner features that require verification.',
-      businessName,
-      ctaLabel: 'Open partner portal',
-      ctaHref: `${PARTNER_PORTAL}/partner`,
+    const message = verificationConfirmationEmail(businessName, `${PARTNER_PORTAL}/partner`);
+    const queued = await enqueueTransactionalEmail(admin, {
+      idempotencyKey: verificationEmailIdempotencyKey(supplierId),
+      channel: 'supplier',
+      templateKey: 'supplier_account_verified',
+      recipientEmail: to,
+      entityType: 'supplier',
+      entityId: supplierId,
+      payload: {
+        from: Deno.env.get('SUPPLIER_EMAIL_FROM') ?? 'Traverion <no-reply@traverion.com>',
+        to: [to],
+        subject: message.subject,
+        text: message.text,
+        html: message.html,
+      },
     });
-
-    const sent = await sendResendEmail({ to, subject, text, html });
-    if (!sent.ok) {
-      console.error('[approve_business] email failed', supplierId, sent.error);
+    if (!queued.ok) {
+      console.error('[approve_business] email queue', supplierId, queued.error);
       return json({
         ok: true,
         payout_account: payoutAccount,
-        email: { sent: false, skipped: false, error: sent.error },
+        email: { sent: false, skipped: false, error: queued.error },
       });
     }
 
-    const { error: markErr } = await admin
+    const emailSentAt = new Date().toISOString();
+    await admin
       .from('supplier_profiles')
-      .update({ business_verified_email_sent_at: now, updated_at: now })
-      .eq('id', supplierId);
-    if (markErr) {
-      console.error('[approve_business] could not mark email sent', supplierId, markErr.message);
-    }
+      .update({ business_verified_email_sent_at: emailSentAt, updated_at: emailSentAt })
+      .eq('id', supplierId)
+      .is('business_verified_email_sent_at', null);
+    await admin
+      .from('supplier_onboarding_jobs')
+      .update({ verification_email_sent_at: emailSentAt, status: 'succeeded', last_error: null })
+      .eq('supplier_id', supplierId)
+      .in('status', ['queued', 'retry', 'waiting', 'running']);
 
     return json({
       ok: true,
       payout_account: payoutAccount,
-      email: { sent: true, skipped: false, providerMessageId: sent.id, to },
+      email: { sent: !queued.alreadySent, skipped: queued.alreadySent },
     });
   }
 

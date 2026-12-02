@@ -11,6 +11,7 @@ import { enqueueTransactionalEmail } from '../_shared/transactional-email.ts';
 import {
   onboardingJobOutcome,
   onboardingRetryDelayMs,
+  verificationConfirmationEmail,
   verificationEmailIdempotencyKey,
 } from '../_shared/supplier-onboarding-job.ts';
 
@@ -108,7 +109,25 @@ serve(async (req) => {
       agreement_version: job.agreement_version,
       supplier_terms_version: job.supplier_terms_version,
     };
-    const response = await fetch(`${url}/functions/v1/connect-supplier-onboarding`, {
+    const { data: before } = await admin
+      .from('supplier_profiles')
+      .select('verification_status, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, business_verified_email_sent_at')
+      .eq('id', supplierId)
+      .maybeSingle();
+    const beforeDue = [
+      ...supplierDue(before?.connect_requirements_currently_due),
+      ...supplierDue(before?.connect_requirements_past_due),
+    ];
+    const alreadyProvisioned =
+      Boolean(before?.stripe_connected_account_id) &&
+      before?.connect_details_submitted === true &&
+      before?.connect_payouts_enabled === true &&
+      String(before?.connect_onboarding_status ?? '').toLowerCase() === 'complete' &&
+      !String(before?.connect_disabled_reason ?? '').trim() &&
+      beforeDue.length === 0;
+    const response = alreadyProvisioned
+      ? new Response(JSON.stringify({ success: true, remaining: [] }), { status: 200 })
+      : await fetch(`${url}/functions/v1/connect-supplier-onboarding`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${serviceKey}`,
@@ -128,7 +147,7 @@ serve(async (req) => {
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     const { data: profile } = await admin
       .from('supplier_profiles')
-      .select('verification_status, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, display_name')
+      .select('verification_status, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, display_name, business_verified_email_sent_at')
       .eq('id', supplierId)
       .maybeSingle();
     const due = [
@@ -151,12 +170,15 @@ serve(async (req) => {
       stripeComplete,
       traverionVerified: String(profile?.verification_status ?? '').toLowerCase() === 'verified',
     });
-    let emailSentAt = job.verification_email_sent_at ?? null;
+    let emailSentAt = job.verification_email_sent_at ?? profile?.business_verified_email_sent_at ?? null;
     if (outcome.sendVerificationEmail && !emailSentAt) {
       const { data: authUser } = await admin.auth.admin.getUserById(supplierId);
       const email = authUser?.user?.email?.trim();
       if (email) {
-        const name = String(profile?.display_name ?? 'your business').trim() || 'your business';
+        const message = verificationConfirmationEmail(
+          String(profile?.display_name ?? ''),
+          Deno.env.get('PARTNER_PORTAL_URL') ?? 'https://partner.traverion.com/partner'
+        );
         const queued = await enqueueTransactionalEmail(admin, {
           idempotencyKey: verificationEmailIdempotencyKey(supplierId),
           channel: 'supplier',
@@ -167,12 +189,19 @@ serve(async (req) => {
           payload: {
             from: Deno.env.get('SUPPLIER_EMAIL_FROM') ?? 'Traverion <no-reply@traverion.com>',
             to: [email],
-            subject: 'Your Traverion account is verified',
-            text: `Your ${name} account has been verified. You can continue in the partner dashboard. Payouts stay subject to Traverion’s payout controls.`,
-            html: `<p>Your ${name} account has been verified.</p><p>You can continue in the partner dashboard. Payouts stay subject to Traverion’s payout controls.</p>`,
+            subject: message.subject,
+            text: message.text,
+            html: message.html,
           },
         });
-        if (queued.ok) emailSentAt = new Date().toISOString();
+        if (queued.ok) {
+          emailSentAt = new Date().toISOString();
+          await admin
+            .from('supplier_profiles')
+            .update({ business_verified_email_sent_at: emailSentAt })
+            .eq('id', supplierId)
+            .is('business_verified_email_sent_at', null);
+        }
       }
     }
     const status = outcome.sendVerificationEmail && !emailSentAt ? 'waiting' : outcome.status;

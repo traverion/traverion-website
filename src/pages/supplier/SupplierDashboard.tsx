@@ -393,6 +393,12 @@ export default function SupplierDashboard() {
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [reloadDashboard]);
 
+  useEffect(() => {
+    if ((profile?.verification_status ?? '').trim().toLowerCase() !== 'pending') return;
+    const timer = window.setInterval(() => void reloadDashboard(), 15000);
+    return () => window.clearInterval(timer);
+  }, [profile?.verification_status, reloadDashboard]);
+
   const todayDepartures = useMemo(() => {
     const nowMs = Date.now();
     return supplierBookings
