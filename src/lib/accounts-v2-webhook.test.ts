@@ -69,6 +69,30 @@ describe('Accounts v2 webhook lifecycle', () => {
     expect(current.connect_requirements_currently_due).toEqual([]);
     expect(stalePayloadRequirements).toContain('identity.business_details.registered_name');
     expect(current.connect_onboarding_status).toBe('complete');
+    const cleared = applyAuthoritativeV2Status(
+      mirrorConnectAccount({
+        id: 'acct_test',
+        type: 'none',
+        livemode: true,
+        payouts_enabled: false,
+        charges_enabled: false,
+        details_submitted: false,
+        country: 'FI',
+        capabilities: { transfers: 'inactive', card_payments: null },
+        requirements: { currently_due: ['tos_acceptance.date'], past_due: ['tos_acceptance.ip'], disabled_reason: 'requirements.past_due' },
+      }),
+      {
+        livemode: true,
+        requirements: { entries: [] },
+        configuration: {
+          recipient: { capabilities: { stripe_balance: { stripe_transfers: { status: 'active' } } } },
+        },
+      }
+    );
+    expect(cleared.connect_onboarding_status).toBe('complete');
+    expect(cleared.connect_details_submitted).toBe(true);
+    expect(cleared.connect_payouts_enabled).toBe(true);
+    expect(cleared.connect_disabled_reason).toBeNull();
     expect(
       connectCanReceiveTransfers({ ...current, stripe_transfers_status: 'active', require_live: true })
     ).toBe(false);

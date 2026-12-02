@@ -86,21 +86,23 @@ export function applyAuthoritativeV2Status(
     typeof account.livemode === 'boolean' ? account.livemode : mirror.connect_account_livemode;
   const rejected =
     closed || /rejected|listed/i.test(mirror.connect_disabled_reason ?? '');
+  const noOpenRequirements = pastDue.length === 0 && currentlyDue.length === 0 && buckets.pending.length === 0;
   let status = mirror.connect_onboarding_status;
   if (rejected) status = 'rejected';
   else if (pastDue.length > 0 || currentlyDue.length > 0) status = 'restricted';
   else if (buckets.pending.length > 0) status = 'pending';
   else if (transfers !== 'active') status = 'restricted';
-  else if (mirror.connect_details_submitted) status = 'complete';
+  else if (noOpenRequirements && transfers === 'active') status = 'complete';
   const payoutsEnabled = !closed && transfers === 'active' && status === 'complete';
   return {
     ...mirror,
     connect_account_livemode: livemode,
+    connect_details_submitted: status === 'complete' ? true : mirror.connect_details_submitted,
     connect_requirements_currently_due: [...currentlyDue],
     connect_requirements_past_due: [...pastDue],
     connect_payouts_enabled: payoutsEnabled,
     connect_onboarding_status: status,
-    connect_disabled_reason: closed ? 'account_closed' : mirror.connect_disabled_reason,
+    connect_disabled_reason: closed ? 'account_closed' : noOpenRequirements ? null : mirror.connect_disabled_reason,
     connect_last_synced_at: nowIso,
     payout_rail: payoutsEnabled ? 'stripe_connect' : 'manual_iban',
   };
