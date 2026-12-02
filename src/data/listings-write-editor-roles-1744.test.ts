@@ -15,6 +15,15 @@ describe('Phase 1744: listings writes require editor team roles', () => {
     expect(sql).toContain('for delete');
   });
 
+  it('partner listing list loads the fields publish and duplicate need', () => {
+    const src = readFileSync(resolve(__dirname, 'supabase-listings.ts'), 'utf8');
+    const list = src.slice(src.indexOf('export async function fetchMyListings'), src.indexOf('export type ListingSaveResult'));
+    for (const column of ['description', 'includes', 'excludes', 'itinerary', 'group_size', 'cancellation_policy', 'listing_extras']) {
+      expect(list).toContain(column);
+    }
+    expect(list).toContain(".eq('supplier_id', ownerSupplierId)");
+  });
+
   it('deleteListing fails closed on zero-row RLS', () => {
     const src = readFileSync(resolve(__dirname, 'supabase-listings.ts'), 'utf8');
     expect(src).toContain('Phase 1744');

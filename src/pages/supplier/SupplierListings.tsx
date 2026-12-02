@@ -1123,7 +1123,7 @@ export default function SupplierListings() {
     if (publishingId) return false;
     if (newStatus === 'published' && !canPostNewListing) {
       setError(
-        'Publishing needs business verification and payout verification (IBAN + BIC) approved by Traverion. Check Settings.'
+        'Publishing needs a verified business and an enabled payout account. Check Settings.'
       );
       return false;
     }
@@ -1335,7 +1335,7 @@ export default function SupplierListings() {
               !canEditListings
                 ? 'Your role can view listings but cannot add new ones.'
                 : !canPostNewListing
-                  ? 'You can draft listings now. Publishing requires Traverion-approved business and payout verification.'
+                  ? 'You can draft listings now. Publishing requires a verified business and an enabled payout account.'
                   : undefined
             }
             className="tv-btn-primary w-full md:w-auto inline-flex items-center gap-1.5"

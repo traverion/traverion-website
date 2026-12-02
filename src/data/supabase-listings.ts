@@ -492,7 +492,7 @@ export async function fetchMyListings(supplierId: string): Promise<TourPackage[]
     const { data, error } = await client
       .from('listings')
       .select(
-        'id, supplier_id, title, destination, duration, style, start_location, end_location, price_starting_from, price_currency, category, tour_type, validity, image, city, region, country, tags, status, cancellation_policy, meeting_point, pickup_instructions, default_start_time, pickup_window_minutes_before_min, pickup_window_minutes_before_max, experience_start_style, dropoff_mode, dropoff_location, experience_language, experience_kind, listing_subtitle, listing_extras, created_at, updated_at, rating, reviews, is_popular, group_size, best_time, difficulty'
+        'id, supplier_id, title, destination, duration, style, start_location, end_location, price_starting_from, price_currency, category, tour_type, validity, image, description, highlights, includes, excludes, itinerary, city, region, country, tags, status, cancellation_policy, meeting_point, pickup_instructions, default_start_time, pickup_window_minutes_before_min, pickup_window_minutes_before_max, experience_start_style, dropoff_mode, dropoff_location, experience_language, experience_kind, listing_subtitle, listing_extras, created_at, updated_at, rating, reviews, is_popular, group_size, best_time, difficulty'
       )
       .eq('supplier_id', ownerSupplierId)
       .order('created_at', { ascending: false });
