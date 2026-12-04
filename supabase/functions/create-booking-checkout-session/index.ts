@@ -1866,12 +1866,26 @@ serve(async (req) => {
       return json({ success: false, error: 'Checkout created but booking update failed' }, 500);
     }
 
-    // Commercial V1: freeze supplier terms at checkout so mid-checkout plan changes
-    // cannot mutate this booking's economics at payment settle.
+    // Freeze terms before the traveler can pay. A missing plan must not open a charge
+    // that would later settle at zero commission.
     try {
-      await admin.rpc('freeze_booking_commercial_terms', { p_booking_id: targetBookingId });
+      const frozen = await admin.rpc('freeze_booking_commercial_terms', { p_booking_id: targetBookingId });
+      const freezeRow = (Array.isArray(frozen.data) ? frozen.data[0] : frozen.data) as { ok?: boolean } | null;
+      if (frozen.error || !freezeRow || freezeRow.ok !== true) {
+        try {
+          await stripe.checkout.sessions.expire(session.id);
+        } catch {
+          // Already complete or expired.
+        }
+        return json({ success: false, error: 'This experience cannot be booked yet.' }, 409);
+      }
     } catch {
-      // Non-fatal if migration not yet applied on a given env; settle falls back at pay.
+      try {
+        await stripe.checkout.sessions.expire(session.id);
+      } catch {
+        // Already complete or expired.
+      }
+      return json({ success: false, error: 'This experience cannot be booked yet.' }, 409);
     }
 
     if ((updatedRows ?? []).length === 0) {

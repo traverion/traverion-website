@@ -80,8 +80,12 @@ describe('commercial money engine V1 — migration contracts', () => {
 });
 
 describe('commercial money engine V1 — edge + UI wiring', () => {
-  it('checkout freezes terms at session create', () => {
+  it('checkout freezes terms at session create and does not open a charge without them', () => {
     expect(checkout).toContain("rpc('freeze_booking_commercial_terms'");
+    const tourFreeze = checkout.slice(checkout.lastIndexOf("rpc('freeze_booking_commercial_terms'"));
+    expect(tourFreeze).toContain('freezeRow.ok !== true');
+    expect(tourFreeze).toContain('checkout.sessions.expire');
+    expect(tourFreeze).not.toContain('settle falls back at pay');
   });
 
   it('admin edge exposes commercial + payout prep actions', () => {
