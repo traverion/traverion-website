@@ -1,14 +1,16 @@
 /**
- * Partner shell access gate: early PostgREST reads after password login can
- * transiently return empty (cold JWT / auth header lag). Blocking too quickly
- * signs real partners out and bounces them to /login.
+ * Partner shell access gate: one PostgREST read after password login can
+ * transiently return empty (cold JWT / auth header lag). A single false does
+ * not sign a partner out. A second false, or two reads that error, ends on
+ * the login or the retry screen. A long retry loop turns a slow database
+ * into a spinner that lasts minutes.
  */
 
 /** Consecutive definitive `false` portal-access reads before treating as blocked. */
-export const PARTNER_PORTAL_ACCESS_FALSE_STREAK_TO_BLOCK = 6;
+export const PARTNER_PORTAL_ACCESS_FALSE_STREAK_TO_BLOCK = 2;
 
 /** Minimum 0-based attempt index before a false streak may block. */
-export const PARTNER_PORTAL_ACCESS_MIN_ATTEMPT_TO_BLOCK = 5;
+export const PARTNER_PORTAL_ACCESS_MIN_ATTEMPT_TO_BLOCK = 1;
 
 export function partnerPortalAccessFalseShouldBlock(params: {
   falseStreak: number;

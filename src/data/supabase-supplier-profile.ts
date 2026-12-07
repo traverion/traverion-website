@@ -1,5 +1,6 @@
 import { REGISTRATION_DOCUMENT_MAX_BYTES } from '../lib/onboarding-document';
 import { supabase } from '../lib/supabase';
+import { supplierProfileAccess } from '../lib/supplierPortalAccess';
 import { normalizePhoneNumber } from '../lib/phoneNormalize';
 import { createInflightCache } from '../lib/inflight-dedupe';
 import { resolveSupplierId } from './supabase-supplier-team';
@@ -440,6 +441,13 @@ export async function ensureSupplierProfile(
   }
 ): Promise<{ success: boolean; error?: string }> {
   if (!supabase) return { success: false, error: 'Supabase not configured' };
+  const access = await supplierProfileAccess(supabase, userId);
+  if (access === 'archived') {
+    return { success: false, error: 'This partner account was closed.' };
+  }
+  if (access === 'unknown') {
+    return { success: false, error: 'Could not check the partner account. Try again.' };
+  }
   const normalizedCompanyName = payload?.company_legal_name?.trim() || null;
   // Brand (display_name) stays separate from legal name — do not fall back across fields.
   const normalizedDisplayName = payload?.display_name?.trim() || null;

@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback } from 'react';
 import { User } from '@supabase/supabase-js';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, SUPABASE_AUTH_INIT_DEADLINE_MS } from '../lib/supabase';
 import { clearSupabaseAuthStorage } from '../lib/clearSupabaseAuthStorage';
 
 export type SupplierUser = User | { id: string; email?: string };
@@ -30,15 +30,17 @@ export function SupplierAuthProvider({ children }: { children: React.ReactNode }
       setLoading(false);
       return;
     }
+    const stopSkeleton = window.setTimeout(() => setLoading(false), SUPABASE_AUTH_INIT_DEADLINE_MS);
     supabase.auth
       .getSession()
       .then(({ data: { session } }) => {
         setUser(session?.user ?? null);
       })
       .catch(() => {
-        setUser(null);
+        setUser((current) => current);
       })
       .finally(() => {
+        window.clearTimeout(stopSkeleton);
         setLoading(false);
       });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
@@ -51,7 +53,10 @@ export function SupplierAuthProvider({ children }: { children: React.ReactNode }
       }
       setUser(next);
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      window.clearTimeout(stopSkeleton);
+      subscription.unsubscribe();
+    };
   }, [isSupabase]);
 
   const signOut = useCallback(async () => {

@@ -11,14 +11,23 @@ const anonKey = import.meta.env.VITE_SUPABASE_ANON_KEY as string | undefined;
 export const SUPABASE_FETCH_TIMEOUT_MS = 12_000;
 
 /**
- * supabase-js asks for the auth lock with no timeout (`-1`). Another partner tab
- * that still holds that lock leaves `getSession()` pending, so the partner shell
- * stays on the skeleton. Wait briefly, then continue without the lock.
+ * supabase-js asks for the auth lock with no timeout (`-1`). Another tab that
+ * still holds the lock leaves `getSession()` pending. Wait until a stalled
+ * holder should have hit the fetch deadline, then continue once. Starting a
+ * second refresh while the holder is still inside the request duplicates token
+ * refreshes.
  */
-export const SUPABASE_AUTH_LOCK_MS = 3_000;
+export const SUPABASE_AUTH_LOCK_MS = SUPABASE_FETCH_TIMEOUT_MS + 500;
+
+/** Skeleton must clear even when session restoration never settles. */
+export const SUPABASE_AUTH_INIT_DEADLINE_MS = SUPABASE_FETCH_TIMEOUT_MS + 2_000;
 
 function isIllegalLockInvocation(err: unknown): boolean {
   return err instanceof TypeError && /illegal invocation/i.test(err.message);
+}
+
+function isAbandonedAuthLock(err: unknown): boolean {
+  return err instanceof Error && err.message === 'auth-lock-abandoned';
 }
 
 export async function supabaseAuthLock<R>(
@@ -32,32 +41,74 @@ export async function supabaseAuthLock<R>(
   if (!locks?.request) return fn();
 
   const abort = new AbortController();
-  let acquired = false;
+  // One refresh if the lock wait and the lock callback both try to run `fn`.
+  let pending: Promise<R> | null = null;
+  const once = () => {
+    if (!pending) pending = Promise.resolve().then(fn);
+    return pending;
+  };
+
   const timer = setTimeout(() => {
-    if (!acquired) abort.abort();
+    if (!pending) abort.abort();
   }, SUPABASE_AUTH_LOCK_MS);
 
+  let rejectAbandoned: (err: Error) => void = () => {};
+  const abandoned = new Promise<never>((_, reject) => {
+    rejectAbandoned = reject;
+  });
+  const abandonTimer = setTimeout(() => {
+    rejectAbandoned(new Error('auth-lock-abandoned'));
+  }, SUPABASE_AUTH_LOCK_MS + 250);
+
+  let run: Promise<R>;
   try {
-    return await locks.request(name, { mode: 'exclusive', signal: abort.signal }, async () => {
-      acquired = true;
+    run = locks.request(name, { mode: 'exclusive', signal: abort.signal }, async () => {
       clearTimeout(timer);
-      return fn();
+      clearTimeout(abandonTimer);
+      return once();
     });
   } catch (err) {
-    if (abort.signal.aborted || isIllegalLockInvocation(err)) return fn();
+    clearTimeout(timer);
+    clearTimeout(abandonTimer);
+    if (isIllegalLockInvocation(err)) return once();
+    throw err;
+  }
+
+  try {
+    return await Promise.race([run, abandoned]);
+  } catch (err) {
+    if (abort.signal.aborted || isAbandonedAuthLock(err) || isIllegalLockInvocation(err)) return once();
     throw err;
   } finally {
     clearTimeout(timer);
+    clearTimeout(abandonTimer);
   }
 }
 
-function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
   const controller = new AbortController();
-  const timer = setTimeout(() => controller.abort(), SUPABASE_FETCH_TIMEOUT_MS);
   const parent = init?.signal;
   if (parent?.aborted) controller.abort();
   else parent?.addEventListener('abort', () => controller.abort(), { once: true });
-  return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
+
+  // Abort alone does not settle when the browser ignores the signal. A deadline
+  // still rejects so auth restoration and PostgREST cannot pin a loading screen.
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      controller.abort();
+      reject(new DOMException(`Supabase request timed out after ${SUPABASE_FETCH_TIMEOUT_MS}ms`, 'AbortError'));
+    }, SUPABASE_FETCH_TIMEOUT_MS);
+    fetch(input, { ...init, signal: controller.signal }).then(
+      (response) => {
+        clearTimeout(timer);
+        resolve(response);
+      },
+      (err: unknown) => {
+        clearTimeout(timer);
+        reject(err);
+      }
+    );
+  });
 }
 
 export const supabase =

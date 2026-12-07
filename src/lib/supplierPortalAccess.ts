@@ -1,15 +1,47 @@
 import type { SupabaseClient } from '@supabase/supabase-js';
 
 /**
- * Partner portal routes are only for users with a `supplier_profiles` row.
+ * Partner portal routes are only for users with an active `supplier_profiles` row.
  * Travelers use the main site + `consumer_profiles`; they must not see the supplier shell.
- *
- * @returns `true` / `false` when the query succeeds; `null` on error (do not treat as “no profile”).
+ * An archived row is a closed partner account, not a missing one — callers must not
+ * recreate it with an upsert.
+ */
+
+export type SupplierProfileAccess = 'active' | 'archived' | 'missing' | 'unknown';
+
+export function classifySupplierProfileAccess(
+  row: { archived_at?: string | null } | null,
+  hadError: boolean
+): SupplierProfileAccess {
+  if (hadError) return 'unknown';
+  if (!row) return 'missing';
+  if (row.archived_at) return 'archived';
+  return 'active';
+}
+
+export async function supplierProfileAccess(
+  client: SupabaseClient,
+  userId: string
+): Promise<SupplierProfileAccess> {
+  const { data, error } = await client
+    .from('supplier_profiles')
+    .select('id, archived_at')
+    .eq('id', userId)
+    .maybeSingle();
+  return classifySupplierProfileAccess(
+    data as { archived_at?: string | null } | null,
+    Boolean(error)
+  );
+}
+
+/**
+ * @returns `true` for an active supplier row, `false` when missing or archived,
+ * `null` on error (do not treat a transport failure as “no profile”).
  */
 export async function userHasSupplierProfile(client: SupabaseClient, userId: string): Promise<boolean | null> {
-  const { data, error } = await client.from('supplier_profiles').select('id').eq('id', userId).maybeSingle();
-  if (error) return null;
-  return data != null;
+  const access = await supplierProfileAccess(client, userId);
+  if (access === 'unknown') return null;
+  return access === 'active';
 }
 
 /**
@@ -38,9 +70,11 @@ export async function userCanAccessPartnerPortal(
   client: SupabaseClient,
   userId: string
 ): Promise<boolean | null> {
-  const profile = await userHasSupplierProfile(client, userId);
-  if (profile === true) return true;
-  if (profile === null) return null;
+  const access = await supplierProfileAccess(client, userId);
+  if (access === 'active') return true;
+  if (access === 'unknown') return null;
+  // A closed supplier row must not fall through to team membership or a new profile.
+  if (access === 'archived') return false;
   return userIsSupplierTeamMember(client, userId);
 }
 

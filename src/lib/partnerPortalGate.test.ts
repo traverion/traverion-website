@@ -7,8 +7,8 @@ import {
 } from './partnerPortalGate';
 
 describe('partnerPortalGate', () => {
-  it('Phase 1857: does not block on the first two cold false reads', () => {
-    expect(partnerPortalAccessFalseShouldBlock({ falseStreak: 2, attempt: 1 })).toBe(false);
+  it('does not block on a single cold false read', () => {
+    expect(partnerPortalAccessFalseShouldBlock({ falseStreak: 1, attempt: 0 })).toBe(false);
     expect(
       partnerPortalAccessFalseShouldBlock({
         falseStreak: PARTNER_PORTAL_ACCESS_FALSE_STREAK_TO_BLOCK - 1,
@@ -17,7 +17,7 @@ describe('partnerPortalGate', () => {
     ).toBe(false);
   });
 
-  it('Phase 1857: blocks only after sustained false streak', () => {
+  it('blocks on the second consecutive false read', () => {
     expect(
       partnerPortalAccessFalseShouldBlock({
         falseStreak: PARTNER_PORTAL_ACCESS_FALSE_STREAK_TO_BLOCK,

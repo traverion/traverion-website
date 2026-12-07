@@ -54,8 +54,8 @@ import { inventoryFamilyFromListing } from '../../lib/inventory';
 import { BRAND_LOGO_SRC } from '../../lib/brandAssets';
 import {
   supplierOwnsAnyListing,
+  supplierProfileAccess,
   userCanAccessPartnerPortal,
-  userHasSupplierProfile,
 } from '../../lib/supplierPortalAccess';
 import {
   partnerPortalAccessFalseShouldBlock,
@@ -422,9 +422,10 @@ export default function SupplierLayout() {
      */
     const tryRepairPartnerProfileRow = async () => {
       if (stale()) return;
-      const exists = await userHasSupplierProfile(client, uid);
+      const access = await supplierProfileAccess(client, uid);
       if (stale()) return;
-      if (exists === true) return;
+      // Active, closed, and unreadable rows must not be upserted.
+      if (access !== 'missing') return;
 
       const { data: freshAuth } = await client.auth.getUser();
       if (stale()) return;
@@ -461,10 +462,28 @@ export default function SupplierLayout() {
     };
 
     const run = async () => {
-      await tryRepairPartnerProfileRow();
+      const access = await supplierProfileAccess(client, uid);
+      if (stale()) return;
+      if (access === 'archived') {
+        const email = typeof partnerGateUserRef.current?.email === 'string'
+          ? partnerGateUserRef.current.email
+          : undefined;
+        setPartnerAuthFlash({
+          message: 'This partner account was closed. Register again to start a new partner account.',
+          email,
+          tab: 'signup',
+        });
+        await signOut();
+        return;
+      }
+      if (access === 'active') {
+        setPartnerProfileGate({ kind: 'resolved', forUserId: uid, allowed: true });
+        return;
+      }
+      if (access === 'missing') await tryRepairPartnerProfileRow();
 
       let falseStreak = 0;
-      const maxPasses = 14;
+      const maxPasses = 2;
       for (let attempt = 0; attempt < maxPasses && !stale(); attempt++) {
         // Phase 1201: allow team JWTs without inventing a supplier_profiles row.
         const ok = await userCanAccessPartnerPortal(client, uid);
@@ -475,39 +494,27 @@ export default function SupplierLayout() {
         }
         if (ok === false) {
           falseStreak += 1;
-          // Phase 1857: cold JWT / auth-header lag can yield empty RLS reads right
-          // after password login. Require a sustained false streak before blocking
-          // (previously falseStreak>=2 && attempt>=1 signed real partners out).
+          // One cold false can be auth-header lag. A second false is a real block.
           if (partnerPortalAccessFalseShouldBlock({ falseStreak, attempt })) {
-            await tryRepairPartnerProfileRow();
-            const afterRepair = await userCanAccessPartnerPortal(client, uid);
-            if (stale()) return;
-            if (afterRepair === true) {
-              setPartnerProfileGate({ kind: 'resolved', forUserId: uid, allowed: true });
-              return;
-            }
             setPartnerProfileGate({ kind: 'resolved', forUserId: uid, allowed: false });
             return;
           }
         } else {
           falseStreak = 0;
         }
-        await new Promise((r) => setTimeout(r, 120 + attempt * 55));
+        if (attempt < maxPasses - 1) {
+          await new Promise((r) => setTimeout(r, 250));
+        }
       }
       if (stale()) return;
-      await tryRepairPartnerProfileRow();
-      const last = await userCanAccessPartnerPortal(client, uid);
-      if (stale()) return;
-      if (last === true) setPartnerProfileGate({ kind: 'resolved', forUserId: uid, allowed: true });
-      else if (last === false) setPartnerProfileGate({ kind: 'resolved', forUserId: uid, allowed: false });
-      else setPartnerProfileGate({ kind: 'failed', forUserId: uid });
+      setPartnerProfileGate({ kind: 'failed', forUserId: uid });
     };
 
     void run();
     return () => {
       cancelled = true;
     };
-  }, [user?.id, isSupabase, partnerGateRetryKey]);
+  }, [user?.id, isSupabase, partnerGateRetryKey, signOut]);
 
   const partnerGateView = (() => {
     if (!user?.id) return 'anon' as const;
@@ -734,6 +741,11 @@ export default function SupplierLayout() {
       const firstTour = listings.find((l) => inventoryFamilyFromListing(l) === 'tour');
       setOnboardingFirstTourListingId(firstTour?.id ?? null);
       if (profile?.archived_at) {
+        setPartnerAuthFlash({
+          message: 'This partner account was closed. Register again to start a new partner account.',
+          email: typeof user.email === 'string' ? user.email : undefined,
+          tab: 'signup',
+        });
         await signOut();
         return;
       }

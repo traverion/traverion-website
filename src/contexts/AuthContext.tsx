@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { User } from '@supabase/supabase-js';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, SUPABASE_AUTH_INIT_DEADLINE_MS } from '../lib/supabase';
 import { isSignUpEmailAlreadyRegistered } from '../lib/supabaseAuthHelpers';
 import { publicSiteBaseUrl } from '../lib/publicSiteUrl';
 import { fetchConsumerProfile, ensureConsumerProfile, consumerProfileEnsurePayloadFromAuthUser, normalizeConsumerPhone } from '../data/supabase-consumer-profile';
@@ -154,6 +154,7 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
       setUser(next);
     };
 
+    const stopSkeleton = window.setTimeout(() => setLoading(false), SUPABASE_AUTH_INIT_DEADLINE_MS);
     supabase.auth
       .getSession()
       .then(async ({ data: { session } }) => {
@@ -172,14 +173,26 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         setUser(null);
       })
       .finally(() => {
+        window.clearTimeout(stopSkeleton);
         setLoading(false);
       });
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
-      void applySessionUser(session?.user ?? null);
+    } = supabase.auth.onAuthStateChange((event, session) => {
+      // Profile lookups call getSession(). Doing that inside this callback runs
+      // while GoTrue still holds the auth lock during restore or refresh, so a
+      // stored session never finishes loading. Defer until the lock is free.
+      // Token refresh keeps the same user; querying supplier and consumer rows
+      // again only duplicates the work the session restore already did.
+      if (event === 'TOKEN_REFRESHED') return;
+      window.setTimeout(() => {
+        void applySessionUser(session?.user ?? null);
+      }, 0);
     });
-    return () => subscription.unsubscribe();
+    return () => {
+      window.clearTimeout(stopSkeleton);
+      subscription.unsubscribe();
+    };
   }, []);
 
   const signIn = useCallback(async (email: string, password: string) => {
