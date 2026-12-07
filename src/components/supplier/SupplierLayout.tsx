@@ -81,6 +81,7 @@ import PartnerResetPasswordPage from './PartnerResetPasswordPage';
 import { fetchConsumerProfile } from '../../data/supabase-consumer-profile';
 import { partnerSignInTravelerOnlyEmailError } from '../../lib/customerSupplierAuthMessages';
 import { setPartnerAuthFlash } from '../../lib/partnerAuthFlash';
+import { leaveStuckPartnerSession, PARTNER_AUTH_GIVE_UP_MS } from '../../lib/clearSupabaseAuthStorage';
 import { publicSiteBaseUrl } from '../../lib/publicSiteUrl';
 import ErrorState from '../ErrorState';
 import SkipLink from '../SkipLink';
@@ -139,15 +140,40 @@ function PartnerSectionFallback() {
 }
 
 function PartnerBusyScreen({ label }: { label: string }) {
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    const show = window.setTimeout(() => setStalled(true), 6_000);
+    const leave = window.setTimeout(() => leaveStuckPartnerSession(), PARTNER_AUTH_GIVE_UP_MS);
+    return () => {
+      window.clearTimeout(show);
+      window.clearTimeout(leave);
+    };
+  }, []);
+  if (stalled) {
+    return (
+      <div className="min-h-screen bg-paper flex items-center justify-center px-4">
+        <ErrorState
+          title="This is taking too long"
+          body="Your partner session did not finish loading. Sign in again to continue."
+          retry={{ label: 'Go to sign in', onClick: leaveStuckPartnerSession }}
+          extra={
+            <button type="button" className="tv-btn-ghost" onClick={() => window.location.reload()}>
+              Reload
+            </button>
+          }
+        />
+      </div>
+    );
+  }
   return (
     <div className="partner-busy-screen min-h-screen" aria-busy="true" aria-label={label}>
-      <p className="sr-only">{label}</p>
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-10 pb-16">
         <div className="inline-flex items-center gap-2 rounded-md bg-finland/10 px-3 py-2 ring-1 ring-finland/15">
           <div className="h-6 w-6 rounded-md bg-finland/25 animate-pulse" aria-hidden />
           <div className="h-3 w-24 rounded bg-black/[0.06] animate-pulse" aria-hidden />
         </div>
-        <div className="mt-10 max-w-xl">
+        <p className="mt-8 text-sm text-ink-muted">{label}</p>
+        <div className="mt-6 max-w-xl">
           <div className="h-10 w-56 max-w-full rounded-md bg-black/[0.06] animate-pulse" />
           <div className="mt-3 h-4 w-72 max-w-full rounded bg-black/[0.04] animate-pulse" />
         </div>
@@ -480,6 +506,10 @@ export default function SupplierLayout() {
         setPartnerProfileGate({ kind: 'resolved', forUserId: uid, allowed: true });
         return;
       }
+      if (access === 'unknown') {
+        setPartnerProfileGate({ kind: 'failed', forUserId: uid });
+        return;
+      }
       if (access === 'missing') await tryRepairPartnerProfileRow();
 
       let falseStreak = 0;
@@ -500,7 +530,8 @@ export default function SupplierLayout() {
             return;
           }
         } else {
-          falseStreak = 0;
+          setPartnerProfileGate({ kind: 'failed', forUserId: uid });
+          return;
         }
         if (attempt < maxPasses - 1) {
           await new Promise((r) => setTimeout(r, 250));

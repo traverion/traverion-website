@@ -1,5 +1,6 @@
 import { useState, useEffect, useLayoutEffect, useCallback, lazy, Suspense } from 'react';
 import { ChunkLoadErrorBoundary } from './components/ChunkLoadErrorBoundary';
+import { leaveStuckPartnerSession, PARTNER_AUTH_GIVE_UP_MS } from './lib/clearSupabaseAuthStorage';
 import UnifiedHeader from './components/UnifiedHeader';
 import Footer from './components/Footer';
 import SkipLink from './components/SkipLink';
@@ -107,9 +108,36 @@ const SupplierLayout = lazy(() => import('./components/supplier/SupplierLayout')
 const Home = lazy(() => import('./pages/Home'));
 
 function PartnerRouteFallback() {
+  const [stalled, setStalled] = useState(false);
+  useEffect(() => {
+    const show = window.setTimeout(() => setStalled(true), 6_000);
+    const leave = window.setTimeout(() => leaveStuckPartnerSession(), PARTNER_AUTH_GIVE_UP_MS);
+    return () => {
+      window.clearTimeout(show);
+      window.clearTimeout(leave);
+    };
+  }, []);
+  if (stalled) {
+    return (
+      <div className="min-h-screen bg-paper flex items-center justify-center px-4">
+        <div className="max-w-md text-center">
+          <h1 className="font-sans text-xl font-bold tracking-tight">This page did not finish loading</h1>
+          <p className="mt-2 text-sm text-ink-muted">Sign in again, or reload the latest version.</p>
+          <div className="mt-6 flex flex-wrap items-center justify-center gap-3">
+            <button type="button" className="tv-btn-primary" onClick={leaveStuckPartnerSession}>
+              Go to sign in
+            </button>
+            <button type="button" className="tv-btn-ghost" onClick={() => window.location.reload()}>
+              Reload
+            </button>
+          </div>
+        </div>
+      </div>
+    );
+  }
   return (
-    <div className="min-h-screen bg-paper" aria-busy="true" aria-label="Loading">
-      <p className="sr-only">Loading</p>
+    <div className="min-h-screen bg-paper" aria-busy="true" aria-label="Loading partner workspace">
+      <p className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-10 text-sm text-ink-muted">Loading partner workspace</p>
       <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-10 pb-16">
         <div className="inline-flex items-center gap-2 rounded-2xl bg-finland/10 px-3 py-2 ring-1 ring-finland/15">
           <div className="h-6 w-6 rounded-md bg-finland/25 animate-pulse" aria-hidden />

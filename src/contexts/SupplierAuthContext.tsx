@@ -1,7 +1,12 @@
-import { createContext, useContext, useEffect, useState, useCallback } from 'react';
+import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
 import { User } from '@supabase/supabase-js';
-import { supabase, isSupabaseConfigured, SUPABASE_AUTH_INIT_DEADLINE_MS } from '../lib/supabase';
-import { clearSupabaseAuthStorage } from '../lib/clearSupabaseAuthStorage';
+import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import {
+  clearSupabaseAuthStorage,
+  consumeAbandonedPartnerSession,
+  leaveStuckPartnerSession,
+  PARTNER_AUTH_GIVE_UP_MS,
+} from '../lib/clearSupabaseAuthStorage';
 
 export type SupplierUser = User | { id: string; email?: string };
 
@@ -18,8 +23,13 @@ export function SupplierAuthProvider({ children }: { children: React.ReactNode }
   const [user, setUser] = useState<SupplierUser | null>(null);
   const [loading, setLoading] = useState(true);
   const isSupabase = isSupabaseConfigured();
+  const abandonedRef = useRef(false);
 
   useEffect(() => {
+    if (consumeAbandonedPartnerSession()) {
+      setUser(null);
+      setLoading(false);
+    }
     if (!isSupabase) {
       localStorage.removeItem('supplier_authenticated');
       setUser(null);
@@ -30,20 +40,34 @@ export function SupplierAuthProvider({ children }: { children: React.ReactNode }
       setLoading(false);
       return;
     }
-    const stopSkeleton = window.setTimeout(() => setLoading(false), SUPABASE_AUTH_INIT_DEADLINE_MS);
+    // A hung refresh must not stay on the skeleton, and it must not be treated as
+    // "signed out" while the token is still stored — that sends /partner to /login
+    // and the late session sends it back.
+    const giveUp = window.setTimeout(() => {
+      if (abandonedRef.current) return;
+      abandonedRef.current = true;
+      setUser(null);
+      setLoading(false);
+      leaveStuckPartnerSession();
+    }, PARTNER_AUTH_GIVE_UP_MS);
     supabase.auth
       .getSession()
       .then(({ data: { session } }) => {
+        if (abandonedRef.current) return;
+        window.clearTimeout(giveUp);
         setUser(session?.user ?? null);
       })
       .catch(() => {
-        setUser((current) => current);
+        if (abandonedRef.current) return;
+        setUser(null);
       })
       .finally(() => {
-        window.clearTimeout(stopSkeleton);
+        if (abandonedRef.current) return;
+        window.clearTimeout(giveUp);
         setLoading(false);
       });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
+      if (abandonedRef.current) return;
       const next = session?.user ?? null;
       // Token refresh on tab focus creates a new User object reference; keeping the prior reference
       // avoids re-running every partner effect that depends on `user` (listings/dashboard refetch "refresh").
@@ -54,7 +78,7 @@ export function SupplierAuthProvider({ children }: { children: React.ReactNode }
       setUser(next);
     });
     return () => {
-      window.clearTimeout(stopSkeleton);
+      window.clearTimeout(giveUp);
       subscription.unsubscribe();
     };
   }, [isSupabase]);
