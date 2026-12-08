@@ -29,9 +29,17 @@ import {
   beginAuthTransition,
   cancelAuthTransition,
   checkEmailAuthTransition,
+  dismissAuthTransition,
   failAuthTransition,
+  peekAuthTransition,
   succeedAuthTransition,
 } from '../../lib/auth-transition';
+import {
+  PARTNER_CLOSED_ACCOUNT_STILL_OWNS_EMAIL,
+  PARTNER_PROFILE_NOT_SAVED_REMOVED,
+  PARTNER_PROFILE_NOT_SAVED_SIGN_IN,
+  partnerSignupFailureField,
+} from '../../lib/partnerSignupFailure';
 import { clearLoginHandoff, rememberLoginHandoff, takeLoginHandoff } from '../../lib/login-handoff';
 import { confirmationResendRemainingMs, startConfirmationResendCooldown } from '../../lib/confirmation-resend';
 import { softPushPathIfChanged } from '../../lib/authNavigation';
@@ -160,11 +168,20 @@ export default function SupplierAuth({
     onModeChange?.('signin');
   };
 
+  const showFormError = (transitionId: number, fields: SupplierFieldErrors) => {
+    const current = peekAuthTransition();
+    if (current?.id === transitionId) {
+      if (current.phase === 'pending') cancelAuthTransition(transitionId);
+      else dismissAuthTransition();
+    }
+    setFieldErrors(fields);
+  };
+
   const mapAuthError = (message: string): string => {
     if (message.startsWith(DUPLICATE_TRAVERION_EMAIL_MESSAGE_PREFIX)) return message;
     const m = message.toLowerCase();
-    if (m.includes('not configured') || m.includes('unavailable')) {
-      return 'Supplier authentication is currently unavailable. Please try again shortly.';
+    if (m.includes('not configured') || m.includes('unavailable') || m.includes('did not respond')) {
+      return partnerSignupFailureField(message).message;
     }
     if (m.includes('already registered') || m.includes('already been registered') || m.includes('user already exists')) {
       return partnerSignUpDuplicateEmailMessage(`${publicSiteBaseUrl()}/log-in`);
@@ -190,7 +207,7 @@ export default function SupplierAuth({
     if (m.includes('email not confirmed')) {
       return 'Please confirm your email before signing in.';
     }
-    return 'Something went wrong. Check your details and try again.';
+    return partnerSignupFailureField(message).message;
   };
 
   /** Map Supabase / server messages to the most relevant field (avoid generic banner-only errors). */
@@ -286,30 +303,129 @@ export default function SupplierAuth({
             title: 'Creating your account...',
             message: 'Setting up your partner account.',
           });
-          const { data, error: err } = await supabase.auth.signUp({
-            email: normalizedEmail,
-            password,
-            options: {
-              emailRedirectTo: partnerPortalAuthRedirectUrl(PARTNER_EMAIL_VERIFIED_PATH),
-              data: {
-                traverion_product: 'partner',
-                supplier_business_name: cleanBrandName,
-                ...(cleanPhoneNumber ? { supplier_phone: cleanPhoneNumber } : {}),
-              },
-            },
-          });
-          if (err) {
-            const fields = serverMessageToFields(err.message);
-            setFieldErrors(fields);
-            failAuthTransition(transitionId, fields.form || fields.email || mapAuthError(err.message));
+          let data: Awaited<ReturnType<NonNullable<typeof supabase>['auth']['signUp']>>['data'];
+          let err: Awaited<ReturnType<NonNullable<typeof supabase>['auth']['signUp']>>['error'];
+          try {
+            const raced = await Promise.race([
+              supabase.auth.signUp({
+                email: normalizedEmail,
+                password,
+                options: {
+                  emailRedirectTo: partnerPortalAuthRedirectUrl(PARTNER_EMAIL_VERIFIED_PATH),
+                  data: {
+                    traverion_product: 'partner',
+                    supplier_business_name: cleanBrandName,
+                    ...(cleanPhoneNumber ? { supplier_phone: cleanPhoneNumber } : {}),
+                  },
+                },
+              }),
+              new Promise<never>((_, reject) => {
+                window.setTimeout(() => reject(new Error('ACCOUNT_SERVICE_TIMEOUT')), 25_000);
+              }),
+            ]);
+            data = raced.data;
+            err = raced.error;
+          } catch (timeoutErr) {
+            const mapped = partnerSignupFailureField(
+              timeoutErr instanceof Error ? timeoutErr.message : 'ACCOUNT_SERVICE_TIMEOUT'
+            );
+            showFormError(transitionId, { [mapped.field]: mapped.message });
             return;
           }
-          if (isSignUpEmailAlreadyRegistered(data.user)) {
-            const duplicate = partnerSignUpDuplicateEmailMessage(`${publicSiteBaseUrl()}/log-in`);
-            setFieldErrors({ email: duplicate });
-            failAuthTransition(transitionId, duplicate);
-            clearConfirmationUi();
-            setMode('signin');
+          if (err) {
+            const mapped = partnerSignupFailureField(err.message);
+            showFormError(transitionId, { [mapped.field]: mapped.message });
+            return;
+          }
+          const openPartnerProfile = async (userId: string, existingTraveler: boolean) => {
+            if (!supabase) return;
+            const ensured = await ensureSupplierProfile(userId, {
+              display_name: cleanBrandName,
+              contact_phone: cleanPhoneNumber || null,
+            });
+            if (ensured.success) {
+              clearConfirmationUi();
+              sendSupplierWelcomeEmail(userId);
+              succeedAuthTransition(transitionId, {
+                title: 'Welcome to Traverion Partner!',
+                message: existingTraveler
+                  ? 'A partner profile was added to this email. Traveler access is unchanged.'
+                  : 'Your partner account is ready.',
+                page: 'partner',
+                navigate: onAuthenticated,
+              });
+              return;
+            }
+            let removed = false;
+            if (!existingTraveler) {
+              const { data: abandoned } = await supabase.rpc('abandon_incomplete_partner_signup');
+              removed = abandoned === true;
+            }
+            await supabase.auth.signOut();
+            const mapped = partnerSignupFailureField(ensured.error ?? 'Could not create your supplier profile.');
+            const message =
+              mapped.field === 'phoneNumber'
+                ? mapped.message
+                : removed
+                  ? PARTNER_PROFILE_NOT_SAVED_REMOVED
+                  : `${mapped.message} ${PARTNER_PROFILE_NOT_SAVED_SIGN_IN}`;
+            showFormError(transitionId, { [mapped.field]: message });
+          };
+          if (isSignUpEmailAlreadyRegistered(data.user) || (data.user && !data.session && data.user.identities?.length === 0)) {
+            const { data: signed, error: signErr } = await supabase.auth.signInWithPassword({
+              email: normalizedEmail,
+              password,
+            });
+            if (signErr || !signed.user) {
+              if (signErr && isEmailConfirmationRequiredMessage(signErr.message)) {
+                setNeedsEmailConfirmation(true);
+                checkEmailAuthTransition(transitionId, {
+                  title: 'Check your email',
+                  email: normalizedEmail,
+                  actionLabel: 'Continue to login',
+                  message: 'This email is already waiting for confirmation. Open the link, or resend it from the login page. A second account was not created.',
+                  onContinue: () => continuePartnerToLogin(normalizedEmail),
+                });
+                return;
+              }
+              showFormError(transitionId, {
+                email: partnerSignUpDuplicateEmailMessage(`${publicSiteBaseUrl()}/log-in`),
+              });
+              setMode('signin');
+              return;
+            }
+            if (!signed.user.email_confirmed_at) {
+              await supabase.auth.signOut();
+              setNeedsEmailConfirmation(true);
+              checkEmailAuthTransition(transitionId, {
+                title: 'Check your email',
+                email: normalizedEmail,
+                actionLabel: 'Continue to login',
+                message: 'Confirm this email before the partner profile can be added. A second account was not created.',
+                onContinue: () => continuePartnerToLogin(normalizedEmail),
+              });
+              return;
+            }
+            const [existingProfile, consumerRow] = await Promise.all([
+              fetchSupplierProfile(signed.user.id),
+              fetchConsumerProfile(signed.user.id),
+            ]);
+            if (existingProfile?.archived_at) {
+              await supabase.auth.signOut();
+              showFormError(transitionId, { email: PARTNER_CLOSED_ACCOUNT_STILL_OWNS_EMAIL });
+              return;
+            }
+            if (existingProfile) {
+              clearConfirmationUi();
+              succeedAuthTransition(transitionId, {
+                title: 'Welcome back!',
+                message: 'This email already has a partner account. You’re signed in.',
+                page: 'partner',
+                navigate: onAuthenticated,
+              });
+              return;
+            }
+            await openPartnerProfile(signed.user.id, Boolean(consumerRow));
             return;
           }
           if (data.session) {
@@ -325,25 +441,8 @@ export default function SupplierAuth({
               });
               return;
             }
-            const ensured = await ensureSupplierProfile(data.session.user.id, {
-              display_name: cleanBrandName,
-              contact_phone: cleanPhoneNumber || null,
-            });
-            if (!ensured.success) {
-              await supabase.auth.signOut();
-              const message = mapAuthError(ensured.error ?? 'Could not create your supplier profile.');
-              setFieldErrors({ form: message });
-              failAuthTransition(transitionId, message);
-              return;
-            }
-            clearConfirmationUi();
-            sendSupplierWelcomeEmail(data.session.user.id);
-            succeedAuthTransition(transitionId, {
-              title: 'Welcome to Traverion Partner!',
-              message: 'Your partner account is ready.',
-              page: 'partner',
-              navigate: onAuthenticated,
-            });
+            const consumerRow = await fetchConsumerProfile(data.session.user.id);
+            await openPartnerProfile(data.session.user.id, Boolean(consumerRow));
             return;
           }
           setNeedsEmailConfirmation(true);
@@ -369,9 +468,7 @@ export default function SupplierAuth({
               setFieldErrors({});
               return;
             }
-            const fields = serverMessageToFields(err.message);
-            setFieldErrors(fields);
-            failAuthTransition(transitionId, fields.form || fields.email || mapAuthError(err.message));
+            showFormError(transitionId, serverMessageToFields(err.message));
             return;
           }
           if (data.user && !data.user.email_confirmed_at) {
@@ -403,9 +500,7 @@ export default function SupplierAuth({
             }
             if (consumerRow) {
               await supabase.auth.signOut();
-              const message = partnerSignInTravelerOnlyEmailError(travelerSignInUrl);
-              setFieldErrors({ email: message });
-              failAuthTransition(transitionId, message);
+              showFormError(transitionId, { email: partnerSignInTravelerOnlyEmailError(travelerSignInUrl) });
               setMode('signin');
               return;
             }
@@ -415,9 +510,7 @@ export default function SupplierAuth({
               Boolean(userMeta?.supplier_phone?.trim());
             if (!signedUpAsPartner) {
               await supabase.auth.signOut();
-              const message = partnerSignInTravelerOnlyEmailError(travelerSignInUrl);
-              setFieldErrors({ email: message });
-              failAuthTransition(transitionId, message);
+              showFormError(transitionId, { email: partnerSignInTravelerOnlyEmailError(travelerSignInUrl) });
               setMode('signin');
               return;
             }
@@ -427,9 +520,8 @@ export default function SupplierAuth({
             });
             if (!ensured.success) {
               await supabase.auth.signOut();
-              const message = mapAuthError(ensured.error ?? 'Could not load your supplier profile.');
-              setFieldErrors({ form: message });
-              failAuthTransition(transitionId, message);
+              const mapped = partnerSignupFailureField(ensured.error ?? 'Could not load your supplier profile.');
+              showFormError(transitionId, { [mapped.field]: mapped.message });
               return;
             }
             clearConfirmationUi();
@@ -695,9 +787,8 @@ export default function SupplierAuth({
               </label>
               {mode === 'signup' && (
                 <p className="text-xs text-ink-faint mb-2">
-                  Partner login is separate from the traveler site. If this email is already used for bookings, use a
-                  different address or an inbox alias (e.g. <span className="font-mono text-[11px]">you+partner@gmail.com</span>
-                  ).
+                  Use the same email as a traveler account if you already have one. Sign-up adds a partner profile
+                  with its own permissions. A second email is not required.
                 </p>
               )}
               <input

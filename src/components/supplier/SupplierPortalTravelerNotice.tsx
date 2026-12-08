@@ -69,12 +69,11 @@ export default function SupplierPortalTravelerNotice({ email, onSignOut }: Props
               {signingOut ? 'Signing out…' : 'Sign out'}
             </button>
             <p className="text-xs text-ink-faint pt-2 leading-relaxed">
-              Want to list tours? Open{' '}
-              <a href={supplierPortalHref('/login')} className="font-medium text-ink underline">
+              Want to list tours? Sign out, then open{' '}
+              <a href={supplierPortalHref('/signup')} className="font-medium text-ink underline">
                 Partner sign-up
               </a>{' '}
-              — sign out first. Partner and traveler are separate accounts; one email can only be one role (use e.g.{' '}
-              <span className="font-mono text-[11px]">you+partner@gmail.com</span> for a second login to the same inbox).
+              and use this same email with your current password. That adds a partner profile. Traveler and partner permissions stay separate.
             </p>
           </div>
         </div>

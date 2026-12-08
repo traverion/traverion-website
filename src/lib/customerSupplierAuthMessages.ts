@@ -17,8 +17,8 @@ export function travelerSignUpDuplicateEmailMessage(partnerLoginUrl: string): st
 /**
  * Partner sign-up when the email already exists (traveler and/or partner). Same Supabase limitation as traveler sign-up.
  */
-export function partnerSignUpDuplicateEmailMessage(travelerSignInUrl: string): string {
-  return `${DUPLICATE_TRAVERION_EMAIL_MESSAGE_PREFIX} (traveler bookings and/or this partner portal). Sign in below, or open your traveler account at ${travelerSignInUrl} if you book trips on traverion.com. You can use a different email or an inbox alias if you need another account.`;
+export function partnerSignUpDuplicateEmailMessage(_travelerSignInUrl: string): string {
+  return 'This email already has a Traverion account. Sign in with that password, or reset it. The same email can also hold a partner profile. A different email is not required.';
 }
 
 export function customerSignInPartnerOnlyMessage(partnerLoginUrl: string): string {
@@ -31,7 +31,7 @@ export function partnerSignInTravelerOnlyMessage(travelerSignInUrl: string): str
 
 /** Shown on the partner login email field (not the full-screen traveler notice). */
 export function partnerSignInTravelerOnlyEmailError(travelerSignInUrl: string): string {
-  return `This email is already used for traveler bookings on traverion.com. Sign in at ${travelerSignInUrl} to manage trips, or use a different email (e.g. you+partner@gmail.com) to register as a partner.`;
+  return `This email is a traveler account. Sign in at ${travelerSignInUrl} to manage trips, or create a partner account here with the same email and your current password. A different email is not required.`;
 }
 
 /** Partner sign-up when email exists as traveler only (consumer profile, no partner profile). */
