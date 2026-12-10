@@ -6,13 +6,16 @@ export default function SupplierVerificationCard({
   view,
   variant = 'page',
   extra,
+  continueHref = `${PARTNER_APP_BASE}/onboarding`,
 }: {
   view: SupplierVerificationView;
   variant?: 'home' | 'page' | 'compact';
   extra?: string | null;
+  /** Saved unified onboarding step. */
+  continueHref?: string;
 }) {
-  const openVerification = () => navigateSupplierUrl(`${PARTNER_APP_BASE}/verification`);
-  const openOnboarding = () => navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding`);
+  const openVerification = () => navigateSupplierUrl(continueHref);
+  const openOnboarding = () => navigateSupplierUrl(continueHref);
 
   if (variant === 'compact') {
     return (

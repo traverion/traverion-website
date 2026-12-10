@@ -4,6 +4,8 @@ import { SUPPLIER_PAGE_CLASS, SupplierPageHero } from '../../components/supplier
 import { fetchSupplierProfile, type SupplierProfileRow } from '../../data/supabase-supplier-profile';
 import { useSupplierAuth } from '../../contexts/SupplierAuthContext';
 import { supplierVerificationState } from '../../lib/supplier-verification-state';
+import { supplierSetupResumeHref } from '../../lib/supplier-onboarding-progress';
+import { PARTNER_APP_BASE } from '../../lib/partnerPortalPaths';
 
 export default function SupplierVerificationPage({
   profile: initialProfile = null,
@@ -30,7 +32,11 @@ export default function SupplierVerificationPage({
   return (
     <div className={SUPPLIER_PAGE_CLASS}>
       <SupplierPageHero sansTitle title="Verification" description="The status of your supplier account." />
-      <SupplierVerificationCard view={view} variant="page" />
+      <SupplierVerificationCard
+        view={view}
+        variant="page"
+        continueHref={supplierSetupResumeHref(profile) ?? `${PARTNER_APP_BASE}/onboarding`}
+      />
       <section className="rounded-2xl border border-slate-200/80 bg-white px-5 py-5 sm:px-6" aria-label="Submitted information">
         <h2 className="text-[15px] font-semibold text-slate-900">Submitted information</h2>
         <dl className="mt-4 grid gap-4 sm:grid-cols-3">

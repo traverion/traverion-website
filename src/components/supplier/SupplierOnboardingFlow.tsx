@@ -49,6 +49,8 @@ import {
 } from '../../lib/onboarding-final-submission';
 import { submitSupplierBusinessForReview } from '../../lib/submitSupplierBusinessForReview';
 import { PARTNER_AFTER_EMAIL_CONFIRM_PATH, PARTNER_TERMS_OF_SERVICE_PATH, PARTNER_TERMS_VERSION } from '../../lib/partnerPortalPaths';
+import { subscribePartnerSetupSaved } from '../../lib/partner-setup-sync';
+import { remoteOnboardingScreenShouldApply } from '../../lib/supplier-onboarding-progress';
 import {
   localDraftWouldEraseServer,
   onboardingDraftFlush,
@@ -89,6 +91,7 @@ import {
   STRIPE_RECIPIENT_DISCLOSURE,
 } from '../../lib/stripe-recipient-agreement';
 import {
+  SUPPLIER_ONBOARDING_SCREENS,
   companyOnboardingPresentation,
   canRevisitOnboardingPhase,
   onboardingOverallStep,
@@ -409,6 +412,8 @@ export default function SupplierOnboardingFlow({
   const draftTimer = useRef<number | null>(null);
   const docLock = useRef(false);
   const screenRef = useRef<SupplierOnboardingScreenId | null>(null);
+  const lastLocalProgressAt = useRef<string | null>(profile?.setup_progress_updated_at ?? null);
+  const companySaveTimer = useRef<number | null>(null);
   const exitRef = useRef<() => Promise<void>>(async () => undefined);
 
   const due = useMemo(() => {
@@ -525,10 +530,133 @@ export default function SupplierOnboardingFlow({
     historyStack.current = [next];
     lastSavedSig.current = onboardingDraftSignature(nextDraft);
     writeScreen(next, 'replace');
-    if (userId) void updateSupplierSetupProgress(userId, progressRecord(profile, next));
+    lastLocalProgressAt.current = profile?.setup_progress_updated_at ?? lastLocalProgressAt.current;
+    if (userId && profile?.setup_progress?.screen !== next) {
+      void updateSupplierSetupProgress(userId, progressRecord(profile, next)).then((result) => {
+        if (result.updatedAt) lastLocalProgressAt.current = result.updatedAt;
+      });
+    }
     // The first saved step is chosen once. Later edits must not jump the supplier back.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const saveCompanyDraft = async () => {
+    if (!userId || !profile || presentationLocked(profile)) return;
+    const countryCode = normalizeCountryCode(companyCountry);
+    const registration = countryCode === 'FI' ? normalizeFinnishBusinessId(companyReg) : companyReg.trim();
+    const patch: {
+      company_legal_name?: string;
+      company_registration_number?: string;
+      address_city?: string;
+      address_postal_code?: string;
+      address_street?: string;
+      address_country?: string;
+      contact_phone?: string;
+    } = {};
+    if (companyLegal.trim() && companyLegal.trim() !== (profile.company_legal_name ?? '').trim()) {
+      patch.company_legal_name = companyLegal.trim();
+    }
+    if (registration && (countryCode !== 'FI' || isValidFinnishBusinessId(registration))) {
+      if (registration !== (profile.company_registration_number ?? '').trim()) {
+        patch.company_registration_number = registration;
+      }
+    }
+    if (companyStreet.trim() && companyStreet.trim() !== (profile.address_street ?? '').trim()) patch.address_street = companyStreet.trim();
+    if (companyCity.trim() && companyCity.trim() !== (profile.address_city ?? '').trim()) patch.address_city = companyCity.trim();
+    if (companyPostal.trim() && companyPostal.trim() !== (profile.address_postal_code ?? '').trim()) {
+      patch.address_postal_code = companyPostal.trim();
+    }
+    if (companyCountry.trim() && businessCountryName(companyCountry) !== businessCountryName(profile.address_country ?? '')) {
+      patch.address_country = companyCountry.trim();
+    }
+    const composed = internationalPhone(phoneCountry, phoneNational);
+    if (phoneDirty.current && composed.ok && composed.e164 !== (profile.contact_phone ?? '').trim()) {
+      patch.contact_phone = composed.e164;
+    }
+    if (Object.keys(patch).length === 0) return;
+    const saved = await updateSupplierCompanyProfile(userId, patch);
+    if (!saved.success) return;
+    const nextProfile = { ...profile, ...patch };
+    onProfile(nextProfile);
+    if (screen) {
+      const progressSaved = await updateSupplierSetupProgress(userId, progressRecord(nextProfile, screen));
+      if (progressSaved.updatedAt) lastLocalProgressAt.current = progressSaved.updatedAt;
+    }
+    const same = (left: string, right: string | null | undefined) => left.trim() === (right ?? '').trim();
+    const registrationPending =
+      Boolean(companyReg.trim()) && registration !== (nextProfile.company_registration_number ?? '').trim();
+    const stillTyping =
+      !same(companyLegal, nextProfile.company_legal_name) ||
+      !same(companyStreet, nextProfile.address_street) ||
+      !same(companyCity, nextProfile.address_city) ||
+      !same(companyPostal, nextProfile.address_postal_code) ||
+      registrationPending;
+    if (!stillTyping) companyEdited.current = false;
+    const currentPhone = internationalPhone(phoneCountry, phoneNational);
+    if (patch.contact_phone && currentPhone.ok && currentPhone.e164 === patch.contact_phone) phoneDirty.current = false;
+  };
+
+  useEffect(() => {
+    if (!booted.current) return;
+    const raw =
+      profile?.setup_progress && typeof profile.setup_progress === 'object' && !Array.isArray(profile.setup_progress)
+        ? profile.setup_progress.screen
+        : null;
+    const remote = typeof raw === 'string' ? raw : null;
+    const known = SUPPLIER_ONBOARDING_SCREENS.some((item) => item.id === remote);
+    if (
+      !known ||
+      !remoteOnboardingScreenShouldApply({
+        remoteUpdatedAt: profile?.setup_progress_updated_at ?? null,
+        localUpdatedAt: lastLocalProgressAt.current,
+        remoteScreen: remote,
+        localScreen: screenRef.current,
+        dirty: companyEdited.current || draftEdited.current || phoneDirty.current,
+      })
+    ) {
+      return;
+    }
+    const next = remote as SupplierOnboardingScreenId;
+    lastLocalProgressAt.current = profile?.setup_progress_updated_at ?? lastLocalProgressAt.current;
+    screenRef.current = next;
+    setScreen(next);
+    writeScreen(next, 'replace');
+  }, [profile?.setup_progress, profile?.setup_progress_updated_at, writeScreen]);
+
+  useEffect(() => {
+    if (!userId) return;
+    return subscribePartnerSetupSaved((detail) => {
+      if (detail.userId !== userId) return;
+      if (
+        !remoteOnboardingScreenShouldApply({
+          remoteUpdatedAt: detail.updatedAt,
+          localUpdatedAt: lastLocalProgressAt.current,
+          remoteScreen: detail.screen,
+          localScreen: screenRef.current,
+          dirty: companyEdited.current || draftEdited.current || phoneDirty.current,
+        })
+      ) {
+        return;
+      }
+      void fetchSupplierProfile(userId).then((row) => {
+        if (row) onProfile(row);
+      });
+    });
+  }, [userId, onProfile]);
+
+  useEffect(() => {
+    if (!userId || !booted.current) return;
+    if (companySaveTimer.current) window.clearTimeout(companySaveTimer.current);
+    companySaveTimer.current = window.setTimeout(() => {
+      companySaveTimer.current = null;
+      void saveCompanyDraft();
+    }, 700);
+    return () => {
+      if (companySaveTimer.current) window.clearTimeout(companySaveTimer.current);
+    };
+    // Company fields autosave while the partner is still on the step.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [userId, companyLegal, companyReg, companyStreet, companyPostal, companyCity, companyCountry, phoneCountry, phoneNational]);
 
   useEffect(() => {
     const onPop = () => {
@@ -729,7 +857,9 @@ export default function SupplierOnboardingFlow({
     setScreen(next);
     historyStack.current = [...historyStack.current, next];
     writeScreen(next, 'push');
-    void updateSupplierSetupProgress(userId, progressRecord(profile, next));
+    void updateSupplierSetupProgress(userId, progressRecord(profile, next)).then((result) => {
+      if (result.updatedAt) lastLocalProgressAt.current = result.updatedAt;
+    });
   };
 
   const advance = async (id: SupplierOnboardingScreenId, patch?: Partial<SupplierOnboardingVisibility>) => {
@@ -929,6 +1059,7 @@ export default function SupplierOnboardingFlow({
       return;
     }
     const progressSaved = await updateSupplierSetupProgress(userId, progressRecord(profile, screen, true));
+    if (progressSaved.updatedAt) lastLocalProgressAt.current = progressSaved.updatedAt;
     if (!progressSaved.success) {
       setBusy(false);
       setError(progressSaved.error || 'Progress could not be saved. Your entries are still on this page.');
@@ -969,7 +1100,9 @@ export default function SupplierOnboardingFlow({
           return updated;
         });
         setScreen(previous);
-        void updateSupplierSetupProgress(userId, progressRecord(profile, previous));
+        void updateSupplierSetupProgress(userId, progressRecord(profile, previous)).then((result) => {
+          if (result.updatedAt) lastLocalProgressAt.current = result.updatedAt;
+        });
         historyPending.current = true;
         window.history.back();
         return;

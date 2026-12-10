@@ -5,7 +5,12 @@
 
 import { humanizeConnectRequirements } from './connect-requirement-labels';
 import type { SupplierOnboardingScreenId } from './supplier-onboarding-steps';
-import { SUPPLIER_ONBOARDING_SCREENS, supplierOnboardingScreen } from './supplier-onboarding-steps';
+import {
+  SUPPLIER_ONBOARDING_SCREENS,
+  onboardingOverallStep,
+  supplierOnboardingScreen,
+  visibleSupplierOnboardingScreens,
+} from './supplier-onboarding-steps';
 import {
   stripeRecipientSupplierRequirements,
   stripeRecipientVerificationComplete,
@@ -80,12 +85,76 @@ function matches(keys: string[], pattern: RegExp): boolean {
   return keys.some((key) => pattern.test(key));
 }
 
+const EARLY_ONBOARDING_SCREENS = new Set<SupplierOnboardingScreenId>([
+  'company',
+  'address',
+  'contact',
+  'documents',
+]);
+
+const SENSITIVE_SETUP_KEYS = new Set([
+  'iban',
+  'payout_iban',
+  'payout_bic',
+  'rep_dob',
+  'dob',
+  'date_of_birth',
+  'representative_date_of_birth',
+]);
+
 function bookmarkedScreen(row: OnboardingProgressProfile): SupplierOnboardingScreenId | null {
   const raw = row.setup_progress?.screen;
   if (typeof raw !== 'string') return null;
   return SUPPLIER_ONBOARDING_SCREENS.some((screen) => screen.id === raw)
     ? (raw as SupplierOnboardingScreenId)
     : null;
+}
+
+/** Keep a saved screen, and never copy bank numbers or dates of birth into setup progress. */
+export function mergeSupplierSetupProgress(
+  server: Record<string, unknown> | null | undefined,
+  incoming: Record<string, unknown>
+): Record<string, unknown> {
+  const base = server && !Array.isArray(server) ? server : {};
+  const merged: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(base)) {
+    if (!SENSITIVE_SETUP_KEYS.has(key)) merged[key] = value;
+  }
+  for (const [key, value] of Object.entries(incoming)) {
+    if (SENSITIVE_SETUP_KEYS.has(key) || value === undefined) continue;
+    merged[key] = value;
+  }
+  if (typeof incoming.screen !== 'string' && typeof base.screen === 'string') merged.screen = base.screen;
+  return merged;
+}
+
+/** Another tab or device saved later than the row this write was based on. */
+export function setupProgressIsStale(
+  serverUpdatedAt: string | null | undefined,
+  basedOn: string | null | undefined
+): boolean {
+  if (!basedOn || !serverUpdatedAt) return false;
+  const serverMs = Date.parse(serverUpdatedAt);
+  const baseMs = Date.parse(basedOn);
+  if (!Number.isFinite(serverMs) || !Number.isFinite(baseMs)) return false;
+  return serverMs > baseMs;
+}
+
+/** Apply a newer saved step only when this tab has nothing unsent. */
+export function remoteOnboardingScreenShouldApply(input: {
+  remoteUpdatedAt: string | null;
+  localUpdatedAt: string | null;
+  remoteScreen: string | null;
+  localScreen: string | null;
+  dirty: boolean;
+}): boolean {
+  if (input.dirty) return false;
+  if (!input.remoteScreen || input.remoteScreen === input.localScreen) return false;
+  const remote = Date.parse(input.remoteUpdatedAt ?? '');
+  if (!Number.isFinite(remote)) return false;
+  const local = Date.parse(input.localUpdatedAt ?? '');
+  if (!Number.isFinite(local)) return true;
+  return remote > local;
 }
 
 export function supplierOnboardingSnapshot(
@@ -150,15 +219,16 @@ export function supplierOnboardingSnapshot(
           ? { status: 'pending_verification', detail: 'Waiting for review' }
           : { status: 'saved', detail: 'No payout requirement is open' };
 
+  const bookmark = bookmarkedScreen(row);
   let nextScreen: SupplierOnboardingScreenId = 'status';
-  if (company.status === 'not_started') nextScreen = 'company';
-  else if (company.status === 'rejected' || company.status === 'action_required') nextScreen = 'documents';
+  if (company.status === 'rejected' || company.status === 'action_required') nextScreen = 'documents';
   else if (identity.status === 'action_required') {
     nextScreen = 'person';
   } else if (bankDue) nextScreen = 'bank';
   else if (termsDue) nextScreen = 'status';
-  else if (company.status === 'saved') {
-    const bookmark = bookmarkedScreen(row);
+  else if (company.status === 'not_started') {
+    nextScreen = bookmark && EARLY_ONBOARDING_SCREENS.has(bookmark) ? bookmark : 'company';
+  } else if (company.status === 'saved') {
     nextScreen = bookmark ?? 'documents';
   }
 
@@ -217,6 +287,65 @@ export function supplierSetupMenuLabel(snapshot: SupplierOnboardingSnapshot): st
   if (onboardingLanesVerified(snapshot)) return null;
   if (!snapshot.actionable) return 'Verification pending';
   return snapshot.nextAction;
+}
+
+export type SupplierSetupProgressSummary = {
+  index: number;
+  total: number;
+  title: string;
+};
+
+/** Step counter for the saved screen. Hidden once setup is no longer something the partner can continue. */
+export function supplierSetupProgressSummary(
+  profile: OnboardingProgressProfile | null | undefined
+): SupplierSetupProgressSummary | null {
+  if (!supplierSetupResumeHref(profile)) return null;
+  const screen = supplierOnboardingSnapshot(profile).nextScreen;
+  const visible = visibleSupplierOnboardingScreens({
+    isCompany: true,
+    hasRegistrationFile: false,
+    businessRejected: false,
+    identityOpen: true,
+    owns: false,
+    share: null,
+    others: null,
+    hasExtraOwner: false,
+    bankOpen: true,
+    termsOpen: false,
+  });
+  const step = onboardingOverallStep(visible, screen);
+  return { ...step, title: supplierOnboardingScreen(screen).title };
+}
+
+export type PartnerOnboardingPresence =
+  | {
+      kind: 'setup';
+      href: string;
+      progress: SupplierSetupProgressSummary;
+      action: string;
+    }
+  | { kind: 'pending'; title: 'Verification pending'; detail: string }
+  | { kind: 'clear' };
+
+/** Incomplete setup can be continued. A submitted review is pending. An approval clears every reminder. */
+export function partnerOnboardingPresence(
+  profile: OnboardingProgressProfile | null | undefined
+): PartnerOnboardingPresence {
+  if (!profile) return { kind: 'clear' };
+  const href = supplierSetupResumeHref(profile);
+  const progress = supplierSetupProgressSummary(profile);
+  if (href && progress) {
+    return { kind: 'setup', href, progress, action: 'Continue setup' };
+  }
+  const snapshot = supplierOnboardingSnapshot(profile);
+  if (supplierSetupMenuLabel(snapshot) === 'Verification pending') {
+    return {
+      kind: 'pending',
+      title: 'Verification pending',
+      detail: 'Your application is under review. You can keep using the dashboard.',
+    };
+  }
+  return { kind: 'clear' };
 }
 
 /** Where setup continues. A submitted recipient stays on Home while Stripe and Traverion review it. */

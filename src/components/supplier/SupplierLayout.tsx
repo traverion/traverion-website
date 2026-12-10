@@ -41,7 +41,9 @@ import {
 } from '../../data/supabase-supplier-profile';
 import { type UnifiedSetupPhaseId } from '../../lib/partner-unified-setup';
 import { supplierVerificationState } from '../../lib/supplier-verification-state';
-import { supplierSetupResumeHref } from '../../lib/supplier-onboarding-progress';
+import { partnerOnboardingPresence, supplierSetupResumeHref } from '../../lib/supplier-onboarding-progress';
+import { subscribePartnerSetupSaved } from '../../lib/partner-setup-sync';
+import PartnerSetupReminder from './PartnerSetupReminder';
 import {
   applyLegalPlaceholders,
   applyLegalDate,
@@ -806,6 +808,21 @@ export default function SupplierLayout() {
   }, [refreshSupplierOnboardingSignals, section]);
 
   useEffect(() => {
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') void refreshSupplierOnboardingSignals();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => document.removeEventListener('visibilitychange', onVisible);
+  }, [refreshSupplierOnboardingSignals]);
+
+  useEffect(() => {
+    if (!user?.id) return;
+    return subscribePartnerSetupSaved((detail) => {
+      if (detail.userId === user.id) void refreshSupplierOnboardingSignals();
+    });
+  }, [user?.id, refreshSupplierOnboardingSignals]);
+
+  useEffect(() => {
     if (verificationStatus !== 'pending') return;
     const timer = window.setInterval(() => void refreshSupplierOnboardingSignals(), 15000);
     return () => window.clearInterval(timer);
@@ -1070,8 +1087,13 @@ export default function SupplierLayout() {
   const partnerMarketingPage = partnerMarketingPageFromPathname(pathname);
   const onboardingHasListing = onboardingListingCount !== null && onboardingListingCount > 0;
   const verification = onboardingProfile ? supplierVerificationState(onboardingProfile) : null;
-  const setupMenuLabel = verification?.actionLabel || 'Continue verification';
-  const showSetupEntry = Boolean(verification?.actionLabel);
+  const onboardingPresence = partnerOnboardingPresence(onboardingProfile);
+  const setupMenuLabel = verification?.actionLabel || 'Continue setup';
+  const showSetupEntry = onboardingPresence.kind === 'setup';
+  const setupNotice = onboardingPresence.kind === 'pending' ? onboardingPresence.title : null;
+  const openSavedSetup = () => {
+    if (onboardingPresence.kind === 'setup') navigateSupplierUrl(onboardingPresence.href);
+  };
 
   const continueUnifiedPhase = (phase: UnifiedSetupPhaseId) => {
     navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding?phase=${phase}`);
@@ -1084,10 +1106,12 @@ export default function SupplierLayout() {
     navigateSupplierUrl(PARTNER_APP_BASE);
   }, [section, onboardingProfile, onboardingProfileReady]);
 
-  // Legacy business-setup URLs still open onboarding. The old verification page opens Business settings.
+  // Legacy business-setup URLs still open onboarding. Verification opens the saved unified step.
   useEffect(() => {
     if (section === 'verification') {
-      navigateSupplierUrl(`${PARTNER_APP_BASE}/settings`);
+      if (!onboardingProfileReady) return;
+      const href = onboardingProfile ? supplierSetupResumeHref(onboardingProfile) : null;
+      navigateSupplierUrl(href ?? `${PARTNER_APP_BASE}/settings`);
       return;
     }
     if (section !== 'business-setup') return;
@@ -1096,7 +1120,7 @@ export default function SupplierLayout() {
     const phase: UnifiedSetupPhaseId =
       step === 'documents' || step === 'review' ? 'documents' : 'business';
     navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding?phase=${phase}`);
-  }, [section]);
+  }, [section, onboardingProfile, onboardingProfileReady]);
 
   const normalizedPathForVerify = pathname.replace(/\/$/, '') || '/';
   if (normalizedPathForVerify === PARTNER_EMAIL_VERIFIED_PATH) {
@@ -1218,7 +1242,8 @@ export default function SupplierLayout() {
             canCreate={canCreateListings}
             showFinishSetup={showSetupEntry}
             finishSetupLabel={setupMenuLabel}
-            onFinishSetup={() => navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding`)}
+            setupNotice={setupNotice}
+            onFinishSetup={openSavedSetup}
             collapsed={sidebarCollapsed}
             onToggleCollapsed={() =>
               setSidebarCollapsed((v) => {
@@ -1306,7 +1331,7 @@ export default function SupplierLayout() {
                         role="menuitem"
                         onClick={() => {
                           setAccountMenuOpen(false);
-                          navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding`);
+                          openSavedSetup();
                         }}
                         className="partner-account-menu__item"
                       >
@@ -1393,10 +1418,15 @@ export default function SupplierLayout() {
                     </p>
                   ) : null}
                   {showSetupEntry && (
-                    <button type="button" onClick={() => navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding`)} className="partner-nav-item lux-flat w-full text-left rounded-md px-2 py-3 text-[15px] text-slate-700">
+                    <button type="button" onClick={openSavedSetup} className="partner-nav-item lux-flat w-full text-left rounded-md px-2 py-3 text-[15px] text-slate-700">
                       {setupMenuLabel}
                     </button>
                   )}
+                  {!showSetupEntry && setupNotice ? (
+                    <p className="px-2 py-3 text-[15px] font-semibold text-slate-600" role="status">
+                      {setupNotice}
+                    </p>
+                  ) : null}
                   <button type="button" onClick={handlePartnerSignOut} className="partner-nav-item lux-flat w-full text-left rounded-md px-2 py-3 text-[15px] text-rose-700">
                     Sign out
                   </button>
@@ -1675,6 +1705,9 @@ export default function SupplierLayout() {
           </button>
         </div>
       </nav>
+      {section === 'dashboard' && user?.id && onboardingPresence.kind !== 'clear' ? (
+        <PartnerSetupReminder userId={user.id} presence={onboardingPresence} />
+      ) : null}
       <PartnerToastViewport />
     </div>
   );

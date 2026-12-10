@@ -1,4 +1,6 @@
 import { REGISTRATION_DOCUMENT_MAX_BYTES } from '../lib/onboarding-document';
+import { publishPartnerSetupSaved } from '../lib/partner-setup-sync';
+import { mergeSupplierSetupProgress } from '../lib/supplier-onboarding-progress';
 import { supabase } from '../lib/supabase';
 import { supplierProfileAccess } from '../lib/supplierPortalAccess';
 import { normalizePhoneNumber } from '../lib/phoneNormalize';
@@ -700,28 +702,58 @@ export async function updateSupplierCompanyProfile(
 /**
  * P9.40 — Persist canonical non-sensitive setup progress for cross-device resume.
  * Never include IBAN, bank tokens, identity bytes, or full DOB.
+ * A concurrent save from another tab is merged and retried once, then reported as a conflict.
  */
 export async function updateSupplierSetupProgress(
   userId: string,
   setupProgress: Record<string, unknown>
-): Promise<{ success: boolean; error?: string }> {
+): Promise<{ success: boolean; error?: string; conflict?: boolean; updatedAt?: string }> {
   if (!supabase) return { success: false, error: 'Supabase not configured' };
   const ownerSupplierId = await resolveSupplierId(userId);
-  const now = new Date().toISOString();
-  const { data, error } = await supabase
-    .from('supplier_profiles')
-    .update({
-      setup_progress: setupProgress,
-      setup_progress_updated_at: now,
-      updated_at: now,
-    })
-    .eq('id', ownerSupplierId)
-    .select('id')
-    .maybeSingle();
-  if (error) return { success: false, error: error.message };
-  if (!data) return { success: false, error: 'Supplier profile not found' };
-  invalidateSupplierProfileCache(userId);
-  return { success: true };
+  for (let attempt = 0; attempt < 2; attempt += 1) {
+    const { data: current, error: readError } = await supabase
+      .from('supplier_profiles')
+      .select('setup_progress, setup_progress_updated_at')
+      .eq('id', ownerSupplierId)
+      .maybeSingle();
+    if (readError) return { success: false, error: readError.message };
+    if (!current) return { success: false, error: 'Supplier profile not found' };
+    const merged = mergeSupplierSetupProgress(
+      current.setup_progress && typeof current.setup_progress === 'object' && !Array.isArray(current.setup_progress)
+        ? (current.setup_progress as Record<string, unknown>)
+        : null,
+      setupProgress
+    );
+    const now = new Date().toISOString();
+    merged.updated_at = now;
+    const stamp = current.setup_progress_updated_at ? String(current.setup_progress_updated_at) : null;
+    let write = supabase
+      .from('supplier_profiles')
+      .update({
+        setup_progress: merged,
+        setup_progress_updated_at: now,
+        updated_at: now,
+      })
+      .eq('id', ownerSupplierId);
+    write = stamp ? write.eq('setup_progress_updated_at', stamp) : write.is('setup_progress_updated_at', null);
+    const { data, error } = await write.select('id, setup_progress_updated_at').maybeSingle();
+    if (error) return { success: false, error: error.message };
+    if (data) {
+      invalidateSupplierProfileCache(userId);
+      const updatedAt = String(data.setup_progress_updated_at ?? now);
+      publishPartnerSetupSaved({
+        userId,
+        screen: typeof merged.screen === 'string' ? merged.screen : null,
+        updatedAt,
+      });
+      return { success: true, updatedAt };
+    }
+  }
+  return {
+    success: false,
+    conflict: true,
+    error: 'Setup was saved on another device. Your latest step is still here.',
+  };
 }
 
 /** Public operator name/legal text for listing pages. Does not expose payout or KYC fields. */

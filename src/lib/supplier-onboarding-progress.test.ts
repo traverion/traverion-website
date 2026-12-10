@@ -1,11 +1,16 @@
 import { describe, expect, it } from 'vitest';
 import {
+  mergeSupplierSetupProgress,
   onboardingLanesVerified,
+  partnerOnboardingPresence,
+  remoteOnboardingScreenShouldApply,
   supplierOnboardingSnapshot,
   supplierSetupCompletionCopy,
   supplierSetupMenuLabel,
+  supplierSetupProgressSummary,
   supplierReviewSubmissionOpen,
   supplierSetupResumeHref,
+  setupProgressIsStale,
 } from './supplier-onboarding-progress';
 
 const verifiedCompany = {
@@ -83,6 +88,83 @@ describe('supplier onboarding progress', () => {
     expect(snapshot.company.status).toBe('saved');
     expect(snapshot.nextScreen).toBe('person');
     expect(snapshot.company.detail.toLowerCase()).not.toContain('verified');
+  });
+
+  it('restores an early saved step before the company name is stored', () => {
+    const profile = {
+      verification_status: 'pending',
+      verification_submitted_at: null,
+      company_legal_name: null,
+      setup_progress: { screen: 'address' },
+    };
+    const snapshot = supplierOnboardingSnapshot(profile);
+    expect(snapshot.nextScreen).toBe('address');
+    expect(supplierSetupResumeHref(profile)).toBe('/partner/onboarding?phase=business&screen=address');
+    const progress = supplierSetupProgressSummary(profile);
+    expect(progress?.title).toBe('Business address');
+    expect(progress && progress.index > 1).toBe(true);
+    expect(partnerOnboardingPresence(profile)).toMatchObject({ kind: 'setup', action: 'Continue setup' });
+  });
+
+  it('shows verification pending after submission and clears reminders after approval', () => {
+    const pending = {
+      verification_status: 'pending',
+      verification_submitted_at: '2026-11-22T00:00:00.000Z',
+      company_legal_name: 'Example Oy',
+    };
+    expect(partnerOnboardingPresence(pending)).toMatchObject({
+      kind: 'pending',
+      title: 'Verification pending',
+    });
+    expect(partnerOnboardingPresence({
+      verification_status: 'verified',
+      company_legal_name: 'Example Oy',
+      stripe_connected_account_id: 'acct_live',
+      connect_details_submitted: true,
+      connect_payouts_enabled: true,
+      connect_onboarding_status: 'complete',
+      connect_account_livemode: true,
+      connect_requirements_currently_due: [],
+      connect_requirements_past_due: [],
+    })).toEqual({ kind: 'clear' });
+    expect(partnerOnboardingPresence(null)).toEqual({ kind: 'clear' });
+  });
+
+  it('merges setup progress without dropping the saved step or copying bank details', () => {
+    const merged = mergeSupplierSetupProgress(
+      { screen: 'address', phase: 'business', iban: 'FI211234' },
+      { phase: 'documents', payout_iban: 'secret', updated_at: '2026-12-10T00:00:00.000Z' }
+    );
+    expect(merged.screen).toBe('address');
+    expect(merged.phase).toBe('documents');
+    expect(merged).not.toHaveProperty('iban');
+    expect(merged).not.toHaveProperty('payout_iban');
+    expect(setupProgressIsStale('2026-12-10T00:00:02.000Z', '2026-12-10T00:00:01.000Z')).toBe(true);
+    expect(setupProgressIsStale('2026-12-10T00:00:01.000Z', '2026-12-10T00:00:02.000Z')).toBe(false);
+  });
+
+  it('applies a newer step from another tab only when this tab has nothing unsent', () => {
+    expect(remoteOnboardingScreenShouldApply({
+      remoteUpdatedAt: '2026-12-10T00:00:02.000Z',
+      localUpdatedAt: '2026-12-10T00:00:01.000Z',
+      remoteScreen: 'contact',
+      localScreen: 'address',
+      dirty: false,
+    })).toBe(true);
+    expect(remoteOnboardingScreenShouldApply({
+      remoteUpdatedAt: '2026-12-10T00:00:02.000Z',
+      localUpdatedAt: '2026-12-10T00:00:01.000Z',
+      remoteScreen: 'contact',
+      localScreen: 'address',
+      dirty: true,
+    })).toBe(false);
+    expect(remoteOnboardingScreenShouldApply({
+      remoteUpdatedAt: '2026-12-10T00:00:01.000Z',
+      localUpdatedAt: '2026-12-10T00:00:02.000Z',
+      remoteScreen: 'company',
+      localScreen: 'address',
+      dirty: false,
+    })).toBe(false);
   });
 
   it('keeps a default pending profile on the company step until it is submitted', () => {

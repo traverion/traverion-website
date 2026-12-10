@@ -106,7 +106,7 @@ export default function PartnerEmailVerifiedPage() {
         if (cancelled) return;
         if (data.session?.user?.email_confirmed_at) {
           setPhase('already');
-          window.location.replace(PARTNER_AFTER_EMAIL_CONFIRM_PATH);
+          await enterAfterConfirm(data.session.user.id);
           return;
         }
         fail();

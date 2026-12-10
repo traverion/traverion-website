@@ -6,7 +6,7 @@ import StatusChip from '../../components/StatusChip';
 import { USER_ERROR } from '../../lib/userFacingError';
 import { AlertCircle, Calendar, ChevronRight } from 'lucide-react';
 import { supplierOperationalIndicators, supplierVerificationState } from '../../lib/supplier-verification-state';
-import { supplierOnboardingSnapshot, supplierSetupResumeHref } from '../../lib/supplier-onboarding-progress';
+import { partnerOnboardingPresence, supplierOnboardingSnapshot } from '../../lib/supplier-onboarding-progress';
 import PartnerOperationalStatus from '../../components/supplier/PartnerOperationalStatus';
 import { fetchPayoutExecutionGates } from '../../data/payout-execution-gates';
 import { supabase } from '../../lib/supabase';
@@ -776,12 +776,21 @@ export default function SupplierDashboard() {
         </section>
       ) : null}
 
-      {profile && supplierSetupResumeHref(profile) ? (
-        <section className="partner-home-section" aria-labelledby="complete-business-setup">
+      {profile && partnerOnboardingPresence(profile).kind === 'setup' ? (
+        <section className="partner-home-section" aria-labelledby="complete-business-setup" data-setup-card="continue">
           <div className="partner-home__panel px-4 py-4 sm:px-5">
             <h2 id="complete-business-setup" className="text-[1.05rem] font-semibold text-ink">
               Complete your business setup
             </h2>
+            {(() => {
+              const presence = partnerOnboardingPresence(profile);
+              if (presence.kind !== 'setup') return null;
+              return (
+                <p className="mt-1 text-[13px] font-medium text-ink-muted">
+                  Step {presence.progress.index} of {presence.progress.total} · {presence.progress.title}
+                </p>
+              );
+            })()}
             <ul className="mt-3 space-y-1 text-[14px] leading-relaxed text-ink-muted">
               {(
                 [
@@ -799,12 +808,26 @@ export default function SupplierDashboard() {
               type="button"
               className="tv-btn-primary mt-4 min-h-11 px-4"
               onClick={() => {
-                const href = supplierSetupResumeHref(profile);
-                if (href) navigateSupplierUrl(href);
+                const presence = partnerOnboardingPresence(profile);
+                if (presence.kind === 'setup') navigateSupplierUrl(presence.href);
               }}
             >
               Continue setup
             </button>
+          </div>
+        </section>
+      ) : null}
+
+      {profile && partnerOnboardingPresence(profile).kind === 'pending' ? (
+        <section className="partner-home-section" aria-labelledby="verification-pending-status" data-setup-card="pending">
+          <div className="partner-home__panel px-4 py-4 sm:px-5">
+            <h2 id="verification-pending-status" className="text-[1.05rem] font-semibold text-ink">
+              Verification pending
+            </h2>
+            <p className="mt-2 text-[14px] leading-relaxed text-ink-muted">
+              Your application is under review. You can keep using the dashboard. Publishing, live bookings, and payouts
+              stay unavailable until verification is approved.
+            </p>
           </div>
         </section>
       ) : null}

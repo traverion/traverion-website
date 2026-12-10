@@ -30,6 +30,8 @@ type PartnerSidebarProps = {
   showFinishSetup?: boolean;
   finishSetupLabel?: string;
   onFinishSetup?: () => void;
+  /** Shown after submission, in place of the continue-setup control. */
+  setupNotice?: string | null;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
 };
@@ -169,6 +171,7 @@ export default function PartnerSidebar({
   showFinishSetup,
   finishSetupLabel = 'Finish setup',
   onFinishSetup,
+  setupNotice,
   collapsed,
   onToggleCollapsed,
 }: PartnerSidebarProps) {
@@ -340,10 +343,21 @@ export default function PartnerSidebar({
               }`}
               title={finishSetupLabel}
               aria-label={finishSetupLabel}
+              data-sidebar-verification="continue"
             >
               {collapsed ? '!' : finishSetupLabel}
             </button>
           </div>
+        ) : null}
+        {!showFinishSetup && setupNotice ? (
+          <p
+            className={`px-2 pt-3 text-[13px] font-semibold text-slate-600 ${collapsed ? 'text-center' : ''}`}
+            role="status"
+            title={setupNotice}
+            data-sidebar-verification="pending"
+          >
+            {collapsed ? '…' : setupNotice}
+          </p>
         ) : null}
       </nav>
 
