@@ -173,7 +173,7 @@ function ReviewDocument({ path }: { path: string }) {
       <p className="supplier-review__filename" title={name || 'Registration document'}>{name || 'Registration document'}</p>
       <button
         type="button"
-        className="supplier-document__action no-lux-interaction"
+        className="supplier-review__preview no-lux-interaction"
         disabled={busy}
         onClick={() => {
           setBusy(true);
@@ -1936,6 +1936,7 @@ export default function SupplierOnboardingFlow({
         exitBusy={busy}
         footer={
           <div className="listing-creation-footer-actions flex flex-col gap-2">
+            {draftReview ? null : (
             <div
               className="pointer-events-none absolute inset-x-0 top-0 h-0.5 bg-[#E6EAF0]"
               role="progressbar"
@@ -1949,10 +1950,30 @@ export default function SupplierOnboardingFlow({
                 style={{ width: `${progressPct}%` }}
               />
             </div>
+            )}
             <div className="supplier-onboarding-footer">
               <span className="supplier-onboarding-footer__rail" aria-hidden />
-              <div className="supplier-onboarding-footer__actions">
-              {previousOnboardingScreen(route, screen) || (reviewReturn.current && screen === reviewEditStart.current) ? (
+              <div className={`supplier-onboarding-footer__actions${draftReview ? ' supplier-onboarding-footer__actions--review' : ''}`}>
+              {draftReview ? (
+                <>
+                  <button
+                    type="button"
+                    className="stay-nav-btn stay-nav-btn--start touch-manipulation tv-btn-ghost !min-h-11 disabled:opacity-40"
+                    onClick={() => void back()}
+                    disabled={busy || documentBusy || (!previousOnboardingScreen(route, screen) && !(reviewReturn.current && screen === reviewEditStart.current))}
+                  >
+                    Back
+                  </button>
+                  <button
+                    type="button"
+                    className="stay-nav-btn touch-manipulation tv-btn-ghost !min-h-11 disabled:opacity-40"
+                    onClick={() => void exitAndSave()}
+                    disabled={busy || documentBusy}
+                  >
+                    Exit & save
+                  </button>
+                </>
+              ) : previousOnboardingScreen(route, screen) || (reviewReturn.current && screen === reviewEditStart.current) ? (
                 <button
                   type="button"
                   className="stay-nav-btn stay-nav-btn--start touch-manipulation tv-btn-ghost !min-h-11 disabled:opacity-40"
@@ -2434,14 +2455,17 @@ export default function SupplierOnboardingFlow({
                           draftRef.current = updated;
                           return updated;
                         });
+                        void persistDraft('quiet');
                       }}
                     />
-                    <span>I have read and agree to the</span>
+                    <span>
+                      I have read and agree to the{' '}
+                      <a href={PARTNER_TERMS_OF_SERVICE_PATH} target="_blank" rel="noreferrer">
+                        Traverion Supplier Terms
+                      </a>
+                      .
+                    </span>
                   </label>
-                  <a href={PARTNER_TERMS_OF_SERVICE_PATH} target="_blank" rel="noreferrer">
-                    Traverion Supplier Terms
-                  </a>
-                  <span>.</span>
                 </div>
                 <div className="supplier-review__terms" data-field="recipient-agreement">
                   <label className="supplier-review__agree">
@@ -2459,18 +2483,21 @@ export default function SupplierOnboardingFlow({
                           draftRef.current = updated;
                           return updated;
                         });
+                        void persistDraft('quiet');
                       }}
                     />
-                    <span>I agree to the</span>
+                    <span>
+                      I agree to the{' '}
+                      <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer">
+                        Recipient agreement
+                      </a>{' '}
+                      and the{' '}
+                      <a href={STRIPE_RECIPIENT_AGREEMENT.privacyUrl} target="_blank" rel="noreferrer">
+                        Stripe Privacy Policy
+                      </a>
+                      .
+                    </span>
                   </label>
-                  <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer">
-                    Recipient agreement
-                  </a>
-                  <span>and the</span>
-                  <a href={STRIPE_RECIPIENT_AGREEMENT.privacyUrl} target="_blank" rel="noreferrer">
-                    Stripe Privacy Policy
-                  </a>
-                  <span>.</span>
                 </div>
               </section>
               {reviewAttempted && submissionIssues.length > 0 ? (
@@ -2585,7 +2612,7 @@ function screenReady(input: {
     if (!input.iban.trim() && input.bankSaved) return true;
     return validateIban(input.iban, input.country) == null;
   }
-  if (input.draftReview) return true;
+  if (input.draftReview) return !input.reviewBlocked;
   return true;
 }
 
