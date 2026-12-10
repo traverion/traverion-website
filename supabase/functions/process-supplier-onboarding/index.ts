@@ -162,8 +162,11 @@ serve(async (req) => {
       String(profile?.connect_onboarding_status ?? '').toLowerCase() === 'complete' &&
       !String(profile?.connect_disabled_reason ?? '').trim() &&
       due.length === 0;
-    const technical = !response.ok || payload.success !== true;
-    const outcome = onboardingJobOutcome({
+    const gateBlocked = payload.gate_blocked === true;
+    const technical = !gateBlocked && (!response.ok || payload.success !== true);
+    const outcome = gateBlocked
+      ? { status: 'waiting' as const, retry: true, sendVerificationEmail: false }
+      : onboardingJobOutcome({
       ok: !technical,
       technical,
       supplierDue: due,
@@ -205,7 +208,13 @@ serve(async (req) => {
       }
     }
     const status = outcome.sendVerificationEmail && !emailSentAt ? 'waiting' : outcome.status;
-    const delay = status === 'waiting' ? 120_000 : outcome.retry ? onboardingRetryDelayMs(Number(job.attempts ?? 1)) : 0;
+    const delay = gateBlocked
+      ? 15 * 60 * 1000
+      : status === 'waiting'
+        ? 120_000
+        : outcome.retry
+          ? onboardingRetryDelayMs(Number(job.attempts ?? 1))
+          : 0;
     const next = status === 'action_required' || status === 'succeeded'
       ? job.next_attempt_at
       : new Date(Date.now() + delay).toISOString();
@@ -214,7 +223,11 @@ serve(async (req) => {
       .update({
         status,
         locked_at: null,
-        last_error: technical ? String(payload.error ?? 'Provisioning needs another attempt.').slice(0, 500) : null,
+        last_error: gateBlocked
+          ? String(payload.error ?? 'LIVE payout account creation is turned off.').slice(0, 500)
+          : technical
+            ? String(payload.error ?? 'Provisioning needs another attempt.').slice(0, 500)
+            : null,
         next_attempt_at: next ?? job.next_attempt_at,
         verification_email_sent_at: emailSentAt,
         updated_at: new Date().toISOString(),

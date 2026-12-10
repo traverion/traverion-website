@@ -77,6 +77,19 @@ describe('asynchronous supplier onboarding', () => {
     expect(approve).not.toContain('sendResendEmail');
     expect(worker).toContain('stored_acceptance');
     expect(worker).toContain('provision_saved_application');
+    expect(worker).toContain('gate_blocked');
+    expect(connect).toContain('submittedWithConsent');
+    const stored = connect.slice(
+      connect.indexOf("action === 'submit_stored_application'"),
+      connect.indexOf("return json({ success: false, error: 'Unknown action' }")
+    );
+    expect(stored).toContain('ensureConnectedAccount({ applicationSubmitted })');
+    const earlyCreate = connect.slice(
+      connect.indexOf("action === 'start_native_custom'"),
+      connect.indexOf("action === 'submit_business'")
+    );
+    expect(earlyCreate).toContain('ensureConnectedAccount()');
+    expect(earlyCreate).not.toContain('applicationSubmitted: true');
     expect(connect).toContain('supplierTermsAcceptedAt');
     expect(worker).not.toContain('payout_execution_enabled');
     expect(worker).not.toContain("verification_status: 'verified'");

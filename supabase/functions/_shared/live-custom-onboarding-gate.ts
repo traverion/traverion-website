@@ -22,6 +22,8 @@ export function liveCustomCreateAllowed(input: {
   onboardingMode?: SupplierOnboardingMode;
   businessVerified?: boolean;
   pilotApproved?: boolean;
+  /** True only after this supplier submitted the application and the stored agreement is on record. */
+  applicationSubmitted?: boolean;
 }): { allowed: boolean; reason: string | null } {
   if (input.platformMode !== 'live') {
     return { allowed: true, reason: null };
@@ -31,6 +33,9 @@ export function liveCustomCreateAllowed(input: {
   }
   // Submission creates the recipient. Staff approval is a later decision and does not gate creation.
   void input.businessVerified;
+  if (input.applicationSubmitted === true && input.pilotApproved !== false) {
+    return { allowed: true, reason: null };
+  }
   const mode = input.onboardingMode ?? 'pilot';
   if (mode === 'public') {
     return { allowed: true, reason: null };

@@ -1239,11 +1239,21 @@ serve(async (req) => {
           .update({ ...mirror, updated_at: new Date().toISOString() })
           .eq('id', supplier!.id);
         if (updErr) throw new Error(updErr.message);
+        const dueNow = [
+          ...(Array.isArray(mirror.connect_requirements_currently_due) ? mirror.connect_requirements_currently_due : []),
+          ...(Array.isArray(mirror.connect_requirements_past_due) ? mirror.connect_requirements_past_due : []),
+        ].map((item) => String(item)).filter((item) => item && !/pending_verification/i.test(item));
         await admin
           .from('supplier_onboarding_jobs')
-          .update({ next_attempt_at: new Date().toISOString(), updated_at: new Date().toISOString() })
+          .update({
+            ...(dueNow.length === 0 ? { status: 'waiting', locked_at: null, last_error: null } : {}),
+            next_attempt_at: new Date().toISOString(),
+            updated_at: new Date().toISOString(),
+          })
           .eq('supplier_id', supplier!.id)
-          .in('status', ['queued', 'retry', 'waiting']);
+          .in('status', dueNow.length === 0
+            ? ['queued', 'retry', 'waiting', 'action_required']
+            : ['queued', 'retry', 'waiting']);
         await admin.from('supplier_payout_reconciliation_events').insert({
           supplier_id: supplier!.id,
           event_type: event.type === 'account.updated' ? 'connect.account.updated' : event.type,

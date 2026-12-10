@@ -142,6 +142,32 @@ describe('Accounts v2 TEST recipient configuration', () => {
     expect(
       liveCustomCreateAllowed({ platformMode: 'test', flagValue: 0, supplierApproved: false }).allowed
     ).toBe(true);
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
+        flagValue: 1,
+        supplierApproved: false,
+        onboardingMode: 'pilot',
+        applicationSubmitted: true,
+      }).allowed
+    ).toBe(true);
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
+        flagValue: 0,
+        supplierApproved: false,
+        applicationSubmitted: true,
+      }).allowed
+    ).toBe(false);
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
+        flagValue: 1,
+        supplierApproved: false,
+        applicationSubmitted: true,
+        pilotApproved: false,
+      }).allowed
+    ).toBe(false);
   });
 
   it('keeps Pilot approval and lets Public skip it without opening payout execution', () => {

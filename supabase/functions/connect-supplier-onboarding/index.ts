@@ -487,7 +487,10 @@ serve(async (req) => {
     }
     const body = (await req.json().catch(() => ({}))) as Body;
 
-    async function readLiveCreateEligibility(targetSupplierId: string): Promise<{
+    async function readLiveCreateEligibility(
+      targetSupplierId: string,
+      applicationSubmitted = false
+    ): Promise<{
       live_gate_enabled: boolean;
       supplier_allowlisted: boolean;
       live_create_allowed: boolean;
@@ -533,6 +536,20 @@ serve(async (req) => {
         .eq('supplier_id', targetSupplierId)
         .maybeSingle();
       const pilotRecorded = Boolean(pilotRow?.supplier_id);
+      const { data: submittedRow } = await admin
+        .from('supplier_profiles')
+        .select('verification_submitted_at')
+        .eq('id', targetSupplierId)
+        .maybeSingle();
+      const { data: consentRow } = await admin
+        .from('supplier_onboarding_jobs')
+        .select('agreement_accepted_at')
+        .eq('supplier_id', targetSupplierId)
+        .maybeSingle();
+      const submittedWithConsent =
+        applicationSubmitted ||
+        (Boolean(String(submittedRow?.verification_submitted_at ?? '').trim()) &&
+          Boolean(consentRow?.agreement_accepted_at));
       const decision = liveCustomCreateAllowed({
         platformMode,
         flagValue: flagErr ? 0 : flagValue,
@@ -541,6 +558,7 @@ serve(async (req) => {
         businessVerified,
         // A missing checklist is not an explicit denial. The allowlist is the creation grant.
         pilotApproved: pilotRecorded ? true : undefined,
+        applicationSubmitted: submittedWithConsent,
       });
       return {
         live_gate_enabled: liveGateEnabled,
@@ -557,10 +575,13 @@ serve(async (req) => {
       };
     }
 
-    async function assertLiveCustomCreateAllowed(targetSupplierId: string): Promise<
+    async function assertLiveCustomCreateAllowed(
+      targetSupplierId: string,
+      applicationSubmitted = false
+    ): Promise<
       { allowed: true } | { allowed: false; reason: string }
     > {
-      const eligibility = await readLiveCreateEligibility(targetSupplierId);
+      const eligibility = await readLiveCreateEligibility(targetSupplierId, applicationSubmitted);
       return eligibility.live_create_allowed
         ? { allowed: true }
         : {
@@ -1095,7 +1116,7 @@ serve(async (req) => {
      * Idempotent: reuse Custom account; auto-archive TEST Express with no money movement
      * so Traverion-native forms are the default. Never touch LIVE or funded Express accounts.
      */
-    async function ensureConnectedAccount(): Promise<{
+    async function ensureConnectedAccount(options?: { applicationSubmitted?: boolean }): Promise<{
       accountId: string;
       accountType: string;
       native_blocked_reason?: string | null;
@@ -1180,7 +1201,10 @@ serve(async (req) => {
       }
 
       if (platformMode === 'live') {
-        const createGate = await assertLiveCustomCreateAllowed(supplierId!);
+        const createGate = await assertLiveCustomCreateAllowed(
+          supplierId!,
+          options?.applicationSubmitted === true
+        );
         if (!createGate.allowed) {
           throw new Error(createGate.reason);
         }
@@ -2508,14 +2532,30 @@ serve(async (req) => {
       }
       if (!accountId) {
         // A supplier's first submission opens one recipient. The claim reuses an account that already exists.
+        const { data: consentJob } = storedAcceptance
+          ? { data: { agreement_accepted_at: storedAcceptance.acceptedAt } }
+          : await admin
+              .from('supplier_onboarding_jobs')
+              .select('agreement_accepted_at')
+              .eq('supplier_id', supplierId)
+              .maybeSingle();
+        const applicationSubmitted =
+          Boolean(String(profile.verification_submitted_at ?? '').trim()) &&
+          Boolean(consentJob?.agreement_accepted_at);
         try {
-          const ensured = await ensureConnectedAccount();
+          const ensured = await ensureConnectedAccount({ applicationSubmitted });
           accountId = ensured.accountId;
           createdAccount = true;
         } catch (createErr) {
           const message = createErr instanceof Error ? createErr.message : '';
-          if (supplierConsent && /not approved for LIVE|turned off|pilot approval/i.test(message)) {
-            return json({ success: true, queued: true, created_account: false, submitted: [], missing: [] });
+          if (/not approved for LIVE|turned off|pilot approval|Payout connection is being prepared|Payout connection is not open/i.test(message)) {
+            return json({
+              success: false,
+              error: message,
+              created_account: false,
+              gate_blocked: true,
+              queued: true,
+            }, 409);
           }
           throw createErr;
         }
