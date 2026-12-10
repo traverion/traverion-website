@@ -541,6 +541,9 @@ export default function BusinessProfilePage(p: BusinessProfilePageProps) {
           verificationTitle={verificationProfile ? verification.title : 'Checking status'}
           verificationSummary={verificationProfile ? verification.summary : 'Loading your account status.'}
           verificationStatusKey={verificationProfile ? verification.status : 'loading'}
+          accountKind={verificationProfile ? operations.account.kind : null}
+          payoutKind={verificationProfile ? operations.payouts.kind : null}
+          payoutHeadline={verificationProfile ? operations.payouts.headline : ''}
           payoutDetail={verificationProfile ? operations.payouts.detail : ''}
           bankLabel={verificationProfile ? supplierBankAccountCopy(verificationProfile).label : 'Checking'}
           showLegacyBic={Boolean(p.payoutBic.trim())}

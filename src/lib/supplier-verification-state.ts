@@ -132,6 +132,20 @@ export function payoutAvailabilityCopy(status: SupplierVerificationStatus, gates
 
 export type OperationalKind = 'ready' | 'pending' | 'restricted' | 'action' | 'closed';
 
+/** Dot color only. Does not decide whether an account or payout is operational. */
+export function partnerStatusDotTone(kind: OperationalKind): 'ready' | 'pending' | 'alert' {
+  if (kind === 'ready') return 'ready';
+  if (kind === 'pending') return 'pending';
+  return 'alert';
+}
+
+export function partnerStatusDotClass(kind: OperationalKind): string {
+  const tone = partnerStatusDotTone(kind);
+  if (tone === 'ready') return 'partner-ops__dot partner-ops__dot--ready';
+  if (tone === 'pending') return 'partner-ops__dot partner-ops__dot--pending';
+  return 'partner-ops__dot partner-ops__dot--alert';
+}
+
 export type OperationalIndicator = {
   key: 'account' | 'payouts';
   headline: string;

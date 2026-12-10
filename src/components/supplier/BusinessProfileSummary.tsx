@@ -3,6 +3,7 @@ import { PARTNER_APP_BASE } from '../../lib/partnerPortalPaths';
 import { navigateSupplierUrl } from '../../lib/supplierPortalNavigation';
 import { PARTNER_HELP } from '../../lib/partnerHelpCopy';
 import { partnerBusinessReviewState, type PartnerReviewState } from '../../lib/partnerVerificationStatus';
+import { partnerStatusDotClass, type OperationalKind } from '../../lib/supplier-verification-state';
 import { getSupplierBusinessProfileMissingReasons } from '../../lib/supplierOnboarding';
 import { verificationDocumentBasename } from '../../data/supabase-supplier-profile';
 import NoticeCallout from '../NoticeCallout';
@@ -51,6 +52,9 @@ export type BusinessProfileSummaryProps = {
   verificationTitle: string;
   verificationSummary: string;
   verificationStatusKey: string;
+  accountKind: OperationalKind | null;
+  payoutKind: OperationalKind | null;
+  payoutHeadline: string;
   payoutDetail: string;
   bankLabel: string;
   showLegacyBic: boolean;
@@ -224,9 +228,20 @@ export default function BusinessProfileSummary(p: BusinessProfileSummaryProps) {
         }
       >
         <div className="mb-3" data-verification-status={p.verificationStatusKey}>
-          <p className="text-[15px] font-semibold text-ink">{p.verificationTitle}</p>
+          <p className="flex items-center gap-2 text-[15px] font-semibold">
+            {p.accountKind ? <span className={partnerStatusDotClass(p.accountKind)} aria-hidden /> : null}
+            <span className="partner-status-label">{p.verificationTitle}</span>
+          </p>
           <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">{p.verificationSummary}</p>
-          <p className="mt-1 text-[13px] leading-relaxed text-ink-muted">{p.payoutDetail}</p>
+          {p.payoutHeadline || p.payoutDetail ? (
+            <p className="mt-2 flex items-start gap-2 text-[13px] leading-relaxed">
+              {p.payoutKind ? <span className={`${partnerStatusDotClass(p.payoutKind)} mt-1`} aria-hidden /> : null}
+              <span>
+                {p.payoutHeadline ? <span className="partner-status-label">{p.payoutHeadline}. </span> : null}
+                <span className="font-normal text-ink-muted">{p.payoutDetail}</span>
+              </span>
+            </p>
+          ) : null}
           {businessReview === 'verified' ? (
             <span className="mt-2 inline-flex items-center gap-1 text-[11px] font-medium text-ink-muted">
               <Lock className="h-3 w-3" aria-hidden />

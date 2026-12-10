@@ -29,7 +29,7 @@ import { PartnerTabs, SUPPLIER_PAGE_CLASS, SupplierEmptyState, SupplierListSkele
 import ErrorState from '../../components/ErrorState';
 import { USER_ERROR, userFacingError } from '../../lib/userFacingError';
 import { openSupplierBooking } from '../../lib/supplierPortalNavigation';
-import { supplierOperationalIndicators } from '../../lib/supplier-verification-state';
+import { partnerStatusDotClass, supplierOperationalIndicators } from '../../lib/supplier-verification-state';
 import { fetchPayoutExecutionGates } from '../../data/payout-execution-gates';
 import { formatIncomeMoney, normalizeCurrency } from '../../lib/money';
 import { isCollectedBooking, isRefundDueBooking } from '../../lib/payment-states';
@@ -1005,6 +1005,8 @@ export default function SupplierEarnings() {
     };
   }, [exportMenuOpen]);
 
+  const payoutStatus = supplierOperationalIndicators(profile, payoutGatesOpen).payouts;
+
   return (
     <div className={`${SUPPLIER_PAGE_CLASS} tv-income font-sans`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
@@ -1158,10 +1160,11 @@ export default function SupplierEarnings() {
             </div>
             <div>
               <span className="tv-income-info-strip__label">Payout account</span>
-              <p className="tv-income-info-strip__value" data-payouts-operational={supplierOperationalIndicators(profile, payoutGatesOpen).payouts.operational ? '1' : '0'}>
-                {supplierOperationalIndicators(profile, payoutGatesOpen).payouts.headline}
+              <p className="tv-income-info-strip__value flex items-center gap-2" data-payouts-operational={payoutStatus.operational ? '1' : '0'}>
+                <span className={partnerStatusDotClass(payoutStatus.kind)} aria-hidden />
+                <span className="partner-status-label">{payoutStatus.headline}</span>
               </p>
-              <p className="tv-income-info-strip__hint">{supplierOperationalIndicators(profile, payoutGatesOpen).payouts.detail}</p>
+              <p className="tv-income-info-strip__hint">{payoutStatus.detail}</p>
             </div>
           </section>
           <p className="text-[12px] text-[#52525b]">{nextPayoutLabel}</p>

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import {
+  partnerStatusDotTone,
   payoutAvailabilityCopy,
   supplierBankAccountCopy,
   supplierOperationalIndicators,
@@ -183,6 +184,36 @@ describe('supplier verification state', () => {
     expect(restricted.account.actionLabel).toBe('Take action');
     expect(restricted.payouts.operational).toBe(false);
     expect(restricted.payouts.kind).toBe('restricted');
+  });
+
+  it('colors status dots from the existing operational kind', () => {
+    expect(partnerStatusDotTone('ready')).toBe('ready');
+    expect(partnerStatusDotTone('pending')).toBe('pending');
+    expect(partnerStatusDotTone('action')).toBe('alert');
+    expect(partnerStatusDotTone('restricted')).toBe('alert');
+    expect(partnerStatusDotTone('closed')).toBe('alert');
+
+    const pending = supplierOperationalIndicators(
+      {
+        verification_status: 'pending',
+        verification_submitted_at: '2026-11-22T00:00:00.000Z',
+        stripe_connected_account_id: 'acct_test',
+        connect_details_submitted: true,
+        connect_payouts_enabled: false,
+        connect_onboarding_status: 'pending',
+        connect_requirements_currently_due: [],
+        connect_requirements_past_due: [],
+      },
+      true
+    );
+    expect(partnerStatusDotTone(pending.account.kind)).toBe('pending');
+    expect(partnerStatusDotTone(pending.payouts.kind)).toBe('pending');
+    expect(pending.account.headline).toBe('Verification pending');
+    expect(pending.payouts.headline).toBe('Payouts not operational');
+
+    const gated = supplierOperationalIndicators(verifiedAccount, false);
+    expect(partnerStatusDotTone(gated.account.kind)).toBe('ready');
+    expect(partnerStatusDotTone(gated.payouts.kind)).toBe('alert');
   });
 
   it('asks the supplier to continue only when verification has not started or still needs their input', () => {

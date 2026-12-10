@@ -9,7 +9,7 @@ import type { SupplierCommercialTermsRow } from '../../data/supabase-earnings';
 import { bankAlreadyManaged } from '../../lib/verification-workspace-lifecycle';
 import { maskIban } from '../../lib/supplier-income';
 import { PARTNER_HELP } from '../../lib/partnerHelpCopy';
-import { supplierOperationalIndicators } from '../../lib/supplier-verification-state';
+import { partnerStatusDotClass, supplierOperationalIndicators } from '../../lib/supplier-verification-state';
 import { formatBpsAsPercent } from '../../lib/commercial-money';
 import {
   payoutFrequencyQuote,
@@ -194,8 +194,12 @@ export default function IncomeFinancialSettings({
 
   return (
     <div id="income-payout-settings" className={`mx-auto w-full ${CONTENT_MAX} space-y-4`}>
-      <p className="text-[13px] text-[#52525b]" data-payouts-operational={operations.payouts.operational ? '1' : '0'}>
-        {operations.payouts.headline}. {operations.payouts.detail}
+      <p className="flex items-start gap-2 text-[13px]" data-payouts-operational={operations.payouts.operational ? '1' : '0'}>
+        <span className={`${partnerStatusDotClass(operations.payouts.kind)} mt-1`} aria-hidden />
+        <span>
+          <span className="partner-status-label">{operations.payouts.headline}. </span>
+          <span className="font-normal text-[#52525b]">{operations.payouts.detail}</span>
+        </span>
       </p>
 
       <SettingsCard title="Bank account" help={PARTNER_HELP.bankAccount}>

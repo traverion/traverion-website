@@ -1,11 +1,11 @@
 import { PARTNER_APP_BASE } from '../../lib/partnerPortalPaths';
 import { navigateSupplierUrl } from '../../lib/supplierPortalNavigation';
-import type { OperationalIndicator } from '../../lib/supplier-verification-state';
+import { partnerStatusDotClass, type OperationalIndicator } from '../../lib/supplier-verification-state';
 
 function Indicator({ item }: { item: OperationalIndicator }) {
   return (
     <div className="partner-ops__item" data-ops={item.key} data-ops-kind={item.kind} data-ops-on={item.operational ? '1' : '0'}>
-      <span className={`partner-ops__dot${item.operational ? ' partner-ops__dot--ready' : ''}`} aria-hidden />
+      <span className={partnerStatusDotClass(item.kind)} aria-hidden />
       <div className="min-w-0">
         <p className="partner-ops__headline">{item.headline}</p>
         <p className="partner-ops__detail">{item.detail}</p>

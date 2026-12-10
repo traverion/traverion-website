@@ -1895,6 +1895,31 @@ body {
     box-shadow: inset 3px 0 0 #d97706;
   }
 
+.partner-ops__dot {
+  width: 8px;
+  height: 8px;
+  flex: none;
+  border-radius: 999px;
+  background: #b42318;
+}
+
+.partner-ops__dot--ready {
+  background: #1f8a4c;
+}
+
+.partner-ops__dot--pending {
+  background: #b8860b;
+}
+
+.partner-ops__dot--alert {
+  background: #b42318;
+}
+
+.partner-status-label {
+  color: #111111;
+  font-weight: 600;
+}
+
   /* ── Partner Home luxury dashboard (scoped; other partner pages unchanged) ── */
   .partner-home {
     --ph-gap: 1rem;
@@ -2143,12 +2168,19 @@ body {
     margin-top: 6px;
     flex: none;
     border-radius: 999px;
-    background: #e11d48;
-    animation: partner-ops-pulse 2.6s ease-out infinite;
+    background: #b42318;
   }
 
   .partner-ops__dot--ready {
-    background: #16a34a;
+    background: #1f8a4c;
+  }
+
+  .partner-ops__dot--pending {
+    background: #b8860b;
+  }
+
+  .partner-ops__dot--alert {
+    background: #b42318;
   }
 
   .partner-ops__headline {
@@ -2156,7 +2188,7 @@ body {
     font-size: 13px;
     font-weight: 600;
     letter-spacing: -0.01em;
-    color: #0f172a;
+    color: #111111;
   }
 
   .partner-ops__detail {
@@ -2164,18 +2196,6 @@ body {
     font-size: 12.5px;
     line-height: 1.4;
     color: #64748b;
-  }
-
-  @keyframes partner-ops-pulse {
-    0% { box-shadow: 0 0 0 0 rgba(15, 23, 42, 0.18); }
-    70% { box-shadow: 0 0 0 6px rgba(15, 23, 42, 0); }
-    100% { box-shadow: 0 0 0 0 rgba(15, 23, 42, 0); }
-  }
-
-  @media (prefers-reduced-motion: reduce) {
-    .partner-ops__dot {
-      animation: none;
-    }
   }
 
   .partner-home__metrics {
