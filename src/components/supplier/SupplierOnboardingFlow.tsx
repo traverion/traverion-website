@@ -38,6 +38,7 @@ import { feedback } from '../../lib/feedback';
 import { identityDocumentSlots } from '../../lib/identity-requirements';
 import {
   identityDocumentOptions,
+  identityDocumentTypeLabel,
   isIdentityDocumentType,
   requiredIdentitySideSlots,
   stripeIdentityFileError,
@@ -432,6 +433,7 @@ export default function SupplierOnboardingFlow({
   const reviewReturnImmediate = useRef(false);
   const reviewEditStart = useRef<SupplierOnboardingScreenId | null>(null);
   const [reviewBusy, setReviewBusy] = useState(false);
+  const [submissionLocked, setSubmissionLocked] = useState(false);
   const [reviewAttempted, setReviewAttempted] = useState(false);
   useEffect(() => {
     const submitted = Boolean((profile?.verification_submitted_at ?? '').trim());
@@ -1654,7 +1656,7 @@ export default function SupplierOnboardingFlow({
   };
 
   const completeSetup = async () => {
-    if (submitting.current || finalizing.current || busy) {
+    if (submissionLocked || submitting.current || finalizing.current || busy) {
       setError('Submission is already in progress. Wait for it to finish.');
       return;
     }
@@ -1800,6 +1802,7 @@ export default function SupplierOnboardingFlow({
       setError(message);
       return;
     }
+    setSubmissionLocked(true);
     const next = await fetchSupplierProfile(userId);
     if (next) onProfile(next);
     writeRepresentativeDob(userId, '');
@@ -1970,7 +1973,7 @@ export default function SupplierOnboardingFlow({
   const route = journey.length ? journey : visible;
   const overall = onboardingOverallStep(route, screen);
   const progressPct = (overall.index / Math.max(overall.total, 1)) * 100;
-  const controlsLocked = busy || documentBusy || identityBusy || reviewBusy || busyTarget !== null;
+  const controlsLocked = busy || documentBusy || identityBusy || reviewBusy || submissionLocked || busyTarget !== null;
   const verification = supplierVerificationState(profile);
   const companyPresentation = companyOnboardingPresentation({
     verified: (profile?.verification_status ?? '').toLowerCase() === 'verified',
@@ -2145,6 +2148,10 @@ export default function SupplierOnboardingFlow({
     due,
     stripeSlots: personIdentitySlots,
   });
+  const identityTypeName = identityDocumentType ? identityDocumentTypeLabel(identityDocumentType) : 'Not selected';
+  const identityFrontStatus = identityFileIds.person_primary?.startsWith('file_') ? 'Saved' : 'Not saved';
+  const identityBackStatus = identityFileIds.person_secondary?.startsWith('file_') ? 'Saved' : 'Not saved';
+  const identityBackShown = requiredIdentitySlots.includes('person_secondary') || identityFileIds.person_secondary?.startsWith('file_') === true;
   const payoutCountry = identityCountry;
   const payoutsUseIban = !payoutCountry || countryAcceptsIbanPayout(payoutCountry);
   const primary = draftReview
@@ -2281,9 +2288,9 @@ export default function SupplierOnboardingFlow({
                 className={`stay-nav-btn stay-nav-btn--end touch-manipulation tv-btn-primary !min-h-11 disabled:opacity-50${primary === 'Continue' ? ' supplier-onboarding-continue' : ''}`}
                 onClick={() => void onContinue()}
                 disabled={controlsLocked || !mandatoryReady || Boolean(error)}
-                aria-busy={busyTarget === 'primary' || reviewBusy || undefined}
+                aria-busy={busyTarget === 'primary' || reviewBusy || submissionLocked || undefined}
               >
-                <ButtonBusy busy={busyTarget === 'primary' || reviewBusy}>{primary}</ButtonBusy>
+                <ButtonBusy busy={busyTarget === 'primary' || reviewBusy || submissionLocked}>{primary}</ButtonBusy>
               </button>
               </div>
             </div>
@@ -2718,14 +2725,24 @@ export default function SupplierOnboardingFlow({
                 </dl>
               </ReviewSection>
               <ReviewSection title="Documents" onEdit={() => editStep('documents')}>
-                {profile?.company_registration_document_path ? (
-                  <ReviewDocument path={profile.company_registration_document_path} />
-                ) : (
-                  <p className="supplier-review__empty">Not uploaded</p>
-                )}
+                <dl className="supplier-review__facts">
+                  <div className="supplier-review__wide">
+                    <dt>Registration document</dt>
+                    <dd>
+                      {profile?.company_registration_document_path ? (
+                        <ReviewDocument path={profile.company_registration_document_path} />
+                      ) : (
+                        <span className="supplier-review__empty">Not uploaded</span>
+                      )}
+                    </dd>
+                  </div>
+                </dl>
               </ReviewSection>
               <ReviewSection title="Identity" onEdit={() => editStep('person')}>
                 <dl className="supplier-review__facts">
+                  <ReviewFact label="Document" value={identityTypeName} />
+                  <ReviewFact label="Front" value={identityFrontStatus} />
+                  {identityBackShown ? <ReviewFact label="Back" value={identityBackStatus} /> : null}
                   <ReviewFact label="Representative" value={[draft.rep_first_name, draft.rep_last_name].filter(Boolean).join(' ')} />
                   <ReviewFact label="Date of birth" value={formatDobDisplay(repDob)} />
                   {isCompany ? (
@@ -2779,8 +2796,9 @@ export default function SupplierOnboardingFlow({
               </ReviewSection>
               <section className="supplier-review__section supplier-review__agreements" aria-labelledby="review-agreements">
                 <h2 id="review-agreements">Agreements</h2>
-                <p className="supplier-review__disclosure">{STRIPE_RECIPIENT_DISCLOSURE}</p>
-                <div className="supplier-review__terms" data-field="supplier-terms">
+                <div className="supplier-review__agreement" data-field="supplier-terms">
+                  <h3>Supplier terms</h3>
+                  <p className="supplier-review__support">These terms apply to your Traverion supplier account.</p>
                   <label className="supplier-review__agree">
                     <input
                       type="checkbox"
@@ -2804,14 +2822,16 @@ export default function SupplierOnboardingFlow({
                     />
                     <span>
                       I have read and agree to the{' '}
-                      <a href={PARTNER_TERMS_OF_SERVICE_PATH} target="_blank" rel="noreferrer">
+                      <a href={PARTNER_TERMS_OF_SERVICE_PATH} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
                         Traverion Supplier Terms
                       </a>
                       .
                     </span>
                   </label>
                 </div>
-                <div className="supplier-review__terms" data-field="recipient-agreement">
+                <div className="supplier-review__agreement" data-field="recipient-agreement">
+                  <h3>Recipient agreement</h3>
+                  <p className="supplier-review__disclosure">{STRIPE_RECIPIENT_DISCLOSURE}</p>
                   <label className="supplier-review__agree">
                     <input
                       type="checkbox"
@@ -2832,11 +2852,11 @@ export default function SupplierOnboardingFlow({
                     />
                     <span>
                       I agree to the{' '}
-                      <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer">
+                      <a href={STRIPE_RECIPIENT_AGREEMENT.url} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
                         Recipient agreement
                       </a>{' '}
                       and the{' '}
-                      <a href={STRIPE_RECIPIENT_AGREEMENT.privacyUrl} target="_blank" rel="noreferrer">
+                      <a href={STRIPE_RECIPIENT_AGREEMENT.privacyUrl} target="_blank" rel="noreferrer" onClick={(event) => event.stopPropagation()}>
                         Stripe Privacy Policy
                       </a>
                       .

@@ -11093,46 +11093,56 @@ details:not([open]) > :not(summary) {
 .supplier-review {
   display: flex;
   flex-direction: column;
-  gap: 0;
-  border: 1px solid #e6eaf0;
-  border-radius: 0.75rem;
-  background: #fff;
+  gap: 1rem;
+  border: 0;
+  background: transparent;
 }
 
 .supplier-review__section {
   display: flex;
   flex-direction: column;
-  gap: 0.35rem;
-  padding: 0.7rem 0.9rem 0.75rem;
-  border: 0;
-  border-radius: 0;
-  border-top: 1px solid #eef1f4;
-  background: transparent;
+  gap: 1rem;
+  padding: 1.25rem 1.35rem 1.3rem;
+  border: 1px solid #e6eaf0;
+  border-radius: 0.9rem;
+  background: #fff;
 }
 
 .supplier-review__head {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  gap: 1rem;
   min-height: 0;
 }
 
 .supplier-review__section:first-child {
-  border-top: 0;
+  margin-top: 0;
 }
 
 .supplier-review__section h2 {
   margin: 0;
-  font-size: 0.8125rem;
+  color: #18181b;
+  font-size: 1.0625rem;
   font-weight: 650;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.02em;
+  line-height: 1.3;
+}
+
+.supplier-review__section h3 {
+  margin: 0;
+  color: #18181b;
+  font-size: 0.9375rem;
+  font-weight: 650;
+  letter-spacing: -0.015em;
+  line-height: 1.35;
 }
 
 .supplier-review__section p {
   margin: 0;
-  color: #52525b;
-  font-size: 0.875rem;
+  color: #3f3f46;
+  font-size: 0.9375rem;
+  line-height: 1.55;
 }
 
 .supplier-review__body {
@@ -11143,7 +11153,7 @@ details:not([open]) > :not(summary) {
 .supplier-review__facts {
   display: grid;
   grid-template-columns: 1fr 1fr;
-  gap: 0.4rem 1.25rem;
+  gap: 1rem 1.75rem;
   margin: 0;
 }
 
@@ -11155,10 +11165,10 @@ details:not([open]) > :not(summary) {
 }
 
 .supplier-review__facts dd {
-  margin: 0.08rem 0 0;
+  margin: 0.2rem 0 0;
   color: #18181b;
-  font-size: 0.875rem;
-  line-height: 1.35;
+  font-size: 0.9375rem;
+  line-height: 1.45;
   overflow-wrap: anywhere;
 }
 
@@ -11166,9 +11176,14 @@ details:not([open]) > :not(summary) {
   grid-column: 1 / -1;
 }
 
-@media (max-width: 479px) {
+@media (max-width: 640px) {
+  .supplier-review__section {
+    padding: 1.05rem 1rem 1.1rem;
+  }
+
   .supplier-review__facts {
     grid-template-columns: 1fr;
+    gap: 0.9rem;
   }
 }
 
@@ -11203,15 +11218,15 @@ details:not([open]) > :not(summary) {
   padding: 0;
   border: 0;
   background: transparent;
-  color: #71717a;
-  font-size: 0.75rem;
-  font-weight: 500;
+  color: #073b83;
+  font-size: 0.875rem;
+  font-weight: 600;
   text-decoration: underline;
-  text-underline-offset: 0.15em;
+  text-underline-offset: 0.16em;
 }
 
 .supplier-review__preview:hover:not(:disabled) {
-  color: #3f3f46;
+  color: #052a5c;
 }
 
 .supplier-review__preview:focus-visible {
@@ -11227,16 +11242,16 @@ details:not([open]) > :not(summary) {
   border: 0;
   border-radius: 0;
   background: transparent;
-  color: #71717a;
-  font-size: 0.75rem;
-  font-weight: 500;
+  color: #073b83;
+  font-size: 0.875rem;
+  font-weight: 600;
   text-decoration: underline;
-  text-underline-offset: 0.15em;
+  text-underline-offset: 0.16em;
 }
 
 .supplier-review__edit:hover {
   background: transparent;
-  color: #3f3f46;
+  color: #052a5c;
 }
 
 .supplier-review__edit:focus-visible {
@@ -11244,44 +11259,71 @@ details:not([open]) > :not(summary) {
   outline-offset: 2px;
 }
 
-.supplier-review__section .supplier-review__disclosure {
-  margin: 0;
-  color: #71717a;
-  font-size: 0.75rem;
-  line-height: 1.4;
+.supplier-review__section .supplier-review__disclosure,
+.supplier-review__support {
+  margin: 0.3rem 0 0;
+  color: #52525b;
+  font-size: 0.9375rem;
+  line-height: 1.55;
 }
 
 .supplier-review__agreements {
-  gap: 0.45rem;
+  gap: 1.15rem;
+}
+
+.supplier-review__agreement {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 1rem;
+  border-top: 1px solid #eef1f4;
+}
+
+.supplier-review__agreement:first-of-type {
+  padding-top: 0;
+  border-top: 0;
 }
 
 .supplier-review__terms {
   margin: 0;
   padding: 0;
   color: #18181b;
-  font-size: 0.8125rem;
-  line-height: 1.4;
+  font-size: 0.9375rem;
+  line-height: 1.5;
 }
 
 .supplier-review__agree {
   display: flex;
   align-items: flex-start;
-  gap: 0.5rem;
+  gap: 0.8rem;
+  width: 100%;
+  margin-top: 0.55rem;
+  cursor: pointer;
 }
 
 .supplier-review__agree input {
-  margin-top: 0.15rem;
+  width: 24px;
+  height: 24px;
+  margin: 0.05rem 0 0;
   flex: none;
+  accent-color: #073b83;
+  cursor: pointer;
 }
 
-.supplier-review__terms a {
+.supplier-review__agree span {
+  color: #18181b;
+  font-size: 0.9375rem;
+  line-height: 1.5;
+}
+
+.supplier-review__agree a {
   color: #073b83;
   font-weight: 650;
   text-decoration: underline;
   text-underline-offset: 0.15em;
 }
 
-.supplier-review__terms a:hover {
+.supplier-review__agree a:hover {
   color: #052a5c;
 }
 

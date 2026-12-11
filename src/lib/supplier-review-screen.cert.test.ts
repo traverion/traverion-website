@@ -11,6 +11,11 @@ describe('review and submit screen', () => {
     expect(flow).toContain('Exit & save');
     expect(flow).toContain("? 'Submit for verification'");
     expect(flow).toContain('if (input.draftReview) return !input.reviewBlocked');
+    expect(flow).toContain('label="Document"');
+    expect(flow).toContain('label="Front"');
+    expect(flow).toContain("? 'Saved' : 'Not saved'");
+    expect(css).toContain('width: 24px');
+    expect(css).toContain('height: 24px');
     expect(flow).toContain('Traverion Supplier Terms');
     expect(flow).toContain('Recipient agreement');
     expect(flow).toContain('Stripe Privacy Policy');
@@ -24,6 +29,8 @@ describe('review and submit screen', () => {
     expect(footer).toContain('draftReview ? null');
     expect(footer).toContain('Back');
     expect(footer).toContain('Exit & save');
-    expect(footer).toContain('disabled={busy || documentBusy || reviewBusy || !mandatoryReady}');
+    expect(footer).toContain('controlsLocked || !mandatoryReady || Boolean(error)');
+    expect(footer).toContain('submissionLocked');
+    expect(flow).toContain('Submission is already in progress');
   });
 });
