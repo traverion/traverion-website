@@ -34,6 +34,24 @@ export function onboardingJobOutcome(input: {
   return { status: 'waiting', retry: true, sendVerificationEmail: false };
 }
 
+/**
+ * Verified is committed only after business approval and a fresh Stripe success.
+ * The confirmation email follows that commit, and an earlier notice counts as already sent.
+ */
+export function verificationFinalizePlan(input: {
+  technicalFailure: boolean;
+  businessApproved: boolean;
+  stripeComplete: boolean;
+  alreadyVerified: boolean;
+  confirmationAlreadySent: boolean;
+}): { commitVerified: boolean; sendConfirmationEmail: boolean } {
+  const ready = !input.technicalFailure && input.businessApproved && input.stripeComplete;
+  return {
+    commitVerified: ready && !input.alreadyVerified,
+    sendConfirmationEmail: ready && !input.confirmationAlreadySent,
+  };
+}
+
 export function verificationEmailIdempotencyKey(supplierId: string): string {
   return `supplier-verified:${supplierId}`;
 }

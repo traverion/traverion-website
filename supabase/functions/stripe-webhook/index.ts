@@ -1272,16 +1272,12 @@ serve(async (req) => {
         const noticeDue = [
           ...(mirror.connect_requirements_currently_due ?? []),
           ...(mirror.connect_requirements_past_due ?? []),
-        ];
+        ].map((item) => String(item)).filter((item) => item && !/pending_verification/i.test(item));
         const submitted = mirror.connect_details_submitted === true;
         const liveAccount = mirror.connect_account_livemode === true;
         const payoutsOn = mirror.connect_payouts_enabled === true;
-        if (liveAccount && submitted && supabaseUrl && serviceRoleKey) {
-          const noticeType = noticeDue.length === 0 && !payoutsOn
-            ? 'verification_complete'
-            : noticeDue.length > 0
-              ? 'verification_action_required'
-              : null;
+        if (liveAccount && submitted && supabaseUrl && serviceRoleKey && noticeDue.length > 0) {
+          const noticeType = 'verification_action_required';
           if (noticeType) {
             const signature = [...noticeDue].sort().join(',');
             try {

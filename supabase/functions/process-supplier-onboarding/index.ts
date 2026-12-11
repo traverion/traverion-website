@@ -13,6 +13,7 @@ import {
   onboardingRetryDelayMs,
   verificationConfirmationEmail,
   verificationEmailIdempotencyKey,
+  verificationFinalizePlan,
 } from '../_shared/supplier-onboarding-job.ts';
 
 function json(body: unknown, status = 200): Response {
@@ -114,6 +115,19 @@ serve(async (req) => {
     });
   }
 
+  const staleBefore = new Date(Date.now() - 3 * 60 * 1000).toISOString();
+  await admin
+    .from('supplier_onboarding_jobs')
+    .update({
+      status: 'queued',
+      locked_at: null,
+      last_error: 'The previous attempt stopped before verification was saved.',
+      next_attempt_at: new Date().toISOString(),
+      updated_at: new Date().toISOString(),
+    })
+    .eq('status', 'running')
+    .lt('locked_at', staleBefore);
+
   const { data: claimed, error: claimErr } = await admin.rpc('claim_supplier_onboarding_jobs', { p_limit: limit });
   if (claimErr) return json({ success: false, error: claimErr.message }, 500);
   const jobs = Array.isArray(claimed) ? claimed : [];
@@ -196,15 +210,21 @@ serve(async (req) => {
       !String(profile?.connect_disabled_reason ?? '').trim() &&
       due.length === 0;
     const businessApproved = Boolean(profile?.business_approved_at);
-    if (!technical && businessApproved && stripeComplete && String(profile?.verification_status ?? '').toLowerCase() !== 'verified') {
-      await admin
+    const gateBlocked = payload.gate_blocked === true;
+    const technical = !gateBlocked && (!response.ok || payload.success !== true);
+    const alreadyVerified = String(profile?.verification_status ?? '').toLowerCase() === 'verified';
+    let committed = alreadyVerified;
+    if (!technical && businessApproved && stripeComplete && !alreadyVerified) {
+      const { data: saved, error: saveErr } = await admin
         .from('supplier_profiles')
         .update({ verification_status: 'verified', business_verification_feedback: null, updated_at: new Date().toISOString() })
         .eq('id', supplierId)
-        .not('business_approved_at', 'is', null);
+        .not('business_approved_at', 'is', null)
+        .select('id')
+        .maybeSingle();
+      committed = !saveErr && Boolean(saved?.id);
+      if (committed && profile) profile.verification_status = 'verified';
     }
-    const gateBlocked = payload.gate_blocked === true;
-    const technical = !gateBlocked && (!response.ok || payload.success !== true);
     const outcome = gateBlocked
       ? { status: 'waiting' as const, retry: true, sendVerificationEmail: false }
       : onboardingJobOutcome({
@@ -215,7 +235,34 @@ serve(async (req) => {
       traverionVerified: businessApproved && stripeComplete,
     });
     let emailSentAt = job.verification_email_sent_at ?? profile?.business_verified_email_sent_at ?? null;
-    if (outcome.sendVerificationEmail && !emailSentAt) {
+    let confirmationAlreadySent = Boolean(emailSentAt);
+    if (!confirmationAlreadySent && committed) {
+      const { data: priorNotice } = await admin
+        .from('transactional_email_log')
+        .select('id')
+        .eq('entity_id', supplierId)
+        .eq('template_key', 'verification_complete')
+        .eq('status', 'sent')
+        .limit(1)
+        .maybeSingle();
+      confirmationAlreadySent = Boolean(priorNotice?.id);
+    }
+    const finalize = verificationFinalizePlan({
+      technicalFailure: technical || (businessApproved && stripeComplete && !committed),
+      businessApproved,
+      stripeComplete,
+      alreadyVerified,
+      confirmationAlreadySent,
+    });
+    if (committed && confirmationAlreadySent && !emailSentAt) {
+      emailSentAt = new Date().toISOString();
+      await admin
+        .from('supplier_profiles')
+        .update({ business_verified_email_sent_at: emailSentAt })
+        .eq('id', supplierId)
+        .is('business_verified_email_sent_at', null);
+    }
+    if (finalize.sendConfirmationEmail && committed && !emailSentAt) {
       const { data: authUser } = await admin.auth.admin.getUserById(supplierId);
       const email = authUser?.user?.email?.trim();
       if (email) {

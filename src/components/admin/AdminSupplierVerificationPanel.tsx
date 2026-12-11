@@ -66,22 +66,30 @@ export default function AdminSupplierVerificationPanel() {
   const [detailLoadingId, setDetailLoadingId] = useState<string | null>(null);
   const [detailById, setDetailById] = useState<Record<string, AdminSupplierDetailPayload>>({});
 
-  const loadQueue = useCallback(async () => {
+  const loadQueue = useCallback(async (silent = false) => {
     setError(null);
-    setLoading(true);
+    if (!silent) setLoading(true);
     try {
       const data = await invokeAdminEdgeFunction<{ items: QueueRow[] }>({ action: 'list' });
       setItems(Array.isArray(data.items) ? data.items : []);
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Failed to load queue');
-      setItems([]);
+      if (!silent) setItems([]);
     } finally {
-      setLoading(false);
+      if (!silent) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (isSupabaseConfigured()) void loadQueue();
+  }, [loadQueue]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured()) return;
+    const timer = window.setInterval(() => {
+      void loadQueue(true);
+    }, 15000);
+    return () => window.clearInterval(timer);
   }, [loadQueue]);
 
   const loadDetail = async (supplierId: string) => {
@@ -290,8 +298,18 @@ export default function AdminSupplierVerificationPanel() {
         {items.map((row) => {
           const name = row.company_legal_name?.trim() || row.display_name?.trim() || row.id;
           const businessApproved = Boolean((row.business_approved_at ?? '').trim());
+          const verified = (row.verification_status ?? '').toLowerCase() === 'verified';
+          const stripeBlockers = stripeRecipientVerificationBlockers(row);
+          const stripeLabel = !row.stripe_connected_account_id
+            ? 'Not submitted'
+            : stripeBlockers.length === 0
+              ? 'Complete'
+              : 'In review';
+          const businessLabel = verified ? 'Verified' : businessApproved ? 'Approved' : humanStatus(row.verification_status);
           const bizPending =
-            row.verification_status === 'pending' && (row.verification_submitted_at ?? '').trim() !== '';
+            !verified &&
+            row.verification_status === 'pending' &&
+            (row.verification_submitted_at ?? '').trim() !== '';
           const payPending =
             row.payout_verification_status === 'pending' &&
             (row.payout_verification_submitted_at ?? '').trim() !== '';
@@ -338,8 +356,8 @@ export default function AdminSupplierVerificationPanel() {
                     <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-finland">
                       Business verification
                     </p>
-                    <StatusChip tone={statusTone(row.verification_status)}>
-                      {humanStatus(row.verification_status)}
+                    <StatusChip tone={verified || businessApproved ? 'good' : statusTone(row.verification_status)}>
+                      {businessLabel}
                     </StatusChip>
                     {bizPending ? <StatusChip tone="warn">In queue</StatusChip> : null}
                     {bizPending && (row.business_verification_feedback ?? '').trim() ? (
@@ -404,8 +422,8 @@ export default function AdminSupplierVerificationPanel() {
                     <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-finland">
                       Stripe verification
                     </p>
-                    <StatusChip tone={statusTone(row.payout_verification_status)}>
-                      {humanStatus(row.payout_verification_status)}
+                    <StatusChip tone={stripeLabel === 'Complete' ? 'good' : stripeLabel === 'In review' ? 'warn' : 'neutral'}>
+                      {stripeLabel}
                     </StatusChip>
                     {payPending ? <StatusChip tone="warn">In queue</StatusChip> : null}
                   </div>

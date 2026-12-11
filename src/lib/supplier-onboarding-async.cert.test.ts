@@ -7,6 +7,7 @@ import {
   supplierSubmissionPersisted,
   verificationConfirmationEmail,
   verificationEmailIdempotencyKey,
+  verificationFinalizePlan,
 } from '../../supabase/functions/_shared/supplier-onboarding-job';
 
 const root = resolve(__dirname, '../..');
@@ -57,6 +58,27 @@ describe('asynchronous supplier onboarding', () => {
     });
     expect(ready.status).toBe('succeeded');
     expect(ready.sendVerificationEmail).toBe(true);
+    expect(verificationFinalizePlan({
+      technicalFailure: true,
+      businessApproved: true,
+      stripeComplete: true,
+      alreadyVerified: false,
+      confirmationAlreadySent: false,
+    })).toEqual({ commitVerified: false, sendConfirmationEmail: false });
+    expect(verificationFinalizePlan({
+      technicalFailure: false,
+      businessApproved: true,
+      stripeComplete: true,
+      alreadyVerified: false,
+      confirmationAlreadySent: true,
+    })).toEqual({ commitVerified: true, sendConfirmationEmail: false });
+    expect(verificationFinalizePlan({
+      technicalFailure: false,
+      businessApproved: true,
+      stripeComplete: true,
+      alreadyVerified: false,
+      confirmationAlreadySent: false,
+    })).toEqual({ commitVerified: true, sendConfirmationEmail: true });
     expect(verificationEmailIdempotencyKey('supplier-1')).toBe(verificationEmailIdempotencyKey('supplier-1'));
     expect(verificationEmailIdempotencyKey('supplier-1')).not.toBe(verificationEmailIdempotencyKey('supplier-2'));
   });
@@ -97,5 +119,7 @@ describe('asynchronous supplier onboarding', () => {
     expect(worker).not.toContain('payout_execution_enabled');
     expect(webhook).toContain('supplier_onboarding_jobs');
     expect(webhook).not.toContain("verification_status: 'verified'");
+    expect(webhook).not.toContain("'verification_complete'");
+    expect(worker.indexOf('const technical')).toBeLessThan(worker.indexOf('verification_status: \'verified\''));
   });
 });

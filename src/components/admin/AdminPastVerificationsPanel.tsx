@@ -160,8 +160,8 @@ export default function AdminPastVerificationsPanel() {
                 </div>
                 <div className="rounded-xl bg-finland/8 ring-1 ring-finland/15 px-3 py-2.5">
                   <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">Payout</p>
-                    <StatusChip tone="good">{humanStatus(row.payout_verification_status)}</StatusChip>
+                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">Verification</p>
+                    <StatusChip tone="good">Verified</StatusChip>
                   </div>
                 </div>
               </div>

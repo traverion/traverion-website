@@ -2198,7 +2198,6 @@ serve(async (req) => {
       .from('supplier_profiles')
       .select(listSel)
       .eq('verification_status', 'verified')
-      .eq('payout_verification_status', 'verified')
       .is('archived_at', null)
       .order('updated_at', { ascending: false })
       .limit(300);
