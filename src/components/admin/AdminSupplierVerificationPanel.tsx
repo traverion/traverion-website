@@ -22,6 +22,7 @@ type QueueRow = {
   verification_status: string | null;
   verification_submitted_at: string | null;
   business_verification_feedback: string | null;
+  business_approved_at?: string | null;
   payout_verification_status: string | null;
   payout_verification_submitted_at: string | null;
   payout_verification_feedback: string | null;
@@ -288,6 +289,7 @@ export default function AdminSupplierVerificationPanel() {
       <div className="space-y-3">
         {items.map((row) => {
           const name = row.company_legal_name?.trim() || row.display_name?.trim() || row.id;
+          const businessApproved = Boolean((row.business_approved_at ?? '').trim());
           const bizPending =
             row.verification_status === 'pending' && (row.verification_submitted_at ?? '').trim() !== '';
           const payPending =
@@ -371,11 +373,11 @@ export default function AdminSupplierVerificationPanel() {
                       <div className="flex flex-wrap gap-2 pt-1">
                         <button
                           type="button"
-                          disabled={actingId === row.id || stripeRecipientVerificationBlockers(row).length > 0}
+                          disabled={actingId === row.id || businessApproved}
                           onClick={() => setPendingReview({ supplierId: row.id, action: 'approve_business' })}
                           className="tv-btn-primary min-h-11 px-3 text-sm disabled:opacity-50"
                         >
-                          Approve
+                          {businessApproved ? 'Business approved' : 'Approve'}
                         </button>
                         <button
                           type="button"

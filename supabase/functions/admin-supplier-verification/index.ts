@@ -446,7 +446,7 @@ serve(async (req) => {
   }
 
   const listSel =
-    'id, display_name, company_legal_name, business_type, address_country, verification_status, verification_submitted_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, created_at, updated_at';
+    'id, display_name, company_legal_name, business_type, address_country, verification_status, verification_submitted_at, business_approved_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, created_at, updated_at';
 
   const detailSel =
     'id, display_name, contact_phone, company_legal_name, business_type, company_registration_number, managing_directors, business_address, address_street, address_country, address_city, address_postal_code, tax_id, vat_id, payout_iban, payout_bic, payout_method, payout_paypal_email, payout_iban_last4, verification_status, verification_submitted_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, identity_document_path, company_registration_document_path, business_logo_url, insurance_policy_number, insurance_coverage, insurance_start, insurance_end, insurance_provider, created_at, updated_at';
@@ -2612,7 +2612,7 @@ serve(async (req) => {
     const { data: before, error: beforeErr } = await admin
       .from('supplier_profiles')
       .select(
-        'id, display_name, company_legal_name, business_type, address_street, address_city, address_postal_code, address_country, business_address, contact_phone, company_registration_number, tax_id, vat_id, managing_directors, company_registration_document_path, verification_status, verification_submitted_at, business_verified_email_sent_at, business_rejected_email_sent_at, stripe_connected_account_id, connect_details_submitted, connect_payouts_enabled, connect_onboarding_status, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode'
+        'id, display_name, company_legal_name, business_type, address_street, address_city, address_postal_code, address_country, business_address, contact_phone, company_registration_number, tax_id, vat_id, managing_directors, company_registration_document_path, verification_status, verification_submitted_at, business_approved_at, business_verified_email_sent_at, business_rejected_email_sent_at, stripe_connected_account_id, connect_details_submitted, connect_payouts_enabled, connect_onboarding_status, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode'
       )
       .eq('id', supplierId)
       .maybeSingle();
@@ -2635,13 +2635,7 @@ serve(async (req) => {
       });
     }
 
-    const livePayments = ['1', 'true', 'yes'].includes(
-      (Deno.env.get('STRIPE_LIVE_PAYMENTS_ENABLED') ?? '').trim().toLowerCase()
-    );
-    const blockers = [
-      ...getBusinessApprovalBlockers(before),
-      ...stripeRecipientVerificationBlockers(before, { requireLivemode: livePayments }),
-    ];
+    const blockers = getBusinessApprovalBlockers(before);
     if (blockers.length > 0) {
       return json({
         error: 'Supplier profile is incomplete for business approval.',
@@ -2650,23 +2644,50 @@ serve(async (req) => {
     }
 
     const now = new Date().toISOString();
-    const { error } = await admin
-      .from('supplier_profiles')
+    if (!before.business_approved_at) {
+      const { error } = await admin
+        .from('supplier_profiles')
+        .update({
+          business_approved_at: now,
+          business_verification_feedback: null,
+          business_rejected_email_sent_at: null,
+          updated_at: now,
+        })
+        .eq('id', supplierId)
+        .is('business_approved_at', null);
+      if (error) return json({ error: error.message }, 500);
+    }
+
+    await admin
+      .from('supplier_onboarding_jobs')
       .update({
-        verification_status: 'verified',
-        business_verification_feedback: null,
-        business_rejected_email_sent_at: null,
+        status: 'queued',
+        next_attempt_at: now,
+        locked_at: null,
+        last_error: null,
         updated_at: now,
       })
-      .eq('id', supplierId);
-    if (error) return json({ error: error.message }, 500);
+      .eq('supplier_id', supplierId);
 
-    const payoutAccount = await startPayoutAccountIfPermitted({
-      admin,
-      supplierId,
-      supabaseUrl: url ?? '',
-      serviceKey: serviceKey ?? '',
-    });
+    const cronSecret = (Deno.env.get('EMAIL_DELIVERY_CRON_SECRET') ?? '').trim();
+    let provisioning: { started: boolean; reason: string | null } = {
+      started: false,
+      reason: 'Stripe provisioning is queued.',
+    };
+    if (cronSecret) {
+      const workerResponse = await fetch(`${url}/functions/v1/process-supplier-onboarding`, {
+        method: 'POST',
+        headers: {
+          Authorization: `Bearer ${cronSecret}`,
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({ limit: 5 }),
+      });
+      provisioning = {
+        started: workerResponse.ok,
+        reason: workerResponse.ok ? null : 'Stripe provisioning will retry automatically.',
+      };
+    }
 
     await recordBusinessReviewEvent({
       supplierId,
@@ -2674,71 +2695,21 @@ serve(async (req) => {
       decision: 'approve',
       feedback: null,
       beforeStatus: before.verification_status ?? null,
-      afterStatus: 'verified',
+      afterStatus: 'business_approved',
     });
     await insertSupplierActivity({
       supplierId,
       eventType: 'business_verified',
       title: 'Business approved',
-      body: 'Traverion approved your business profile.',
+      body: 'Traverion approved your business profile. Stripe verification continues separately.',
       hrefPath: '/partner/onboarding',
     });
 
-    const to = await resolveSupplierRecipientEmail(admin, supplierId);
-    if (!to) {
-      console.error('[approve_business] no supplier email', supplierId);
-      return json({
-        ok: true,
-        payout_account: payoutAccount,
-        email: { sent: false, skipped: false, error: 'No supplier email on auth user' },
-      });
-    }
-
-    const businessName =
-      (typeof before.company_legal_name === 'string' && before.company_legal_name.trim()) ||
-      (typeof before.display_name === 'string' && before.display_name.trim()) ||
-      'your business';
-    const message = verificationConfirmationEmail(businessName, `${PARTNER_PORTAL}/partner`);
-    const queued = await enqueueTransactionalEmail(admin, {
-      idempotencyKey: verificationEmailIdempotencyKey(supplierId),
-      channel: 'supplier',
-      templateKey: 'supplier_account_verified',
-      recipientEmail: to,
-      entityType: 'supplier',
-      entityId: supplierId,
-      payload: {
-        from: Deno.env.get('SUPPLIER_EMAIL_FROM') ?? 'Traverion <no-reply@traverion.com>',
-        to: [to],
-        subject: message.subject,
-        text: message.text,
-        html: message.html,
-      },
-    });
-    if (!queued.ok) {
-      console.error('[approve_business] email queue', supplierId, queued.error);
-      return json({
-        ok: true,
-        payout_account: payoutAccount,
-        email: { sent: false, skipped: false, error: queued.error },
-      });
-    }
-
-    const emailSentAt = new Date().toISOString();
-    await admin
-      .from('supplier_profiles')
-      .update({ business_verified_email_sent_at: emailSentAt, updated_at: emailSentAt })
-      .eq('id', supplierId)
-      .is('business_verified_email_sent_at', null);
-    await admin
-      .from('supplier_onboarding_jobs')
-      .update({ verification_email_sent_at: emailSentAt, status: 'succeeded', last_error: null })
-      .eq('supplier_id', supplierId)
-      .in('status', ['queued', 'retry', 'waiting', 'running']);
-
     return json({
       ok: true,
-      payout_account: payoutAccount,
-      email: { sent: !queued.alreadySent, skipped: queued.alreadySent },
+      business_approved: true,
+      payout_account: provisioning,
+      email: { sent: false, skipped: true, reason: 'waiting_for_stripe_verification' },
     });
   }
 

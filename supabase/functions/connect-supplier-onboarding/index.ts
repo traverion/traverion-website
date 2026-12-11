@@ -489,7 +489,7 @@ serve(async (req) => {
 
     async function readLiveCreateEligibility(
       targetSupplierId: string,
-      applicationSubmitted = false
+      businessApproved = false
     ): Promise<{
       live_gate_enabled: boolean;
       supplier_allowlisted: boolean;
@@ -536,20 +536,12 @@ serve(async (req) => {
         .eq('supplier_id', targetSupplierId)
         .maybeSingle();
       const pilotRecorded = Boolean(pilotRow?.supplier_id);
-      const { data: submittedRow } = await admin
+      const { data: approvalRow } = await admin
         .from('supplier_profiles')
-        .select('verification_submitted_at')
+        .select('business_approved_at')
         .eq('id', targetSupplierId)
         .maybeSingle();
-      const { data: consentRow } = await admin
-        .from('supplier_onboarding_jobs')
-        .select('agreement_accepted_at')
-        .eq('supplier_id', targetSupplierId)
-        .maybeSingle();
-      const submittedWithConsent =
-        applicationSubmitted ||
-        (Boolean(String(submittedRow?.verification_submitted_at ?? '').trim()) &&
-          Boolean(consentRow?.agreement_accepted_at));
+      const staffApproved = businessApproved || Boolean(approvalRow?.business_approved_at);
       const decision = liveCustomCreateAllowed({
         platformMode,
         flagValue: flagErr ? 0 : flagValue,
@@ -558,7 +550,7 @@ serve(async (req) => {
         businessVerified,
         // A missing checklist is not an explicit denial. The allowlist is the creation grant.
         pilotApproved: pilotRecorded ? true : undefined,
-        applicationSubmitted: submittedWithConsent,
+        businessApproved: staffApproved,
       });
       return {
         live_gate_enabled: liveGateEnabled,
@@ -577,11 +569,11 @@ serve(async (req) => {
 
     async function assertLiveCustomCreateAllowed(
       targetSupplierId: string,
-      applicationSubmitted = false
+      businessApproved = false
     ): Promise<
       { allowed: true } | { allowed: false; reason: string }
     > {
-      const eligibility = await readLiveCreateEligibility(targetSupplierId, applicationSubmitted);
+      const eligibility = await readLiveCreateEligibility(targetSupplierId, businessApproved);
       return eligibility.live_create_allowed
         ? { allowed: true }
         : {
@@ -1116,7 +1108,7 @@ serve(async (req) => {
      * Idempotent: reuse Custom account; auto-archive TEST Express with no money movement
      * so Traverion-native forms are the default. Never touch LIVE or funded Express accounts.
      */
-    async function ensureConnectedAccount(options?: { applicationSubmitted?: boolean }): Promise<{
+    async function ensureConnectedAccount(options?: { businessApproved?: boolean }): Promise<{
       accountId: string;
       accountType: string;
       native_blocked_reason?: string | null;
@@ -1126,6 +1118,28 @@ serve(async (req) => {
       let archivedFrom: string | null = null;
       if (accountId) {
         const { account, mirror } = await syncAccount(accountId);
+        if (mirror.connect_disabled_reason === 'account_closed') {
+          const { error: detachErr } = await admin
+            .from('supplier_profiles')
+            .update({
+              stripe_connected_account_id: null,
+              connect_legacy_account_id: accountId,
+              connect_onboarding_status: 'not_started',
+              connect_details_submitted: false,
+              connect_payouts_enabled: false,
+              connect_charges_enabled: false,
+              connect_disabled_reason: 'account_closed',
+              payout_rail: 'manual_iban',
+              updated_at: new Date().toISOString(),
+            })
+            .eq('id', supplierId);
+          if (detachErr) throw new Error(detachErr.message);
+          profile.stripe_connected_account_id = null;
+          profile.connect_legacy_account_id = accountId;
+          profile.connect_disabled_reason = 'account_closed';
+          profile.connect_onboarding_status = 'not_started';
+          accountId = null;
+        } else {
         const accountType = mirror.connect_account_type || (account.type as string) || 'unknown';
         if (accountType === 'custom') {
           return { accountId, accountType: 'custom' };
@@ -1158,15 +1172,16 @@ serve(async (req) => {
         } else {
           return { accountId, accountType };
         }
+        }
       }
 
       if (accountId) {
         return { accountId, accountType: (profile.connect_account_type as string) || 'unknown' };
       }
 
-      // P8.5: Never create a second LIVE connected account. Prefer restoring a prior LIVE Express link.
+      // A closed recipient stays on the legacy id and must not be restored or block a new one.
       const legacyId = (profile.connect_legacy_account_id as string | null) ?? null;
-      if (platformMode === 'live' && legacyId) {
+      if (platformMode === 'live' && legacyId && profile.connect_disabled_reason !== 'account_closed') {
         try {
           const legacy = await stripe.accounts.retrieve(legacyId);
           if ((legacy as { livemode?: boolean }).livemode !== false) {
@@ -1194,7 +1209,7 @@ serve(async (req) => {
           // Fall through only if legacy cannot be restored.
         }
       }
-      if (platformMode === 'live' && legacyId) {
+      if (platformMode === 'live' && legacyId && profile.connect_disabled_reason !== 'account_closed') {
         throw new Error(
           'A LIVE connected account already exists for this supplier and must be restored by Traverion support — refusing to create a second LIVE account.'
         );
@@ -1203,7 +1218,7 @@ serve(async (req) => {
       if (platformMode === 'live') {
         const createGate = await assertLiveCustomCreateAllowed(
           supplierId!,
-          options?.applicationSubmitted === true
+          options?.businessApproved === true
         );
         if (!createGate.allowed) {
           throw new Error(createGate.reason);
@@ -2532,18 +2547,14 @@ serve(async (req) => {
       }
       if (!accountId) {
         // A supplier's first submission opens one recipient. The claim reuses an account that already exists.
-        const { data: consentJob } = storedAcceptance
-          ? { data: { agreement_accepted_at: storedAcceptance.acceptedAt } }
-          : await admin
-              .from('supplier_onboarding_jobs')
-              .select('agreement_accepted_at')
-              .eq('supplier_id', supplierId)
-              .maybeSingle();
-        const applicationSubmitted =
-          Boolean(String(profile.verification_submitted_at ?? '').trim()) &&
-          Boolean(consentJob?.agreement_accepted_at);
+        const { data: approvalRow } = await admin
+          .from('supplier_profiles')
+          .select('business_approved_at')
+          .eq('id', supplierId)
+          .maybeSingle();
+        const businessApproved = Boolean(approvalRow?.business_approved_at);
         try {
-          const ensured = await ensureConnectedAccount({ applicationSubmitted });
+          const ensured = await ensureConnectedAccount({ businessApproved });
           accountId = ensured.accountId;
           createdAccount = true;
         } catch (createErr) {

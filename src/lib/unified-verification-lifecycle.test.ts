@@ -67,13 +67,17 @@ describe('unified supplier verification lifecycle', () => {
         { requireLivemode: true }
       ).join(' ')
     ).toMatch(/Stripe/);
-    expect(admin).toContain('stripeRecipientVerificationBlockers');
+    const approveBlock = admin.slice(admin.indexOf("body.action === 'approve_business'"), admin.indexOf("body.action === 'reject_business'"));
+    expect(approveBlock).toContain('business_approved_at');
+    expect(approveBlock).not.toContain('stripeRecipientVerificationBlockers');
+    expect(approveBlock).toContain('waiting_for_stripe_verification');
     expect(admin).not.toContain('payout_execution_enabled');
     expect(admin).not.toContain('stripe_connect_transfers_enabled');
     const approve = admin.slice(admin.indexOf("body.action === 'approve_business'"), admin.indexOf("body.action === 'reject_business'"));
-    expect(approve).toContain("verification_status: 'verified'");
-    expect(approve).toContain('requireLivemode: livePayments');
-    expect(approve).toContain('verificationEmailIdempotencyKey');
+    expect(approve).toContain('business_approved_at');
+    expect(approve).not.toContain("verification_status: 'verified'");
+    expect(approve).not.toContain('verificationEmailIdempotencyKey');
+    expect(approve).toContain('process-supplier-onboarding');
     expect(admin).toContain('A payout account already exists');
     expect(admin).toContain('representative');
     expect(admin).toContain('recipient_recorded_on_stripe');

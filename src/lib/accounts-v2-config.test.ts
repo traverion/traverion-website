@@ -148,7 +148,7 @@ describe('Accounts v2 TEST recipient configuration', () => {
         flagValue: 1,
         supplierApproved: false,
         onboardingMode: 'pilot',
-        applicationSubmitted: true,
+        businessApproved: true,
       }).allowed
     ).toBe(true);
     expect(
@@ -156,7 +156,7 @@ describe('Accounts v2 TEST recipient configuration', () => {
         platformMode: 'live',
         flagValue: 0,
         supplierApproved: false,
-        applicationSubmitted: true,
+        businessApproved: true,
       }).allowed
     ).toBe(false);
     expect(
@@ -164,7 +164,7 @@ describe('Accounts v2 TEST recipient configuration', () => {
         platformMode: 'live',
         flagValue: 1,
         supplierApproved: false,
-        applicationSubmitted: true,
+        businessApproved: true,
         pilotApproved: false,
       }).allowed
     ).toBe(false);

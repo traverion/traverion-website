@@ -111,9 +111,23 @@ serve(async (req) => {
     };
     const { data: before } = await admin
       .from('supplier_profiles')
-      .select('verification_status, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, business_verified_email_sent_at')
+      .select('verification_status, business_approved_at, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, business_verified_email_sent_at')
       .eq('id', supplierId)
       .maybeSingle();
+    if (!before?.business_approved_at) {
+      await admin
+        .from('supplier_onboarding_jobs')
+        .update({
+          status: 'waiting',
+          locked_at: null,
+          last_error: null,
+          next_attempt_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
+          updated_at: new Date().toISOString(),
+        })
+        .eq('supplier_id', supplierId);
+      processed += 1;
+      continue;
+    }
     const beforeDue = [
       ...supplierDue(before?.connect_requirements_currently_due),
       ...supplierDue(before?.connect_requirements_past_due),
@@ -147,7 +161,7 @@ serve(async (req) => {
     const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
     const { data: profile } = await admin
       .from('supplier_profiles')
-      .select('verification_status, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, display_name, business_verified_email_sent_at')
+      .select('verification_status, business_approved_at, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, display_name, business_verified_email_sent_at')
       .eq('id', supplierId)
       .maybeSingle();
     const due = [
@@ -162,6 +176,14 @@ serve(async (req) => {
       String(profile?.connect_onboarding_status ?? '').toLowerCase() === 'complete' &&
       !String(profile?.connect_disabled_reason ?? '').trim() &&
       due.length === 0;
+    const businessApproved = Boolean(profile?.business_approved_at);
+    if (businessApproved && stripeComplete && String(profile?.verification_status ?? '').toLowerCase() !== 'verified') {
+      await admin
+        .from('supplier_profiles')
+        .update({ verification_status: 'verified', business_verification_feedback: null, updated_at: new Date().toISOString() })
+        .eq('id', supplierId)
+        .not('business_approved_at', 'is', null);
+    }
     const gateBlocked = payload.gate_blocked === true;
     const technical = !gateBlocked && (!response.ok || payload.success !== true);
     const outcome = gateBlocked
@@ -171,7 +193,7 @@ serve(async (req) => {
       technical,
       supplierDue: due,
       stripeComplete,
-      traverionVerified: String(profile?.verification_status ?? '').toLowerCase() === 'verified',
+      traverionVerified: businessApproved && stripeComplete,
     });
     let emailSentAt = job.verification_email_sent_at ?? profile?.business_verified_email_sent_at ?? null;
     if (outcome.sendVerificationEmail && !emailSentAt) {

@@ -2,7 +2,8 @@
  * LIVE Accounts v2 creation gate.
  * `live_custom_onboarding_enabled` stays the global creation switch.
  * `supplier_onboarding_mode` chooses who may pass that switch:
- * Pilot keeps the allowlist and pilot approval. Public allows a submitted supplier through.
+ * Pilot keeps the allowlist until staff approves the business. Public allows creation when the live switch is on.
+ * A submitted application alone does not create a recipient.
  * Traverion business approval happens after Stripe verification, so it is not a creation prerequisite.
  * Neither mode enables transfers or payout execution.
  */
@@ -22,8 +23,8 @@ export function liveCustomCreateAllowed(input: {
   onboardingMode?: SupplierOnboardingMode;
   businessVerified?: boolean;
   pilotApproved?: boolean;
-  /** True only after this supplier submitted the application and the stored agreement is on record. */
-  applicationSubmitted?: boolean;
+  /** True only after Traverion staff has approved the business application. */
+  businessApproved?: boolean;
 }): { allowed: boolean; reason: string | null } {
   if (input.platformMode !== 'live') {
     return { allowed: true, reason: null };
@@ -31,9 +32,9 @@ export function liveCustomCreateAllowed(input: {
   if (Number(input.flagValue) !== 1) {
     return { allowed: false, reason: 'LIVE payout account creation is turned off.' };
   }
-  // Submission creates the recipient. Staff approval is a later decision and does not gate creation.
+  // Staff business approval authorizes one recipient. It is not Stripe verification and not a payout.
   void input.businessVerified;
-  if (input.applicationSubmitted === true && input.pilotApproved !== false) {
+  if (input.businessApproved === true && input.pilotApproved !== false) {
     return { allowed: true, reason: null };
   }
   const mode = input.onboardingMode ?? 'pilot';
