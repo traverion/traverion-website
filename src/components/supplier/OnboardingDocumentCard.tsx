@@ -1,10 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useConfirmPrompt } from '../feedback/useConfirmPrompt';
 import { getSignedVerificationDocumentUrl, getVerificationDocumentFileInfo } from '../../data/supabase-supplier-profile';
-import {
-  formatDocumentSize,
-  registrationDocumentGuidance,
-} from '../../lib/onboarding-document';
+import { registrationDocumentGuidance } from '../../lib/onboarding-document';
 import { STRIPE_REGISTRATION_FORMAT_LABEL, stripeRegistrationFileError } from '../../lib/stripe-document-upload';
 import DocumentDropzone, { DocumentTypeChoice } from './DocumentDropzone';
 
@@ -55,25 +52,21 @@ export default function OnboardingDocumentCard({
 }: Props) {
   const [localError, setLocalError] = useState<string | null>(null);
   const [label, setLabel] = useState('');
-  const [sizeBytes, setSizeBytes] = useState<number | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const { ask, dialog } = useConfirmPrompt();
   const guidance = registrationDocumentGuidance(country);
   const saved = Boolean(path?.trim());
   const name = label || 'Business registration document';
-  const sizeLabel = formatDocumentSize(sizeBytes);
 
   useEffect(() => {
     let cancelled = false;
     if (!path) {
       setLabel('');
-      setSizeBytes(null);
       return;
     }
     void getVerificationDocumentFileInfo(path).then((info) => {
       if (cancelled) return;
       setLabel(info.name);
-      setSizeBytes(info.sizeBytes);
     });
     return () => {
       cancelled = true;
@@ -121,18 +114,18 @@ export default function OnboardingDocumentCard({
         options={[{
           id: 'registration_extract',
           label: guidance.example.includes('PRH') ? 'Trade register extract' : 'Company registration extract',
-          detail: 'One file. Stripe does not ask for a back side.',
+          detail: 'One file.',
         }]}
         onChange={() => undefined}
       />
       <DocumentDropzone
-        label="Registration document"
+        label=""
         description="The legal name, business ID, and registered address need to be readable."
         accept="application/pdf,image/jpeg,image/png"
         formatLabel={STRIPE_REGISTRATION_FORMAT_LABEL}
         illustration="document"
         disabled={busy}
-        saved={saved ? { name, detail: sizeLabel || 'Saved' } : null}
+        saved={saved ? { name, detail: 'Saved' } : null}
         error={localError || error}
         validate={stripeRegistrationFileError}
         onPreview={saved ? () => void preview() : undefined}
@@ -142,7 +135,6 @@ export default function OnboardingDocumentCard({
           const message = await onUpload(file, reportProgress);
           if (message) return message;
           setLabel(file.name.trim());
-          setSizeBytes(file.size);
           return null;
         }}
         onRemove={async () => {

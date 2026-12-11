@@ -2575,10 +2575,10 @@ export default function SupplierOnboardingFlow({
               />
               <p className="supplier-onboarding-note">
                 {requiredIdentitySlots.includes('person_secondary')
-                  ? 'This document needs a front and a back. Each side is uploaded on its own screen and sent to Stripe.'
+                  ? 'This document needs a front and a back. Each side is uploaded on its own screen.'
                   : identityDocumentType
-                    ? 'This document needs the photo page only. The back is skipped. The file is sent to Stripe and is not kept in Traverion.'
-                    : 'Accepted documents follow Stripe’s requirements for this country. A passport uses the photo page. A card or license also needs the back.'}
+                    ? 'This document needs the photo page only. The back is skipped.'
+                    : 'A passport uses the photo page. A card or license also needs the back.'}
               </p>
               {fieldErrors.identity ? <p className="doc-drop__error" role="alert">{fieldErrors.identity}</p> : null}
             </div>
@@ -3097,7 +3097,7 @@ function IdentitySideUpload({
         formatLabel="JPEG, PNG, or PDF · 8 MB maximum. Images must be under 8,000 px on each side."
         illustration={front ? 'front' : 'back'}
         disabled={busy}
-        saved={fileId ? { name: storedName || 'Uploaded identity document', detail: 'Saved with Stripe' } : null}
+        saved={fileId?.startsWith('file_') ? { name: storedName || 'Uploaded identity document', detail: 'Saved' } : null}
         error={error && !fileId ? error : null}
         validate={stripeIdentityFileError}
         onUpload={onUpload}

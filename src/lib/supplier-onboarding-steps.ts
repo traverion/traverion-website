@@ -96,7 +96,7 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     group: 'Identity',
     phase: 'representative',
     title: 'Identity document',
-    body: 'Choose the document the representative will use. Stripe’s accepted documents depend on the country.',
+    body: 'Choose the document the representative will use. The file is sent to Stripe and is not kept in Traverion.',
   },
   {
     id: 'identity-front',
