@@ -10984,10 +10984,21 @@ details:not([open]) > :not(summary) {
 }
 
 .supplier-onboarding-error {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem 0.75rem;
+  align-items: center;
   margin-top: 1rem;
   color: #9f1239;
   font-size: 0.875rem;
   font-weight: 600;
+}
+
+.supplier-onboarding-error button {
+  color: #073b83;
+  font: inherit;
+  font-weight: 650;
+  text-decoration: underline;
 }
 
 .supplier-onboarding-card--review p {

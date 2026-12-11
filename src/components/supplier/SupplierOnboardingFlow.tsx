@@ -452,6 +452,7 @@ export default function SupplierOnboardingFlow({
   }, [profile?.payout_wizard_draft_updated_at]);
   const draftTimer = useRef<number | null>(null);
   const docLock = useRef(false);
+  const externalWrite = useRef(0);
   const screenRef = useRef<SupplierOnboardingScreenId | null>(null);
   const lastLocalProgressAt = useRef<string | null>(profile?.setup_progress_updated_at ?? null);
   const companySaveTimer = useRef<number | null>(null);
@@ -872,6 +873,7 @@ export default function SupplierOnboardingFlow({
       window.clearTimeout(draftTimer.current);
       draftTimer.current = null;
     }
+    if (mode === 'quiet' && externalWrite.current > 0) return 'current';
     if (mode === 'blocking') setBusy(true);
     savePayoutWizardDraft(userId, stored);
     const writeDraft = () => invokeConnectSupplierOnboarding('save_wizard_draft', {
@@ -884,6 +886,11 @@ export default function SupplierOnboardingFlow({
       if (fresh?.payout_wizard_draft_updated_at) draftUpdatedAt.current = fresh.payout_wizard_draft_updated_at;
       if (fresh) onProfile(fresh);
       if (draftEdited.current) draftSaved = await writeDraft();
+      else {
+        if (mode === 'blocking') setBusy(false);
+        setError(null);
+        return 'current';
+      }
     }
     if (mode === 'blocking') setBusy(false);
     if (!draftSaved.success) {
@@ -892,6 +899,7 @@ export default function SupplierOnboardingFlow({
     }
     if (draftSaved.wizard_draft_updated_at) draftUpdatedAt.current = draftSaved.wizard_draft_updated_at;
     lastSavedSig.current = signature;
+    setError(null);
     return 'saved';
   };
 
@@ -1790,6 +1798,7 @@ export default function SupplierOnboardingFlow({
   const onUpload = async (file: File, reportProgress?: (ratio: number) => void): Promise<string | null> => {
     if (!canEdit || !userId || docLock.current) return 'This document cannot be changed right now.';
     docLock.current = true;
+    externalWrite.current += 1;
     setDocumentBusy(true);
     setError(null);
     clearFieldError('documents');
@@ -1797,13 +1806,16 @@ export default function SupplierOnboardingFlow({
     if (!up.path) {
       setDocumentBusy(false);
       docLock.current = false;
+      externalWrite.current = Math.max(0, externalWrite.current - 1);
       return up.error || 'That document could not be uploaded.';
     }
     const saved = await patchSupplierProfile(userId, { company_registration_document_path: up.path });
     setDocumentBusy(false);
     docLock.current = false;
+    externalWrite.current = Math.max(0, externalWrite.current - 1);
     if (!saved.success) return saved.error || 'That document could not be saved.';
     if (profile) onProfile({ ...profile, company_registration_document_path: up.path });
+    setError(null);
     return null;
   };
 
@@ -1815,6 +1827,7 @@ export default function SupplierOnboardingFlow({
     if (!userId || identityBusy) return 'Wait for the current upload to finish.';
     const problem = stripeIdentityFileError(file);
     if (problem) return problem;
+    externalWrite.current += 1;
     const contentType = file.type === 'image/jpg' || file.name.toLowerCase().endsWith('.jpg') || file.name.toLowerCase().endsWith('.jpeg')
       ? 'image/jpeg'
       : file.type || (file.name.toLowerCase().endsWith('.png') ? 'image/png' : 'application/pdf');
@@ -1836,12 +1849,42 @@ export default function SupplierOnboardingFlow({
       },
     });
     setIdentityBusy(false);
-    if (!staged.success) {
+    externalWrite.current = Math.max(0, externalWrite.current - 1);
+    if (!staged.success || !staged.file_id) {
       return connectOnboardingUserMessage(staged.error) || 'That document could not be sent.';
     }
+    if (staged.wizard_draft_updated_at) draftUpdatedAt.current = staged.wizard_draft_updated_at;
     reportProgress(1);
     const next = await fetchSupplierProfile(userId);
-    if (next) onProfile(next);
+    const nameKey = slot === 'person_primary' ? 'person_primary_name' : 'person_secondary_name';
+    const filesOf = (row: SupplierProfileRow | null | undefined) => {
+      const raw = row?.payout_wizard_draft?.identity_files;
+      return raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+    };
+    const storedId = filesOf(next)[slot];
+    const confirmed: SupplierProfileRow | null = storedId === staged.file_id && next
+      ? next
+      : profile
+        ? {
+            ...profile,
+            ...(next ?? {}),
+            payout_wizard_draft_updated_at: staged.wizard_draft_updated_at ?? next?.payout_wizard_draft_updated_at ?? profile.payout_wizard_draft_updated_at,
+            payout_wizard_draft: {
+              ...(next?.payout_wizard_draft ?? profile.payout_wizard_draft ?? {}),
+              identity_files: {
+                ...filesOf(profile),
+                ...filesOf(next),
+                [slot]: staged.file_id,
+                [nameKey]: file.name,
+              },
+            },
+          }
+        : null;
+    if (!confirmed || filesOf(confirmed)[slot] !== staged.file_id) {
+      return 'The document reference could not be saved.';
+    }
+    onProfile(confirmed);
+    setError(null);
     return null;
   };
 
@@ -2203,7 +2246,7 @@ export default function SupplierOnboardingFlow({
                 type="button"
                 className={`stay-nav-btn stay-nav-btn--end touch-manipulation tv-btn-primary !min-h-11 disabled:opacity-50${primary === 'Continue' ? ' supplier-onboarding-continue' : ''}`}
                 onClick={() => void onContinue()}
-                disabled={busy || documentBusy || identityBusy || reviewBusy || !mandatoryReady}
+                disabled={busy || documentBusy || identityBusy || reviewBusy || !mandatoryReady || Boolean(error)}
                 aria-busy={reviewBusy || busy || undefined}
               >
                 {reviewBusy ? 'Submitting…' : busy ? 'Saving…' : primary}
@@ -2800,9 +2843,10 @@ export default function SupplierOnboardingFlow({
               <p className="supplier-onboarding__body">{verification.next}</p>
             </div>
           ) : null}
-          {error && screen !== 'documents' ? (
+          {error ? (
             <p className="supplier-onboarding-error" role="alert">
-              {error}
+              <span>{error}</span>
+              <button type="button" onClick={() => void persistDraft()}>Try again</button>
             </p>
           ) : null}
           </div>
@@ -3048,10 +3092,7 @@ function IdentitySideUpload({
   return (
     <div className="supplier-uploads" data-field="identity">
       <DocumentDropzone
-        label={front ? 'Front of the document' : 'Back of the document'}
-        description={front
-          ? 'The photo and the printed details need to be readable.'
-          : 'The barcode, signature, or printed details on the back need to be readable.'}
+        label=""
         accept="image/jpeg,image/png,application/pdf"
         formatLabel="JPEG, PNG, or PDF · 8 MB maximum. Images must be under 8,000 px on each side."
         illustration={front ? 'front' : 'back'}

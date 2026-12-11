@@ -2403,13 +2403,26 @@ serve(async (req) => {
       }).eq('id', supplierId);
       if (saveErr) return json({ success: false, error: 'The document reference could not be saved.' }, 500);
       (profile as { payout_wizard_draft?: unknown }).payout_wizard_draft = cleaned;
+      (profile as { payout_wizard_draft_updated_at?: string | null }).payout_wizard_draft_updated_at = now;
+      const storedFile = {
+        success: true as const,
+        action,
+        file_id: stripeFile.id,
+        slot,
+        stored: true,
+        wizard_draft_updated_at: now,
+      };
       const accountId = (profile.stripe_connected_account_id ?? '').trim();
       if (accountId) {
-        await attachStoredIdentityDocuments(accountId, false);
-        const { mirror } = await syncAccount(accountId);
-        return json({ action, file_id: stripeFile.id, slot, ...statusPayload(mirror, accountId) });
+        try {
+          await attachStoredIdentityDocuments(accountId, false);
+          const { mirror } = await syncAccount(accountId);
+          return json({ ...storedFile, ...statusPayload(mirror, accountId) });
+        } catch {
+          // The file id is already stored. A later submit can attach it again.
+        }
       }
-      return json({ success: true, action, file_id: stripeFile.id, slot, stored: true });
+      return json(storedFile);
     }
 
     // Embedded Account Session — Express LIVE primary path (P8.5) + Custom remediation.

@@ -118,10 +118,12 @@ export default function DocumentDropzone({
 
   return (
     <div className={`doc-drop${shownError ? ' doc-drop--error' : ''}${saved && !busy ? ' doc-drop--saved' : ''}`}>
-      <div className="doc-drop__label">
-        <p>{label}</p>
-        {description ? <span>{description}</span> : null}
-      </div>
+      {label || description ? (
+        <div className="doc-drop__label">
+          {label ? <p>{label}</p> : null}
+          {description ? <span>{description}</span> : null}
+        </div>
+      ) : null}
       {saved && !busy ? (
         <div className="doc-drop__saved">
           <span className="doc-drop__icon" aria-hidden>

@@ -103,14 +103,14 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     group: 'Identity',
     phase: 'representative',
     title: 'Front of the document',
-    body: 'Upload the front. The file goes to Stripe and is not kept in Traverion.',
+    body: 'Sent to Stripe and not kept in Traverion.',
   },
   {
     id: 'identity-back',
     group: 'Identity',
     phase: 'representative',
     title: 'Back of the document',
-    body: 'Upload the back. The file goes to Stripe and is not kept in Traverion.',
+    body: 'Sent to Stripe and not kept in Traverion.',
   },
   {
     id: 'bank',
