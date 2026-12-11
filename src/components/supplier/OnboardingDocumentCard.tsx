@@ -130,6 +130,7 @@ export default function OnboardingDocumentCard({
         description="The legal name, business ID, and registered address need to be readable."
         accept="application/pdf,image/jpeg,image/png"
         formatLabel={STRIPE_REGISTRATION_FORMAT_LABEL}
+        illustration="document"
         disabled={busy}
         saved={saved ? { name, detail: sizeLabel || 'Saved' } : null}
         error={localError || error}

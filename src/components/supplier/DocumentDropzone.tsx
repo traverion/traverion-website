@@ -19,6 +19,7 @@ type Props = {
   onRemove?: () => Promise<string | null>;
   onPreview?: () => void;
   previewBusy?: boolean;
+  illustration?: 'front' | 'back' | 'document';
 };
 
 export function DocumentTypeChoice<T extends string>({
@@ -70,6 +71,7 @@ export default function DocumentDropzone({
   onRemove,
   onPreview,
   previewBusy,
+  illustration = 'document',
 }: Props) {
   const inputRef = useRef<HTMLInputElement>(null);
   const lastFile = useRef<File | null>(null);
@@ -178,6 +180,7 @@ export default function DocumentDropzone({
             void take(event.dataTransfer.files?.[0] ?? null);
           }}
         >
+          <DocumentArt kind={illustration} />
           <span className="doc-drop__icon" aria-hidden>
             <Upload className="h-4 w-4" strokeWidth={1.85} />
           </span>
@@ -212,5 +215,31 @@ export default function DocumentDropzone({
         </p>
       ) : null}
     </div>
+  );
+}
+
+function DocumentArt({ kind }: { kind: 'front' | 'back' | 'document' }) {
+  return (
+    <svg className="doc-drop__art" viewBox="0 0 72 48" aria-hidden>
+      <rect x="1.5" y="1.5" width="69" height="45" rx="6" />
+      {kind === 'document' ? (
+        <>
+          <path d="M46 2.5 V14 H60" />
+          <path d="M14 20 H40 M14 28 H34 M14 36 H26" />
+        </>
+      ) : null}
+      {kind === 'front' ? (
+        <>
+          <circle cx="22" cy="24" r="7" />
+          <path d="M38 16 H58 M38 24 H54 M38 32 H48" />
+        </>
+      ) : null}
+      {kind === 'back' ? (
+        <>
+          <path d="M12 14 H60 M12 22 H60 M12 30 H42" />
+          <rect x="12" y="35" width="16" height="6" rx="1" />
+        </>
+      ) : null}
+    </svg>
   );
 }

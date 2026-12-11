@@ -4,6 +4,7 @@
  */
 
 import { identityDocumentSlots } from './identity-requirements';
+import { requiredIdentitySideSlots, type IdentityDocumentType } from './stripe-document-upload';
 
 export const SUPPLIER_ONBOARDING_SCREENS = [
   {
@@ -95,7 +96,21 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     group: 'Identity',
     phase: 'representative',
     title: 'Identity document',
-    body: 'Upload the representative’s identity document. It is sent to Stripe and is not kept in Traverion.',
+    body: 'Choose the document the representative will use. Stripe’s accepted documents depend on the country.',
+  },
+  {
+    id: 'identity-front',
+    group: 'Identity',
+    phase: 'representative',
+    title: 'Front of the document',
+    body: 'Upload the front. The file goes to Stripe and is not kept in Traverion.',
+  },
+  {
+    id: 'identity-back',
+    group: 'Identity',
+    phase: 'representative',
+    title: 'Back of the document',
+    body: 'Upload the back. The file goes to Stripe and is not kept in Traverion.',
   },
   {
     id: 'bank',
@@ -146,7 +161,33 @@ export type SupplierOnboardingVisibility = {
   hasAccount?: boolean;
   due?: readonly string[];
   country?: string;
+  identityDocumentType?: IdentityDocumentType | null;
 };
+
+function personIdentityScreens(input: SupplierOnboardingVisibility): SupplierOnboardingScreenId[] {
+  const due = input.due ?? [];
+  const slots = identityDocumentSlots({
+    country: input.country ?? '',
+    businessType: input.isCompany ? 'company' : 'individual',
+    due,
+    hasAccount: Boolean(input.hasAccount),
+  }).filter(
+    (slot): slot is 'person_primary' | 'person_secondary' =>
+      slot === 'person_primary' || slot === 'person_secondary'
+  );
+  const open = input.hasAccount && due.length > 0 ? slots.length > 0 : input.identityOpen;
+  if (!open) return [];
+  const screens: SupplierOnboardingScreenId[] = ['identity'];
+  if (due.length === 0 && !input.identityDocumentType) return screens;
+  const sides = requiredIdentitySideSlots({
+    documentType: input.identityDocumentType ?? null,
+    due,
+    stripeSlots: slots,
+  });
+  if (sides.includes('person_primary')) screens.push('identity-front');
+  if (sides.includes('person_secondary')) screens.push('identity-back');
+  return screens;
+}
 
 export function visibleSupplierOnboardingScreens(
   input: SupplierOnboardingVisibility
@@ -166,7 +207,7 @@ export function visibleSupplierOnboardingScreens(
       !/document|verification/i.test(key)
     );
     if (personFields) ids.push('person');
-    if (slots.includes('person_primary') || slots.includes('person_secondary')) ids.push('identity');
+    ids.push(...personIdentityScreens(input));
     if (input.bankOpen) ids.push('bank');
     ids.push('status');
     return ids;
@@ -177,7 +218,7 @@ export function visibleSupplierOnboardingScreens(
     ids.push('person');
     if (input.isCompany) ids.push('director');
     if (input.isCompany && !(input.owns && input.share === 100)) ids.push('others');
-    ids.push('identity');
+    ids.push(...personIdentityScreens(input));
     ids.push('bank');
   } else if (input.bankOpen) ids.push('bank');
   ids.push('status');
@@ -299,6 +340,10 @@ export function screenFromOnboardingUrl(
             : raw;
   if (requested === 'documents' || requested === 'company' || requested === 'bank' || requested === 'identity') {
     return requested;
+  }
+  if (requested === 'identity-front' || requested === 'identity-back') {
+    const id = requested as SupplierOnboardingScreenId;
+    return visible.includes(id) ? id : 'identity';
   }
   if (requested && visible.includes(requested as SupplierOnboardingScreenId)) {
     return requested as SupplierOnboardingScreenId;

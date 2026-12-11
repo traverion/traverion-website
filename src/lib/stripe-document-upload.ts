@@ -11,29 +11,63 @@ export const STRIPE_REGISTRATION_MAX_BYTES = 10 * 1024 * 1024;
 export const STRIPE_IDENTITY_FORMAT_LABEL = 'JPEG, PNG, or PDF · 8 MB maximum';
 export const STRIPE_REGISTRATION_FORMAT_LABEL = 'JPEG, PNG, or PDF · 10 MB maximum';
 
-export type IdentityDocumentType = 'passport' | 'identity_card' | 'driving_license';
+export type IdentityDocumentType = 'passport' | 'identity_card' | 'driving_license' | 'residence_permit';
 
 export type IdentitySideSlot = 'person_primary' | 'person_secondary';
 
-const IDENTITY_TYPES: Record<
-  IdentityDocumentType,
-  { label: string; sides: Array<'front' | 'back'> }
-> = {
+export type IdentityDocumentOption = {
+  id: IdentityDocumentType;
+  label: string;
+  detail: string;
+  sides: Array<'front' | 'back'>;
+};
+
+const IDENTITY_TYPES: Record<IdentityDocumentType, { label: string; sides: Array<'front' | 'back'> }> = {
   passport: { label: 'Passport', sides: ['front'] },
   identity_card: { label: 'Identity card', sides: ['front', 'back'] },
   driving_license: { label: "Driver's license", sides: ['front', 'back'] },
+  residence_permit: { label: 'Residence permit', sides: ['front', 'back'] },
 };
 
-export const IDENTITY_DOCUMENT_TYPE_OPTIONS = (
-  Object.entries(IDENTITY_TYPES) as Array<[IdentityDocumentType, { label: string; sides: Array<'front' | 'back'> }]>
-).map(([id, spec]) => ({
-  id,
-  label: spec.label,
-  detail: spec.sides.length === 1 ? 'Photo page only' : 'Front and back',
-}));
+/** Countries where Stripe accepts a national identity card together with a passport and a license. */
+const NATIONAL_ID_COUNTRIES = new Set([
+  'AT', 'BE', 'BG', 'CH', 'CY', 'CZ', 'DE', 'DK', 'EE', 'ES', 'FI', 'FR', 'GR', 'HR', 'HU', 'IE', 'IS',
+  'IT', 'LI', 'LT', 'LU', 'LV', 'MT', 'NL', 'NO', 'PL', 'PT', 'RO', 'SE', 'SI', 'SK',
+]);
+
+function option(id: IdentityDocumentType, label = IDENTITY_TYPES[id].label): IdentityDocumentOption {
+  const sides = IDENTITY_TYPES[id].sides;
+  return {
+    id,
+    label,
+    detail: sides.length === 1 ? 'Photo page' : 'Front and back',
+    sides,
+  };
+}
+
+/**
+ * Documents Stripe accepts for identity verification in a country.
+ * A passport is the photo page. A card, license, or permit includes the back.
+ * https://docs.stripe.com/acceptable-verification-documents
+ */
+export function identityDocumentOptions(country: string): IdentityDocumentOption[] {
+  const code = country.trim().toUpperCase();
+  if (code === 'US') return [option('passport'), option('driving_license'), option('identity_card', 'State-issued ID')];
+  if (code === 'GB' || code === 'UK') return [option('passport'), option('driving_license'), option('residence_permit')];
+  if (code === 'CA' || code === 'AU' || code === 'NZ') {
+    return [option('passport'), option('driving_license'), option('identity_card', 'Photo ID card')];
+  }
+  if (code === 'JP') return [option('passport'), option('driving_license'), option('identity_card', 'My Number card')];
+  if (!code || NATIONAL_ID_COUNTRIES.has(code)) {
+    return [option('passport'), option('identity_card'), option('driving_license')];
+  }
+  return [option('passport'), option('driving_license'), option('identity_card')];
+}
+
+export const IDENTITY_DOCUMENT_TYPE_OPTIONS = identityDocumentOptions('');
 
 export function isIdentityDocumentType(value: unknown): value is IdentityDocumentType {
-  return value === 'passport' || value === 'identity_card' || value === 'driving_license';
+  return value === 'passport' || value === 'identity_card' || value === 'driving_license' || value === 'residence_permit';
 }
 
 export function identityDocumentTypeLabel(type: IdentityDocumentType): string {

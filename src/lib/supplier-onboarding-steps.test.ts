@@ -86,7 +86,30 @@ describe('supplier onboarding screens', () => {
         'person.documents.primary_verification',
         'person.documents.secondary_verification',
       ],
-    })).toEqual(['documents', 'identity', 'status']);
+    })).toEqual(['documents', 'identity', 'identity-front', 'identity-back', 'status']);
+  });
+
+  it('skips the back of a passport and keeps both sides of a card', () => {
+    const passport = visibleSupplierOnboardingScreens({ ...open, owns: true, share: 100, identityDocumentType: 'passport' });
+    expect(passport).toContain('identity-front');
+    expect(passport).not.toContain('identity-back');
+    expect(passport[passport.indexOf('identity') + 1]).toBe('identity-front');
+    expect(passport[passport.indexOf('identity-front') + 1]).toBe('bank');
+    const card = visibleSupplierOnboardingScreens({ ...open, identityDocumentType: 'identity_card' });
+    expect(card[card.indexOf('identity-front') + 1]).toBe('identity-back');
+    expect(onboardingGroupProgress(card, 'identity-back')).toEqual({ group: 'Identity', index: 6, total: 6 });
+    expect(screenFromOnboardingUrl('?phase=representative&screen=identity-back', passport)).toBe('identity');
+    expect(screenFromOnboardingUrl('?phase=representative&screen=identity-front', passport)).toBe('identity-front');
+  });
+
+  it('skips the back when Stripe only asked for the front', () => {
+    expect(visibleSupplierOnboardingScreens({
+      ...open,
+      hasAccount: true,
+      bankOpen: false,
+      identityDocumentType: 'driving_license',
+      due: ['person.documents.primary_verification'],
+    })).toEqual(['identity', 'identity-front', 'status']);
   });
 
   it('skips identity once Stripe has no person requirements', () => {

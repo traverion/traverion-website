@@ -741,7 +741,7 @@ serve(async (req) => {
       person_secondary: string | null;
       person_primary_name: string | null;
       person_secondary_name: string | null;
-      document_type: 'passport' | 'identity_card' | 'driving_license' | null;
+      document_type: 'passport' | 'identity_card' | 'driving_license' | 'residence_permit' | null;
     } {
       const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
       const fileId = (value: unknown) => typeof value === 'string' && /^file_[A-Za-z0-9]+$/.test(value) ? value : null;
@@ -750,7 +750,7 @@ serve(async (req) => {
         const name = value.trim().slice(0, 120);
         return name || null;
       };
-      const documentType = src.document_type === 'passport' || src.document_type === 'identity_card' || src.document_type === 'driving_license'
+      const documentType = src.document_type === 'passport' || src.document_type === 'identity_card' || src.document_type === 'driving_license' || src.document_type === 'residence_permit'
         ? src.document_type
         : null;
       const person_primary = fileId(src.person_primary);
@@ -2375,7 +2375,7 @@ serve(async (req) => {
       identityFiles[slot] = stripeFile.id;
       identityFiles[slot === 'person_primary' ? 'person_primary_name' : 'person_secondary_name'] = filename;
       const requestedType = upload.document_type;
-      if (requestedType === 'passport' || requestedType === 'identity_card' || requestedType === 'driving_license') {
+      if (requestedType === 'passport' || requestedType === 'identity_card' || requestedType === 'driving_license' || requestedType === 'residence_permit') {
         identityFiles.document_type = requestedType;
       }
       const cleaned = sanitizeWizardDraft({ ...existing, identity_files: identityFiles });

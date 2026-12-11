@@ -11367,6 +11367,12 @@ details:not([open]) > :not(summary) {
   gap: 0.5rem;
 }
 
+@media (max-width: 640px) {
+  .supplier-uploads__type {
+    flex-basis: 100%;
+  }
+}
+
 .supplier-uploads__type {
   display: flex;
   min-width: 11rem;
@@ -11458,6 +11464,16 @@ details:not([open]) > :not(summary) {
   padding: 1.1rem 1rem;
   border: 1px dashed #d5dbe3;
   text-align: center;
+}
+
+.doc-drop__art {
+  width: 4.5rem;
+  height: 3rem;
+  fill: none;
+  stroke: #073b83;
+  stroke-width: 1.5;
+  stroke-linecap: round;
+  stroke-linejoin: round;
 }
 
 .doc-drop__zone:hover:not(:disabled),

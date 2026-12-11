@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  identityDocumentOptions,
   requiredIdentitySideSlots,
   stripeIdentityFileError,
   stripeRegistrationFileError,
@@ -14,6 +15,39 @@ describe('stripe document uploads', () => {
         stripeSlots: ['person_primary', 'person_secondary'],
       })
     ).toEqual(['person_primary']);
+  });
+
+  it('follows the documents Stripe accepts in each country', () => {
+    expect(identityDocumentOptions('FI').map((option) => option.id)).toEqual([
+      'passport',
+      'identity_card',
+      'driving_license',
+    ]);
+    expect(identityDocumentOptions('').find((option) => option.id === 'passport')?.sides).toEqual(['front']);
+    expect(identityDocumentOptions('US').map((option) => option.label)).toEqual([
+      'Passport',
+      "Driver's license",
+      'State-issued ID',
+    ]);
+    expect(identityDocumentOptions('GB').map((option) => option.id)).toEqual([
+      'passport',
+      'driving_license',
+      'residence_permit',
+    ]);
+    expect(identityDocumentOptions('GB').find((option) => option.id === 'residence_permit')?.sides).toEqual([
+      'front',
+      'back',
+    ]);
+  });
+
+  it('asks for both sides of a residence permit', () => {
+    expect(
+      requiredIdentitySideSlots({
+        documentType: 'residence_permit',
+        due: [],
+        stripeSlots: ['person_primary'],
+      })
+    ).toEqual(['person_primary', 'person_secondary']);
   });
 
   it('asks for both sides of an identity card', () => {
