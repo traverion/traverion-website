@@ -7,6 +7,8 @@ import OnboardingStepper from './OnboardingStepper';
 import PartnerSelect from './PartnerSelect';
 import RegisteredBusinessAddress from './RegisteredBusinessAddress';
 import { ListingCreationWorkspace } from './listing-creation/ListingCreationWorkspace';
+import { ButtonBusy } from '../ui/Spinner';
+import { Skeleton, SkeletonFormFields } from '../ui/Skeleton';
 import {
   fetchSupplierProfile,
   invalidateSupplierProfileCache,
@@ -185,16 +187,19 @@ function ReviewDocument({ path }: { path: string }) {
         type="button"
         className="supplier-review__preview no-lux-interaction"
         disabled={busy}
+        aria-busy={busy || undefined}
         onClick={() => {
+          if (busy) return;
           setBusy(true);
           setError(null);
-          void previewOnboardingDocument(path).then((message) => {
-            if (message) setError(message);
-            setBusy(false);
-          });
+          void previewOnboardingDocument(path)
+            .then((message) => {
+              if (message) setError(message);
+            })
+            .finally(() => setBusy(false));
         }}
       >
-        Preview
+        <ButtonBusy busy={busy}>Preview</ButtonBusy>
       </button>
       {error ? <p className="supplier-onboarding-field__error">{error}</p> : null}
     </div>
@@ -403,6 +408,7 @@ export default function SupplierOnboardingFlow({
   const [error, setError] = useState<string | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
+  const [busyTarget, setBusyTarget] = useState<'primary' | 'back' | 'exit' | 'retry' | 'phase' | null>(null);
   const [documentBusy, setDocumentBusy] = useState(false);
   const [identityBusy, setIdentityBusy] = useState(false);
   const [identityDocumentType, setIdentityDocumentType] = useState<IdentityDocumentType | null>(() =>
@@ -874,7 +880,9 @@ export default function SupplierOnboardingFlow({
       draftTimer.current = null;
     }
     if (mode === 'quiet' && externalWrite.current > 0) return 'current';
-    if (mode === 'blocking') setBusy(true);
+    const blocking = mode === 'blocking';
+    if (blocking) setBusy(true);
+    try {
     savePayoutWizardDraft(userId, stored);
     const writeDraft = () => invokeConnectSupplierOnboarding('save_wizard_draft', {
       wizard_draft: toServerPayoutWizardDraft(stored),
@@ -887,12 +895,10 @@ export default function SupplierOnboardingFlow({
       if (fresh) onProfile(fresh);
       if (draftEdited.current) draftSaved = await writeDraft();
       else {
-        if (mode === 'blocking') setBusy(false);
         setError(null);
         return 'current';
       }
     }
-    if (mode === 'blocking') setBusy(false);
     if (!draftSaved.success) {
       setError(connectOnboardingUserMessage(draftSaved.error) || 'Progress could not be saved. Your entries are still on this page.');
       return 'failed';
@@ -901,6 +907,9 @@ export default function SupplierOnboardingFlow({
     lastSavedSig.current = signature;
     setError(null);
     return 'saved';
+    } finally {
+      if (blocking) setBusy(false);
+    }
   };
 
   const revealFieldErrors = (errors: Record<string, string>) => {
@@ -1015,12 +1024,16 @@ export default function SupplierOnboardingFlow({
     setFieldErrors({});
     setBusy(true);
     setError(null);
-    const saved = await updateSupplierCompanyProfile(userId, {
-      company_legal_name: legal,
-      company_registration_number: registrationValue(),
-      business_type: profile?.business_type === 'individual' ? 'individual' : 'company',
-    });
-    setBusy(false);
+    let saved: { success: boolean; error?: string };
+    try {
+      saved = await updateSupplierCompanyProfile(userId, {
+        company_legal_name: legal,
+        company_registration_number: registrationValue(),
+        business_type: profile?.business_type === 'individual' ? 'individual' : 'company',
+      });
+    } finally {
+      setBusy(false);
+    }
     if (!saved.success) {
       setError(saved.error || 'The company details could not be saved.');
       return false;
@@ -1057,13 +1070,17 @@ export default function SupplierOnboardingFlow({
     setFieldErrors({});
     setBusy(true);
     setError(null);
-    const saved = await updateSupplierCompanyProfile(userId, {
-      address_street: address.street,
-      address_city: address.city,
-      address_postal_code: address.postal,
-      address_country: address.country,
-    });
-    setBusy(false);
+    let saved: { success: boolean; error?: string };
+    try {
+      saved = await updateSupplierCompanyProfile(userId, {
+        address_street: address.street,
+        address_city: address.city,
+        address_postal_code: address.postal,
+        address_country: address.country,
+      });
+    } finally {
+      setBusy(false);
+    }
     if (!saved.success) {
       setError(saved.error || 'The address could not be saved.');
       return false;
@@ -1093,8 +1110,12 @@ export default function SupplierOnboardingFlow({
     setFieldErrors({});
     setBusy(true);
     setError(null);
-    const saved = await updateSupplierCompanyProfile(userId, { contact_phone: composed.e164 });
-    setBusy(false);
+    let saved: { success: boolean; error?: string };
+    try {
+      saved = await updateSupplierCompanyProfile(userId, { contact_phone: composed.e164 });
+    } finally {
+      setBusy(false);
+    }
     if (!saved.success) {
       setError(phoneSaveError(saved.error));
       return false;
@@ -1105,9 +1126,11 @@ export default function SupplierOnboardingFlow({
   };
 
   const exitAndSave = async () => {
-    if (!screen || busy || documentBusy) return;
+    if (!screen || busy || documentBusy || busyTarget) return;
     setBusy(true);
+    setBusyTarget('exit');
     setError(null);
+    try {
     const countryCode = normalizeCountryCode(companyCountry);
     const registration = countryCode === 'FI' ? normalizeFinnishBusinessId(companyReg) : companyReg.trim();
     const companyOpen =
@@ -1118,7 +1141,6 @@ export default function SupplierOnboardingFlow({
       );
     if ((screen === 'company' || screen === 'address') && companyOpen) {
       if (countryCode === 'FI' && companyReg.trim() && !isValidFinnishBusinessId(registration)) {
-        setBusy(false);
         setError('Enter a valid Finnish business ID before leaving, or clear it.');
         return;
       }
@@ -1139,7 +1161,6 @@ export default function SupplierOnboardingFlow({
       if (Object.keys(patch).length > 0) {
         const saved = await updateSupplierCompanyProfile(userId, patch);
         if (!saved.success) {
-          setBusy(false);
           setError(saved.error || 'The company details could not be saved. They are still on this page.');
           return;
         }
@@ -1148,14 +1169,12 @@ export default function SupplierOnboardingFlow({
     if (screen === 'contact') {
       const composed = internationalPhone(phoneCountry, phoneNational);
       if (phoneNational.trim() && !composed.ok) {
-        setBusy(false);
         setError(composed.error);
         return;
       }
       if (composed.ok && composed.e164 !== (profile?.contact_phone ?? '').trim()) {
         const phoneSaved = await updateSupplierCompanyProfile(userId, { contact_phone: composed.e164 });
         if (!phoneSaved.success) {
-          setBusy(false);
           setError(phoneSaveError(phoneSaved.error, true));
           return;
         }
@@ -1163,20 +1182,19 @@ export default function SupplierOnboardingFlow({
       }
     }
     const draftSaved = await persistDraft('quiet');
-    if (draftSaved === 'failed') {
-      setBusy(false);
-      return;
-    }
+    if (draftSaved === 'failed') return;
     const progressSaved = await updateSupplierSetupProgress(userId, progressRecord(profile, screen, true));
     if (progressSaved.updatedAt) lastLocalProgressAt.current = progressSaved.updatedAt;
     if (!progressSaved.success) {
-      setBusy(false);
       setError(progressSaved.error || 'Progress could not be saved. Your entries are still on this page.');
       return;
     }
-    setBusy(false);
     feedback.success('Saved');
     onExit();
+    } finally {
+      setBusy(false);
+      setBusyTarget(null);
+    }
   };
   exitRef.current = exitAndSave;
 
@@ -1190,8 +1208,9 @@ export default function SupplierOnboardingFlow({
     }
     const route = journeyRef.current.length ? journeyRef.current : visible;
     const previous = previousOnboardingScreen(route, screen);
-    if (!previous || busy || documentBusy || navLock.current) return;
+    if (!previous || busy || documentBusy || busyTarget || navLock.current) return;
     navLock.current = true;
+    setBusyTarget('back');
     try {
       setError(null);
       const saved = await persistDraft();
@@ -1222,12 +1241,14 @@ export default function SupplierOnboardingFlow({
       await publish(previous, 'back');
     } finally {
       navLock.current = false;
+      setBusyTarget(null);
     }
   };
 
   const openPhase = async (phase: SupplierOnboardingPhase) => {
-    if (!screen || busy || documentBusy || navLock.current) return;
+    if (!screen || busy || documentBusy || busyTarget || navLock.current) return;
     navLock.current = true;
+    setBusyTarget('phase');
     try {
       const route = journeyRef.current.length ? journeyRef.current : visible;
       const currentPhase = supplierOnboardingScreen(screen).phase;
@@ -1240,6 +1261,7 @@ export default function SupplierOnboardingFlow({
       publish(target, 'back');
     } finally {
       navLock.current = false;
+      setBusyTarget(null);
     }
   };
 
@@ -1256,12 +1278,14 @@ export default function SupplierOnboardingFlow({
   };
 
   const onContinue = async () => {
-    if (busy || documentBusy || submitting.current || finalizing.current || reviewBusy || navLock.current) return;
+    if (busy || documentBusy || busyTarget || submitting.current || finalizing.current || reviewBusy || navLock.current) return;
     navLock.current = true;
+    setBusyTarget('primary');
     try {
     await continueFromScreen();
     } finally {
       navLock.current = false;
+      setBusyTarget(null);
     }
   };
 
@@ -1802,27 +1826,25 @@ export default function SupplierOnboardingFlow({
     setDocumentBusy(true);
     setError(null);
     clearFieldError('documents');
-    const up = await uploadSupplierVerificationDocument(userId, file, { onProgress: reportProgress });
-    if (!up.path) {
+    try {
+      const up = await uploadSupplierVerificationDocument(userId, file, { onProgress: reportProgress });
+      if (!up.path) return up.error || 'That document could not be uploaded.';
+      const saved = await patchSupplierProfile(userId, { company_registration_document_path: up.path });
+      if (!saved.success) return saved.error || 'That document could not be saved.';
+      if (profile) onProfile({ ...profile, company_registration_document_path: up.path });
+      setError(null);
+      return null;
+    } finally {
       setDocumentBusy(false);
       docLock.current = false;
       externalWrite.current = Math.max(0, externalWrite.current - 1);
-      return up.error || 'That document could not be uploaded.';
     }
-    const saved = await patchSupplierProfile(userId, { company_registration_document_path: up.path });
-    setDocumentBusy(false);
-    docLock.current = false;
-    externalWrite.current = Math.max(0, externalWrite.current - 1);
-    if (!saved.success) return saved.error || 'That document could not be saved.';
-    if (profile) onProfile({ ...profile, company_registration_document_path: up.path });
-    setError(null);
-    return null;
   };
 
   const onStageIdentity = async (
     slot: 'person_primary' | 'person_secondary',
     file: File,
-    reportProgress: (ratio: number) => void
+    _reportProgress: (ratio: number) => void
   ): Promise<string | null> => {
     if (!userId || identityBusy) return 'Wait for the current upload to finish.';
     const problem = stripeIdentityFileError(file);
@@ -1834,11 +1856,10 @@ export default function SupplierOnboardingFlow({
     setIdentityBusy(true);
     setError(null);
     clearFieldError('identity');
-    reportProgress(0.2);
+    try {
     const bytes = new Uint8Array(await file.arrayBuffer());
     let binary = '';
     for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
-    reportProgress(0.55);
     const staged = await invokeConnectSupplierOnboarding('stage_identity_document', {
       identity_upload: {
         slot,
@@ -1848,13 +1869,10 @@ export default function SupplierOnboardingFlow({
         document_type: identityDocumentTypeRef.current ?? undefined,
       },
     });
-    setIdentityBusy(false);
-    externalWrite.current = Math.max(0, externalWrite.current - 1);
     if (!staged.success || !staged.file_id) {
       return connectOnboardingUserMessage(staged.error) || 'That document could not be sent.';
     }
     if (staged.wizard_draft_updated_at) draftUpdatedAt.current = staged.wizard_draft_updated_at;
-    reportProgress(1);
     const next = await fetchSupplierProfile(userId);
     const nameKey = slot === 'person_primary' ? 'person_primary_name' : 'person_secondary_name';
     const filesOf = (row: SupplierProfileRow | null | undefined) => {
@@ -1886,6 +1904,10 @@ export default function SupplierOnboardingFlow({
     onProfile(confirmed);
     setError(null);
     return null;
+    } finally {
+      setIdentityBusy(false);
+      externalWrite.current = Math.max(0, externalWrite.current - 1);
+    }
   };
 
   const clearIdentitySide = async (slot: IdentitySideSlot): Promise<string | null> => {
@@ -1916,23 +1938,30 @@ export default function SupplierOnboardingFlow({
     docLock.current = true;
     setDocumentBusy(true);
     setError(null);
+    try {
     const saved = await patchSupplierProfile(userId, { company_registration_document_path: null });
     if (!saved.success) {
-      setDocumentBusy(false);
-      docLock.current = false;
       setError(saved.error || 'The document could not be removed.');
       return;
     }
     await removeSupplierVerificationDocumentFile(path);
-    setDocumentBusy(false);
-    docLock.current = false;
     if (profile) onProfile({ ...profile, company_registration_document_path: null });
+    } finally {
+      setDocumentBusy(false);
+      docLock.current = false;
+    }
   };
 
   if (!screen) {
     return (
-      <div className="partner-unified-setup-shell payout-wizard flex h-full min-h-0 w-full flex-1 items-center justify-center" data-cert="p953" data-onboarding-screen="loading">
-        <p className="text-[15px] text-ink/70">Loading your details…</p>
+      <div className="supplier-onboarding-restore" data-cert="p953" data-onboarding-screen="loading" aria-busy="true" aria-live="polite">
+        <span className="sr-only">Loading your details</span>
+        <Skeleton className="h-3 w-24" />
+        <Skeleton className="mt-3 h-8 w-56 max-w-full" />
+        <Skeleton className="mt-3 h-4 w-full max-w-md" />
+        <div className="mt-8 max-w-lg">
+          <SkeletonFormFields count={3} />
+        </div>
       </div>
     );
   }
@@ -1941,6 +1970,7 @@ export default function SupplierOnboardingFlow({
   const route = journey.length ? journey : visible;
   const overall = onboardingOverallStep(route, screen);
   const progressPct = (overall.index / Math.max(overall.total, 1)) * 100;
+  const controlsLocked = busy || documentBusy || identityBusy || reviewBusy || busyTarget !== null;
   const verification = supplierVerificationState(profile);
   const companyPresentation = companyOnboardingPresentation({
     verified: (profile?.verification_status ?? '').toLowerCase() === 'verified',
@@ -2182,8 +2212,8 @@ export default function SupplierOnboardingFlow({
         onExit={() => void exitAndSave()}
         headerExit={false}
         exitLabel="Exit & save"
-        exitDisabled={busy || documentBusy}
-        exitBusy={busy}
+        exitDisabled={controlsLocked}
+        exitBusy={busyTarget === 'exit'}
         footer={
           <div className="listing-creation-footer-actions flex flex-col gap-2">
             {draftReview ? null : (
@@ -2210,17 +2240,19 @@ export default function SupplierOnboardingFlow({
                     type="button"
                     className="stay-nav-btn stay-nav-btn--start touch-manipulation tv-btn-ghost !min-h-11 disabled:opacity-40"
                     onClick={() => void back()}
-                    disabled={busy || documentBusy || (!previousOnboardingScreen(route, screen) && !(reviewReturn.current && screen === reviewEditStart.current))}
+                    disabled={controlsLocked || (!previousOnboardingScreen(route, screen) && !(reviewReturn.current && screen === reviewEditStart.current))}
+                    aria-busy={busyTarget === 'back' || undefined}
                   >
-                    Back
+                    <ButtonBusy busy={busyTarget === 'back'}>Back</ButtonBusy>
                   </button>
                   <button
                     type="button"
                     className="stay-nav-btn touch-manipulation tv-btn-ghost !min-h-11 disabled:opacity-40"
                     onClick={() => void exitAndSave()}
-                    disabled={busy || documentBusy}
+                    disabled={controlsLocked}
+                    aria-busy={busyTarget === 'exit' || undefined}
                   >
-                    Exit & save
+                    <ButtonBusy busy={busyTarget === 'exit'}>Exit & save</ButtonBusy>
                   </button>
                 </>
               ) : previousOnboardingScreen(route, screen) || (reviewReturn.current && screen === reviewEditStart.current) ? (
@@ -2228,28 +2260,30 @@ export default function SupplierOnboardingFlow({
                   type="button"
                   className="stay-nav-btn stay-nav-btn--start touch-manipulation tv-btn-ghost !min-h-11 disabled:opacity-40"
                   onClick={() => void back()}
-                  disabled={busy || documentBusy}
+                  disabled={controlsLocked}
+                  aria-busy={busyTarget === 'back' || undefined}
                 >
-                  Back
+                  <ButtonBusy busy={busyTarget === 'back'}>Back</ButtonBusy>
                 </button>
               ) : (
                 <button
                   type="button"
                   className="stay-nav-btn stay-nav-btn--start touch-manipulation tv-btn-ghost !min-h-11 disabled:opacity-40"
                   onClick={() => void exitAndSave()}
-                  disabled={busy || documentBusy}
+                  disabled={controlsLocked}
+                  aria-busy={busyTarget === 'exit' || undefined}
                 >
-                  Exit & save
+                  <ButtonBusy busy={busyTarget === 'exit'}>Exit & save</ButtonBusy>
                 </button>
               )}
               <button
                 type="button"
                 className={`stay-nav-btn stay-nav-btn--end touch-manipulation tv-btn-primary !min-h-11 disabled:opacity-50${primary === 'Continue' ? ' supplier-onboarding-continue' : ''}`}
                 onClick={() => void onContinue()}
-                disabled={busy || documentBusy || identityBusy || reviewBusy || !mandatoryReady || Boolean(error)}
-                aria-busy={reviewBusy || busy || undefined}
+                disabled={controlsLocked || !mandatoryReady || Boolean(error)}
+                aria-busy={busyTarget === 'primary' || reviewBusy || undefined}
               >
-                {reviewBusy ? 'Submitting…' : busy ? 'Saving…' : primary}
+                <ButtonBusy busy={busyTarget === 'primary' || reviewBusy}>{primary}</ButtonBusy>
               </button>
               </div>
             </div>
@@ -2259,6 +2293,7 @@ export default function SupplierOnboardingFlow({
         <div className="supplier-onboarding-shell">
           <OnboardingStepper
             phase={meta.phase}
+            locked={controlsLocked}
             canSelect={(phase) => canRevisitOnboardingPhase(phase, meta.phase, route)}
             onSelect={(phase) => void openPhase(phase)}
           />
@@ -2846,7 +2881,18 @@ export default function SupplierOnboardingFlow({
           {error ? (
             <p className="supplier-onboarding-error" role="alert">
               <span>{error}</span>
-              <button type="button" onClick={() => void persistDraft()}>Try again</button>
+              <button
+                type="button"
+                disabled={controlsLocked}
+                aria-busy={busyTarget === 'retry' || undefined}
+                onClick={() => {
+                  if (controlsLocked) return;
+                  setBusyTarget('retry');
+                  void persistDraft().finally(() => setBusyTarget(null));
+                }}
+              >
+                <ButtonBusy busy={busyTarget === 'retry'}>Try again</ButtonBusy>
+              </button>
             </p>
           ) : null}
           </div>

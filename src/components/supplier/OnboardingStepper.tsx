@@ -17,9 +17,10 @@ type Props = {
   phase: SupplierOnboardingPhase;
   onSelect: (phase: SupplierOnboardingPhase) => void;
   canSelect: (phase: SupplierOnboardingPhase) => boolean;
+  locked?: boolean;
 };
 
-export default function OnboardingStepper({ phase, onSelect, canSelect }: Props) {
+export default function OnboardingStepper({ phase, onSelect, canSelect, locked = false }: Props) {
   const current = onboardingPhaseIndex(phase);
   return (
     <nav className="supplier-stepper" aria-label="Setup progress">
@@ -34,9 +35,9 @@ export default function OnboardingStepper({ phase, onSelect, canSelect }: Props)
                 type="button"
                 aria-current={mode === 'current' ? 'step' : undefined}
                 aria-label={`${step.label}${mode === 'done' ? ', complete' : mode === 'current' ? ', current' : ', upcoming'}`}
-                disabled={!selectable && mode !== 'current'}
+                disabled={locked || (!selectable && mode !== 'current')}
                 onClick={() => {
-                  if (selectable) onSelect(step.phase);
+                  if (!locked && selectable) onSelect(step.phase);
                 }}
               >
                 <span className="supplier-stepper__mark">

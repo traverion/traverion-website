@@ -1,5 +1,7 @@
 import { useRef, useState } from 'react';
 import { Check, ExternalLink, FileText, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { ButtonBusy, Spinner } from '../ui/Spinner';
+import { measuredUploadPercent } from '../../lib/upload-progress';
 
 type SavedFile = {
   name: string;
@@ -78,10 +80,11 @@ export default function DocumentDropzone({
   const [dragOver, setDragOver] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [pendingName, setPendingName] = useState<string | null>(null);
+  const [uploading, setUploading] = useState(false);
+  const [removing, setRemoving] = useState(false);
   const [progress, setProgress] = useState<number | null>(null);
-  const busy = progress != null;
+  const busy = uploading || removing;
   const shownError = localError || error;
-  const percent = progress == null ? 0 : Math.round(progress * 100);
 
   async function take(file: File | null) {
     if (!file || busy || disabled) return;
@@ -94,18 +97,19 @@ export default function DocumentDropzone({
     lastFile.current = file;
     setLocalError(null);
     setPendingName(file.name);
-    setProgress(0.08);
-    const message = await onUpload(file, (ratio) => {
-      setProgress(Math.max(0.08, Math.min(0.96, ratio)));
-    });
-    if (message) {
+    setProgress(null);
+    setUploading(true);
+    try {
+      const message = await onUpload(file, (ratio) => {
+        const percent = measuredUploadPercent(ratio);
+        if (percent != null) setProgress(percent);
+      });
+      if (message) setLocalError(message);
+    } finally {
+      setUploading(false);
       setProgress(null);
       setPendingName(null);
-      setLocalError(message);
-      return;
     }
-    setProgress(1);
-    window.setTimeout(() => setProgress(null), 240);
   }
 
   async function retry() {
@@ -138,12 +142,14 @@ export default function DocumentDropzone({
           </div>
           <div className="doc-drop__actions">
             {onPreview ? (
-              <button type="button" onClick={onPreview} disabled={disabled || previewBusy}>
-                Preview
-                <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+              <button type="button" onClick={onPreview} disabled={disabled || previewBusy || busy} aria-busy={previewBusy || undefined}>
+                <ButtonBusy busy={Boolean(previewBusy)}>
+                  Preview
+                  <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                </ButtonBusy>
               </button>
             ) : null}
-            <button type="button" onClick={() => inputRef.current?.click()} disabled={disabled}>
+            <button type="button" onClick={() => inputRef.current?.click()} disabled={disabled || busy}>
               <RefreshCw className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
               Replace
             </button>
@@ -151,16 +157,21 @@ export default function DocumentDropzone({
               <button
                 type="button"
                 className="doc-drop__remove"
-                disabled={disabled}
+                disabled={disabled || busy}
                 onClick={() => {
-                  void onRemove().then((message) => {
-                    if (message) setLocalError(message);
-                    else setLocalError(null);
-                  });
+                  setRemoving(true);
+                  setLocalError(null);
+                  void onRemove()
+                    .then((message) => {
+                      if (message) setLocalError(message);
+                    })
+                    .finally(() => setRemoving(false));
                 }}
               >
-                <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-                Remove
+                <ButtonBusy busy={removing}>
+                  <Trash2 className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
+                  Remove
+                </ButtonBusy>
               </button>
             ) : null}
           </div>
@@ -184,13 +195,13 @@ export default function DocumentDropzone({
         >
           <DocumentArt kind={illustration} />
           <span className="doc-drop__icon" aria-hidden>
-            <Upload className="h-4 w-4" strokeWidth={1.85} />
+            {uploading && progress == null ? <Spinner /> : <Upload className="h-4 w-4" strokeWidth={1.85} />}
           </span>
-          <span className="doc-drop__title">{busy ? pendingName || 'Uploading…' : 'Click to upload or drag and drop'}</span>
-          <span className="doc-drop__hint">{busy ? `${percent}%` : formatLabel}</span>
-          {busy ? (
-            <span className="doc-drop__progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} aria-label={`${label} upload progress`}>
-              <span style={{ width: `${percent}%` }} />
+          <span className="doc-drop__title">{uploading ? pendingName || 'Uploading' : 'Click to upload or drag and drop'}</span>
+          <span className="doc-drop__hint">{progress != null ? `${progress}%` : formatLabel}</span>
+          {progress != null ? (
+            <span className="doc-drop__progress" role="progressbar" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} aria-label="Upload progress">
+              <span style={{ width: `${progress}%` }} />
             </span>
           ) : null}
         </button>
@@ -211,7 +222,7 @@ export default function DocumentDropzone({
       {shownError ? (
         <p className="doc-drop__error" role="alert">
           <span>{shownError}</span>
-          <button type="button" onClick={() => void retry()}>
+          <button type="button" onClick={() => void retry()} disabled={busy}>
             Retry
           </button>
         </p>
