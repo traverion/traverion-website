@@ -28,6 +28,7 @@ export function partnerSignupFailureField(rawMessage: string): {
   if (
     low.includes('failed to fetch') ||
     low.includes('network') ||
+    low.includes('timed out') ||
     low.includes('timeout') ||
     low.includes('account_service_timeout') ||
     low.includes('load failed') ||

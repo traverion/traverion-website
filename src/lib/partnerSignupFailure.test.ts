@@ -12,6 +12,12 @@ describe('partner signup failure copy', () => {
     expect(result.message).not.toMatch(/different email|alias/i);
   });
 
+  it('hides the client abort deadline', () => {
+    const result = partnerSignupFailureField('Supabase request timed out after 12000ms');
+    expect(result).toEqual({ field: 'form', message: PARTNER_ACCOUNT_SERVICE_UNAVAILABLE });
+    expect(result.message).not.toMatch(/12000|supabase request/i);
+  });
+
   it('tells an existing address to sign in', () => {
     const result = partnerSignupFailureField('User already registered');
     expect(result.field).toBe('email');

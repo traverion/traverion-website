@@ -43,8 +43,27 @@ serve(async (req) => {
   const url = Deno.env.get('SUPABASE_URL')?.trim();
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim();
   if (!url || !serviceKey) return json({ success: false, error: 'Server is missing its database credentials.' }, 500);
-  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
+  const admin = createClient(url, serviceKey, {
+    auth: { persistSession: false },
+    global: {
+      fetch: (input, init) => {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8_000);
+        return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
+      },
+    },
+  });
+  const workerName = 'process-supplier-onboarding';
+  const { data: leaseOwner, error: leaseErr } = await admin.rpc('claim_background_worker', {
+    p_name: workerName,
+    p_seconds: 75,
+  });
+  if (leaseErr) return json({ success: false, error: leaseErr.message }, 500);
+  if (!leaseOwner) {
+    return json({ success: true, skipped: 'worker_in_progress', claimed: 0, processed: 0, provisioned: [] });
+  }
   let limit = 5;
+  try {
   try {
     const body = await req.json();
     if (typeof body?.limit === 'number' && body.limit > 0) limit = Math.min(10, Math.floor(body.limit));
@@ -258,4 +277,7 @@ serve(async (req) => {
     processed += 1;
   }
   return json({ success: true, claimed: jobs.length, processed, provisioned });
+  } finally {
+    await admin.rpc('release_background_worker', { p_name: workerName, p_owner: leaseOwner });
+  }
 });
