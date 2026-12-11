@@ -38,7 +38,6 @@ describe('supplier onboarding screens', () => {
       'documents',
       'person',
       'director',
-      'others',
       'identity',
       'bank',
       'status',
@@ -97,7 +96,7 @@ describe('supplier onboarding screens', () => {
     expect(passport[passport.indexOf('identity-front') + 1]).toBe('bank');
     const card = visibleSupplierOnboardingScreens({ ...open, identityDocumentType: 'identity_card' });
     expect(card[card.indexOf('identity-front') + 1]).toBe('identity-back');
-    expect(onboardingGroupProgress(card, 'identity-back')).toEqual({ group: 'Identity', index: 6, total: 6 });
+    expect(onboardingGroupProgress(card, 'identity-back')).toEqual({ group: 'Identity', index: 5, total: 5 });
     expect(screenFromOnboardingUrl('?phase=representative&screen=identity-back', passport)).toBe('identity');
     expect(screenFromOnboardingUrl('?phase=representative&screen=identity-front', passport)).toBe('identity-front');
   });
@@ -124,6 +123,7 @@ describe('supplier onboarding screens', () => {
 
   it('resumes the requested screen', () => {
     const visible = visibleSupplierOnboardingScreens(open);
+    expect(screenFromOnboardingUrl('?phase=documents&screen=documents', ['company', 'address', 'contact', 'status'])).toBe('documents');
     expect(screenFromOnboardingUrl('?screen=contact', visible)).toBe('contact');
     expect(screenFromOnboardingUrl('?phase=representative&screen=dob', visible)).toBe('person');
     expect(screenFromOnboardingUrl('?phase=representative&screen=ownership', visible)).toBe('director');
@@ -143,8 +143,8 @@ describe('supplier onboarding screens', () => {
   it('numbers screens inside their group', () => {
     const visible = visibleSupplierOnboardingScreens(open);
     expect(onboardingGroupProgress(visible, 'contact')).toEqual({ group: 'Company', index: 3, total: 3 });
-    expect(onboardingGroupProgress(visible, 'person')).toEqual({ group: 'Identity', index: 1, total: 4 });
-    expect(onboardingGroupProgress(visible, 'identity')).toEqual({ group: 'Identity', index: 4, total: 4 });
+    expect(onboardingGroupProgress(visible, 'person')).toEqual({ group: 'Identity', index: 1, total: 3 });
+    expect(onboardingGroupProgress(visible, 'identity')).toEqual({ group: 'Identity', index: 3, total: 3 });
   });
 
   it('reads open Stripe requirements', () => {

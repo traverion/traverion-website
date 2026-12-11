@@ -441,6 +441,15 @@ export default function SupplierOnboardingFlow({
   const draftEdited = useRef(false);
   const historyStack = useRef<SupplierOnboardingScreenId[]>([]);
   const lastSavedSig = useRef<string | null>(null);
+  const draftUpdatedAt = useRef<string | null>(profile?.payout_wizard_draft_updated_at ?? null);
+  const draftSaveChain = useRef(Promise.resolve());
+  useEffect(() => {
+    const next = profile?.payout_wizard_draft_updated_at ?? null;
+    if (!next) return;
+    const current = Date.parse(draftUpdatedAt.current ?? '');
+    const incoming = Date.parse(next);
+    if (!Number.isFinite(current) || incoming >= current) draftUpdatedAt.current = next;
+  }, [profile?.payout_wizard_draft_updated_at]);
   const draftTimer = useRef<number | null>(null);
   const docLock = useRef(false);
   const screenRef = useRef<SupplierOnboardingScreenId | null>(null);
@@ -838,7 +847,13 @@ export default function SupplierOnboardingFlow({
     };
   }, [userId, draft, profile?.payout_wizard_draft]);
 
-  const persistDraft = async (mode: 'quiet' | 'blocking' = 'blocking'): Promise<'current' | 'saved' | 'failed'> => {
+  const persistDraft = (mode: 'quiet' | 'blocking' = 'blocking'): Promise<'current' | 'saved' | 'failed'> => {
+    const run = draftSaveChain.current.then(() => persistDraftNow(mode));
+    draftSaveChain.current = run.then(() => undefined, () => undefined);
+    return run;
+  };
+
+  const persistDraftNow = async (mode: 'quiet' | 'blocking'): Promise<'current' | 'saved' | 'failed'> => {
     const current = draftRef.current;
     if (!validateIsoDob(current.rep_dob, { required: true })) writeRepresentativeDob(userId, current.rep_dob);
     const stored = {
@@ -859,14 +874,23 @@ export default function SupplierOnboardingFlow({
     }
     if (mode === 'blocking') setBusy(true);
     savePayoutWizardDraft(userId, stored);
-    const draftSaved = await invokeConnectSupplierOnboarding('save_wizard_draft', {
+    const writeDraft = () => invokeConnectSupplierOnboarding('save_wizard_draft', {
       wizard_draft: toServerPayoutWizardDraft(stored),
+      wizard_draft_based_on: draftUpdatedAt.current,
     });
+    let draftSaved = await writeDraft();
+    if (!draftSaved.success && draftSaved.conflict && userId) {
+      const fresh = await fetchSupplierProfile(userId);
+      if (fresh?.payout_wizard_draft_updated_at) draftUpdatedAt.current = fresh.payout_wizard_draft_updated_at;
+      if (fresh) onProfile(fresh);
+      if (draftEdited.current) draftSaved = await writeDraft();
+    }
     if (mode === 'blocking') setBusy(false);
     if (!draftSaved.success) {
       setError(connectOnboardingUserMessage(draftSaved.error) || 'Progress could not be saved. Your entries are still on this page.');
       return 'failed';
     }
+    if (draftSaved.wizard_draft_updated_at) draftUpdatedAt.current = draftSaved.wizard_draft_updated_at;
     lastSavedSig.current = signature;
     return 'saved';
   };
@@ -918,7 +942,13 @@ export default function SupplierOnboardingFlow({
 
   const companyLocked = presentationLocked(profile);
 
-  const publish = (next: SupplierOnboardingScreenId, direction: 'forward' | 'back') => {
+  const publish = async (next: SupplierOnboardingScreenId, direction: 'forward' | 'back'): Promise<boolean> => {
+    const result = await updateSupplierSetupProgress(userId, progressRecord(profile, next));
+    if (!result.success) {
+      setError(result.error || 'Progress could not be saved. Your entries are still on this page.');
+      return false;
+    }
+    if (result.updatedAt) lastLocalProgressAt.current = result.updatedAt;
     setError(null);
     setMotion(direction);
     setDraft((current) => {
@@ -930,9 +960,7 @@ export default function SupplierOnboardingFlow({
     setScreen(next);
     historyStack.current = [...historyStack.current, next];
     writeScreen(next, 'push');
-    void updateSupplierSetupProgress(userId, progressRecord(profile, next)).then((result) => {
-      if (result.updatedAt) lastLocalProgressAt.current = result.updatedAt;
-    });
+    return true;
   };
 
   const advance = async (id: SupplierOnboardingScreenId, patch?: Partial<SupplierOnboardingVisibility>) => {
@@ -963,7 +991,7 @@ export default function SupplierOnboardingFlow({
       setError('The next step could not be opened. Your answers are still on this page.');
       return;
     }
-    publish(next, 'forward');
+    await publish(next, 'forward');
   };
 
   const saveBusinessDetails = async (): Promise<boolean> => {
@@ -1162,6 +1190,12 @@ export default function SupplierOnboardingFlow({
       if (saved === 'failed') return;
       const stack = historyStack.current;
       if (stack.length > 1 && stack[stack.length - 2] === previous) {
+        const progressSaved = await updateSupplierSetupProgress(userId, progressRecord(profile, previous));
+        if (!progressSaved.success) {
+          setError(progressSaved.error || 'Progress could not be saved. Your entries are still on this page.');
+          return;
+        }
+        if (progressSaved.updatedAt) lastLocalProgressAt.current = progressSaved.updatedAt;
         // Apply the previous screen before history moves. A late popstate must not
         // leave the URL on one step and the form on another.
         historyStack.current = stack.slice(0, -1);
@@ -1173,14 +1207,11 @@ export default function SupplierOnboardingFlow({
           return updated;
         });
         setScreen(previous);
-        void updateSupplierSetupProgress(userId, progressRecord(profile, previous)).then((result) => {
-          if (result.updatedAt) lastLocalProgressAt.current = result.updatedAt;
-        });
         historyPending.current = true;
         window.history.back();
         return;
       }
-      publish(previous, 'back');
+      await publish(previous, 'back');
     } finally {
       navLock.current = false;
     }
@@ -1827,7 +1858,9 @@ export default function SupplierOnboardingFlow({
         identity_files: ((profile?.payout_wizard_draft?.identity_files ?? {}) as Record<string, unknown>),
       },
       identity_files_clear: [slot],
+      wizard_draft_based_on: draftUpdatedAt.current,
     });
+    if (removed.wizard_draft_updated_at) draftUpdatedAt.current = removed.wizard_draft_updated_at;
     if (!removed.success) return removed.error || 'The document could not be removed.';
     const next = await fetchSupplierProfile(userId);
     if (next) onProfile(next);
@@ -2488,7 +2521,9 @@ export default function SupplierOnboardingFlow({
                         document_type: type,
                       },
                     },
+                    wizard_draft_based_on: draftUpdatedAt.current,
                   }).then(async (saved) => {
+                    if (saved.wizard_draft_updated_at) draftUpdatedAt.current = saved.wizard_draft_updated_at;
                     if (!saved.success) return;
                     const next = await fetchSupplierProfile(userId);
                     if (next) onProfile(next);

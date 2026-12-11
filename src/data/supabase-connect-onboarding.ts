@@ -118,6 +118,7 @@ export type ConnectOnboardingResult = {
   submitted?: string[];
   missing?: string[];
   remaining?: string[];
+  conflict?: boolean;
   created_account?: boolean;
   queued?: boolean;
 };
@@ -295,6 +296,7 @@ export async function invokeConnectSupplierOnboarding(
       document_type?: string;
     };
     identity_files_clear?: Array<'person_primary' | 'person_secondary'>;
+    wizard_draft_based_on?: string | null;
     confirm_archive_express?: boolean;
     wizard_draft?: Record<string, unknown>;
   }
@@ -314,6 +316,7 @@ export async function invokeConnectSupplierOnboarding(
     identity: opts?.identity,
     identity_upload: opts?.identity_upload,
     identity_files_clear: opts?.identity_files_clear,
+    wizard_draft_based_on: opts?.wizard_draft_based_on,
     confirm_archive_express: opts?.confirm_archive_express,
     wizard_draft: opts?.wizard_draft,
     returnOrigin:

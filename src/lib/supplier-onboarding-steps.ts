@@ -217,7 +217,12 @@ export function visibleSupplierOnboardingScreens(
   if (input.identityOpen) {
     ids.push('person');
     if (input.isCompany) ids.push('director');
-    if (input.isCompany && !(input.owns && input.share === 100)) ids.push('others');
+    const ownershipKnown = input.owns && input.share != null;
+    const otherOwnersApply =
+      input.isCompany &&
+      !(input.owns && input.share === 100) &&
+      (input.others === true || (ownershipKnown && input.share! < 100 && input.others !== false));
+    if (otherOwnersApply) ids.push('others');
     ids.push(...personIdentityScreens(input));
     ids.push('bank');
   } else if (input.bankOpen) ids.push('bank');

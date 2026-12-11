@@ -99,6 +99,8 @@ type Body = {
   supplier_id?: string;
   /** Non-sensitive payout wizard draft — stripped server-side before write. */
   wizard_draft?: Record<string, unknown>;
+  /** Timestamp the draft was based on. A newer save from another tab is not overwritten. */
+  wizard_draft_based_on?: string | null;
   /** Required confirmation for archiving an Express link before Custom create (TEST). */
   confirm_archive_express?: boolean;
   component?: 'account_onboarding' | 'account_management';
@@ -994,9 +996,13 @@ serve(async (req) => {
       });
     }
 
+    const serviceMirrorRead = new Set(['refresh', 'status']);
     const serviceEnsure =
       action === 'ensure_after_approval' ||
-      ((action === 'submit_stored_application' || action === 'provision_saved_application') && serviceRoleAuthorized);
+      (serviceRoleAuthorized &&
+        (action === 'submit_stored_application' ||
+          action === 'provision_saved_application' ||
+          serviceMirrorRead.has(action)));
     let userId = '';
     let authData: { user: { id: string; email?: string | null } };
     if (serviceEnsure) {
@@ -1456,7 +1462,8 @@ serve(async (req) => {
         ? mergeIdentityFiles(previousFiles, readIdentityFiles(body.wizard_draft?.identity_files), clears)
         : previousFiles;
       const now = new Date().toISOString();
-      const { error: draftErr } = await admin
+      const basedOn = typeof body.wizard_draft_based_on === 'string' ? body.wizard_draft_based_on : '';
+      let draftWrite = admin
         .from('supplier_profiles')
         .update({
           payout_wizard_draft: cleaned,
@@ -1464,14 +1471,23 @@ serve(async (req) => {
           updated_at: now,
         })
         .eq('id', supplierId);
+      if (basedOn) draftWrite = draftWrite.eq('payout_wizard_draft_updated_at', basedOn);
+      const { data: draftRow, error: draftErr } = await draftWrite.select('id').maybeSingle();
       if (draftErr) {
         return json({ success: false, error: draftErr.message }, 500);
+      }
+      if (!draftRow) {
+        return json({
+          success: false,
+          conflict: true,
+          error: 'This step was saved in another tab. Your latest entries are still on this page.',
+        }, 409);
       }
       (profile as { payout_wizard_draft?: unknown }).payout_wizard_draft = cleaned;
       (profile as { payout_wizard_draft_updated_at?: string | null }).payout_wizard_draft_updated_at =
         now;
       // The draft row is the saved copy. Do not retrieve the payout account on every step.
-      return json({ success: true, action: 'save_wizard_draft' });
+      return json({ success: true, action: 'save_wizard_draft', wizard_draft_updated_at: now });
     }
 
     if (action === 'status' || action === 'refresh') {

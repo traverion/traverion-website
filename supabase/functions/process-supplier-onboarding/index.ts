@@ -158,16 +158,16 @@ serve(async (req) => {
       String(before?.connect_onboarding_status ?? '').toLowerCase() === 'complete' &&
       !String(before?.connect_disabled_reason ?? '').trim() &&
       beforeDue.length === 0;
-    const response = alreadyProvisioned
-      ? new Response(JSON.stringify({ success: true, remaining: [] }), { status: 200 })
-      : await fetch(`${url}/functions/v1/connect-supplier-onboarding`, {
+    const response = await fetch(`${url}/functions/v1/connect-supplier-onboarding`, {
       method: 'POST',
       headers: {
         Authorization: `Bearer ${serviceKey}`,
         apikey: serviceKey,
         'Content-Type': 'application/json',
       },
-      body: JSON.stringify({
+      body: JSON.stringify(alreadyProvisioned
+        ? { action: 'refresh', supplier_id: supplierId }
+        : {
         action: 'submit_stored_application',
         supplier_id: supplierId,
         tos_accepted: true,
@@ -196,7 +196,7 @@ serve(async (req) => {
       !String(profile?.connect_disabled_reason ?? '').trim() &&
       due.length === 0;
     const businessApproved = Boolean(profile?.business_approved_at);
-    if (businessApproved && stripeComplete && String(profile?.verification_status ?? '').toLowerCase() !== 'verified') {
+    if (!technical && businessApproved && stripeComplete && String(profile?.verification_status ?? '').toLowerCase() !== 'verified') {
       await admin
         .from('supplier_profiles')
         .update({ verification_status: 'verified', business_verification_feedback: null, updated_at: new Date().toISOString() })

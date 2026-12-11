@@ -1269,7 +1269,7 @@ serve(async (req) => {
           },
         });
         await markProcessed('processed');
-        const dueNow = [
+        const noticeDue = [
           ...(mirror.connect_requirements_currently_due ?? []),
           ...(mirror.connect_requirements_past_due ?? []),
         ];
@@ -1277,13 +1277,13 @@ serve(async (req) => {
         const liveAccount = mirror.connect_account_livemode === true;
         const payoutsOn = mirror.connect_payouts_enabled === true;
         if (liveAccount && submitted && supabaseUrl && serviceRoleKey) {
-          const noticeType = dueNow.length === 0 && !payoutsOn
+          const noticeType = noticeDue.length === 0 && !payoutsOn
             ? 'verification_complete'
-            : dueNow.length > 0
+            : noticeDue.length > 0
               ? 'verification_action_required'
               : null;
           if (noticeType) {
-            const signature = [...dueNow].sort().join(',');
+            const signature = [...noticeDue].sort().join(',');
             try {
               await fetch(`${supabaseUrl}/functions/v1/notify-supplier-event`, {
                 method: 'POST',
