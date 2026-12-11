@@ -44,16 +44,7 @@ serve(async (req) => {
   const url = Deno.env.get('SUPABASE_URL')?.trim();
   const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim();
   if (!url || !serviceKey) return json({ success: false, error: 'Server is missing its database credentials.' }, 500);
-  const admin = createClient(url, serviceKey, {
-    auth: { persistSession: false },
-    global: {
-      fetch: (input, init) => {
-        const controller = new AbortController();
-        const timer = setTimeout(() => controller.abort(), 8_000);
-        return fetch(input, { ...init, signal: controller.signal }).finally(() => clearTimeout(timer));
-      },
-    },
-  });
+  const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   const workerName = 'process-supplier-onboarding';
   const { data: leaseOwner, error: leaseErr } = await admin.rpc('claim_background_worker', {
     p_name: workerName,
@@ -63,8 +54,8 @@ serve(async (req) => {
   if (!leaseOwner) {
     return json({ success: true, skipped: 'worker_in_progress', claimed: 0, processed: 0, provisioned: [] });
   }
+  const run = async () => {
   let limit = 5;
-  try {
   try {
     const body = await req.json();
     if (typeof body?.limit === 'number' && body.limit > 0) limit = Math.min(10, Math.floor(body.limit));
@@ -241,7 +232,7 @@ serve(async (req) => {
         .from('transactional_email_log')
         .select('id')
         .eq('entity_id', supplierId)
-        .eq('template_key', 'verification_complete')
+        .eq('template_key', 'supplier_account_verified')
         .eq('status', 'sent')
         .limit(1)
         .maybeSingle();
@@ -324,6 +315,16 @@ serve(async (req) => {
     processed += 1;
   }
   return json({ success: true, claimed: jobs.length, processed, provisioned });
+  };
+  const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void } }).EdgeRuntime;
+  if (runtime?.waitUntil) {
+    runtime.waitUntil(run().finally(async () => {
+      await admin.rpc('release_background_worker', { p_name: workerName, p_owner: leaseOwner });
+    }));
+    return json({ success: true, accepted: true });
+  }
+  try {
+    return await run();
   } finally {
     await admin.rpc('release_background_worker', { p_name: workerName, p_owner: leaseOwner });
   }

@@ -515,6 +515,7 @@ serve(async (req) => {
         .from('supplier_profiles')
         .select('*', { count: 'exact', head: true })
         .eq('verification_status', 'pending')
+        .is('business_approved_at', null)
         .is('archived_at', null)
         .not('verification_submitted_at', 'is', null),
       admin
@@ -2168,6 +2169,7 @@ serve(async (req) => {
         .from('supplier_profiles')
         .select(listSel)
         .eq('verification_status', 'pending')
+        .is('business_approved_at', null)
         .is('archived_at', null)
         .not('verification_submitted_at', 'is', null),
       admin
@@ -2669,23 +2671,21 @@ serve(async (req) => {
       .eq('supplier_id', supplierId);
 
     const cronSecret = (Deno.env.get('EMAIL_DELIVERY_CRON_SECRET') ?? '').trim();
-    let provisioning: { started: boolean; reason: string | null } = {
-      started: false,
+    const provisioning: { started: boolean; reason: string | null } = {
+      started: true,
       reason: 'Stripe provisioning is queued.',
     };
     if (cronSecret) {
-      const workerResponse = await fetch(`${url}/functions/v1/process-supplier-onboarding`, {
+      const kick = fetch(`${url}/functions/v1/process-supplier-onboarding`, {
         method: 'POST',
         headers: {
           Authorization: `Bearer ${cronSecret}`,
           'Content-Type': 'application/json',
         },
         body: JSON.stringify({ limit: 5 }),
-      });
-      provisioning = {
-        started: workerResponse.ok,
-        reason: workerResponse.ok ? null : 'Stripe provisioning will retry automatically.',
-      };
+      }).catch(() => undefined);
+      const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void } }).EdgeRuntime;
+      if (runtime?.waitUntil) runtime.waitUntil(kick);
     }
 
     await recordBusinessReviewEvent({

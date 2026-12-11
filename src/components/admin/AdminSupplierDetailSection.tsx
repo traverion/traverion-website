@@ -83,7 +83,7 @@ export function AdminSupplierDetailSection({
       <div className="tv-card p-3 text-sm">
         <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-finland mb-2">Stripe verification</p>
         {stripeBlockers.length === 0 ? (
-          <p>Stripe verification is complete. Traverion can approve this application. Payouts stay controlled separately.</p>
+          <p>Stripe has no open requirements. Business approval stays a separate decision. Payouts stay controlled separately.</p>
         ) : (
           <ul className="list-disc pl-4 text-ink-muted">
             {stripeBlockers.map((item) => (

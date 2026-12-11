@@ -1090,7 +1090,6 @@ export default function SupplierLayout() {
   const onboardingPresence = partnerOnboardingPresence(onboardingProfile);
   const setupMenuLabel = verification?.actionLabel || 'Continue setup';
   const showSetupEntry = onboardingPresence.kind === 'setup';
-  const setupNotice = onboardingPresence.kind === 'pending' ? onboardingPresence.title : null;
   const openSavedSetup = () => {
     if (onboardingPresence.kind === 'setup') navigateSupplierUrl(onboardingPresence.href);
   };
@@ -1242,7 +1241,7 @@ export default function SupplierLayout() {
             canCreate={canCreateListings}
             showFinishSetup={showSetupEntry}
             finishSetupLabel={setupMenuLabel}
-            setupNotice={setupNotice}
+            setupNotice={null}
             onFinishSetup={openSavedSetup}
             collapsed={sidebarCollapsed}
             onToggleCollapsed={() =>
@@ -1422,11 +1421,6 @@ export default function SupplierLayout() {
                       {setupMenuLabel}
                     </button>
                   )}
-                  {!showSetupEntry && setupNotice ? (
-                    <p className="px-2 py-3 text-[15px] font-semibold text-slate-600" role="status">
-                      {setupNotice}
-                    </p>
-                  ) : null}
                   <button type="button" onClick={handlePartnerSignOut} className="partner-nav-item lux-flat w-full text-left rounded-md px-2 py-3 text-[15px] text-rose-700">
                     Sign out
                   </button>

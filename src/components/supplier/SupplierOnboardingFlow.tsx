@@ -2001,13 +2001,7 @@ export default function SupplierOnboardingFlow({
     draftReview
       ? 'Review and submit'
       : screen === 'status'
-      ? verification.status === 'verified'
-        ? 'Verified'
-        : verification.status === 'action_required'
-          ? verification.requirements.join(' · ') || 'Action required'
-          : verification.status === 'verification_pending'
-            ? 'Verification pending'
-            : 'Setup submitted'
+        ? verification.title
       : screen === 'company'
         ? companyPresentation.title
         : meta.title;

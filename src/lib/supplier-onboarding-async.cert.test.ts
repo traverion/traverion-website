@@ -98,6 +98,9 @@ describe('asynchronous supplier onboarding', () => {
     expect(approve).not.toContain('verificationEmailIdempotencyKey');
     expect(worker).toContain('verificationEmailIdempotencyKey');
     expect(approve).not.toContain('sendResendEmail');
+    expect(approve).toContain('waitUntil');
+    expect(approve).not.toContain('await fetch');
+    expect(approve).toContain("reason: 'Stripe provisioning is queued.'");
     expect(worker).toContain('stored_acceptance');
     expect(worker).toContain('provision_saved_application');
     expect(worker).toContain('gate_blocked');

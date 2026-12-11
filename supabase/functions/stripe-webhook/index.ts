@@ -1146,7 +1146,7 @@ serve(async (req) => {
         }
         const { data: supplier, error: supplierErr } = await admin
           .from('supplier_profiles')
-          .select('id, connect_account_livemode, connect_account_type')
+          .select('id, verification_status, connect_account_livemode, connect_account_type')
           .eq('stripe_connected_account_id', accountId)
           .maybeSingle();
         if (supplierErr) throw new Error(supplierErr.message);
@@ -1306,7 +1306,8 @@ serve(async (req) => {
             }
           }
         }
-        if (payoutsOn && liveAccount) {
+        const businessVerified = String(supplier?.verification_status ?? '').toLowerCase() === 'verified';
+        if (payoutsOn && liveAccount && businessVerified) {
           try {
             const { data: gateRows } = await admin
               .from('commercial_runtime_config')

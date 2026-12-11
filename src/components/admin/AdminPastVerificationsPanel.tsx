@@ -20,15 +20,6 @@ type VerifiedRow = {
   updated_at: string | null;
 };
 
-function humanStatus(status: string | null | undefined): string {
-  const s = (status ?? '').trim();
-  if (!s) return 'Not submitted';
-  if (s === 'pending') return 'Pending';
-  if (s === 'approved' || s === 'verified') return 'Approved';
-  if (s === 'rejected') return 'Rejected';
-  return s;
-}
-
 export default function AdminPastVerificationsPanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -127,7 +118,7 @@ export default function AdminPastVerificationsPanel() {
           <EmptyState
             icon={History}
             title="No fully verified suppliers yet"
-            body="When a supplier has both business and payout verification approved, they appear here."
+            body="Suppliers appear here after business approval and Stripe verification are both complete."
           />
         </div>
       ) : null}
@@ -151,19 +142,9 @@ export default function AdminPastVerificationsPanel() {
                 </p>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3 text-sm">
-                <div className="rounded-xl bg-emerald-50/70 ring-1 ring-emerald-200/60 px-3 py-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-emerald-900/70">Business</p>
-                    <StatusChip tone="good">{humanStatus(row.verification_status)}</StatusChip>
-                  </div>
-                </div>
-                <div className="rounded-xl bg-finland/8 ring-1 ring-finland/15 px-3 py-2.5">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">Verification</p>
-                    <StatusChip tone="good">Verified</StatusChip>
-                  </div>
-                </div>
+              <div className="flex flex-wrap items-center gap-2 text-sm">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-finland">Verification</p>
+                <StatusChip tone="good">Verified</StatusChip>
               </div>
 
               <button

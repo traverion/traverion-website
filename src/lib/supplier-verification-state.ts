@@ -44,7 +44,7 @@ const COPY: Record<SupplierVerificationStatus, { title: string; summary: string;
     actionLabel: 'Continue',
   },
   verification_pending: {
-    title: 'Verification pending',
+    title: 'Not verified',
     summary: 'Your application is under review.',
     next: 'This page updates when the review is finished. No action is needed right now.',
     actionLabel: null,
@@ -225,7 +225,7 @@ export function supplierOperationalIndicators(
   return {
     account: {
       key: 'account',
-      headline: accountOperational ? 'Account operational' : view.status === 'verification_pending' ? 'Verification pending' : 'Account not operational',
+      headline: accountOperational ? 'Verified' : 'Not verified',
       detail: accountDetail,
       operational: accountOperational,
       kind: accountKind,

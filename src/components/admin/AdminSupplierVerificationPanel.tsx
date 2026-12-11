@@ -11,7 +11,6 @@ import StatusChip from '../StatusChip';
 import EmptyState from '../EmptyState';
 import ConfirmDialog from '../feedback/ConfirmDialog';
 import { beginMilestone, failMilestone, succeedMilestone } from '../../lib/feedback';
-import { stripeRecipientVerificationBlockers } from '../../../supabase/functions/_shared/stripe-recipient-verification';
 
 type QueueRow = {
   id: string;
@@ -38,23 +37,6 @@ type QueueRow = {
 };
 
 type FeedbackDrafts = Record<string, { business: string; payout: string }>;
-
-function statusTone(status: string | null | undefined): 'good' | 'warn' | 'bad' | 'neutral' {
-  const s = (status ?? '').toLowerCase();
-  if (s === 'approved' || s === 'verified') return 'good';
-  if (s === 'pending') return 'warn';
-  if (s === 'rejected') return 'bad';
-  return 'neutral';
-}
-
-function humanStatus(status: string | null | undefined): string {
-  const s = (status ?? '').trim();
-  if (!s) return 'Not submitted';
-  if (s === 'pending') return 'Pending';
-  if (s === 'approved' || s === 'verified') return 'Approved';
-  if (s === 'rejected') return 'Rejected';
-  return s;
-}
 
 export default function AdminSupplierVerificationPanel() {
   const [loading, setLoading] = useState(false);
@@ -123,7 +105,7 @@ export default function AdminSupplierVerificationPanel() {
   const reviewCopy = {
     approve_business: {
       title: 'Approve this business?',
-      description: 'Approves the supplier only after Stripe verification is complete. This does not send a payout.',
+      description: 'Approves the business application. Stripe is updated afterwards. This does not send a payout or mark the supplier verified.',
       confirm: 'Approve business',
       pending: 'Saving the business review...',
       success: 'Business approved',
@@ -251,9 +233,8 @@ export default function AdminSupplierVerificationPanel() {
           <div className="flex-1 min-w-0">
             <h2 className="font-display text-lg text-ink tracking-tight">Supplier verification queue</h2>
             <p className="text-sm text-ink-muted mt-1 leading-relaxed">
-              Review submitted business and payout applications. Open documents, then Approve, Request changes, or
-              Reject. Business decisions stay separate from Stripe payout verification. Notes are shown to suppliers
-              in Finish setup / business setup.
+              Review submitted applications. Approve, request changes, or reject. Stripe runs after approval.
+              Payout sending stays a separate control. Notes are shown to the supplier.
             </p>
           </div>
         </div>
@@ -299,13 +280,7 @@ export default function AdminSupplierVerificationPanel() {
           const name = row.company_legal_name?.trim() || row.display_name?.trim() || row.id;
           const businessApproved = Boolean((row.business_approved_at ?? '').trim());
           const verified = (row.verification_status ?? '').toLowerCase() === 'verified';
-          const stripeBlockers = stripeRecipientVerificationBlockers(row);
-          const stripeLabel = !row.stripe_connected_account_id
-            ? 'Not submitted'
-            : stripeBlockers.length === 0
-              ? 'Complete'
-              : 'In review';
-          const businessLabel = verified ? 'Verified' : businessApproved ? 'Approved' : humanStatus(row.verification_status);
+          const businessLabel = verified ? 'Verified' : 'Awaiting review';
           const bizPending =
             !verified &&
             row.verification_status === 'pending' &&
@@ -350,16 +325,15 @@ export default function AdminSupplierVerificationPanel() {
                 </p>
               </div>
 
-              <div className="grid sm:grid-cols-2 gap-3 text-sm">
+              <div className="grid gap-3 text-sm">
                 <div className="tv-card p-3 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-finland">
-                      Business verification
+                      Verification
                     </p>
-                    <StatusChip tone={verified || businessApproved ? 'good' : statusTone(row.verification_status)}>
+                    <StatusChip tone={verified ? 'good' : 'warn'}>
                       {businessLabel}
                     </StatusChip>
-                    {bizPending ? <StatusChip tone="warn">In queue</StatusChip> : null}
                     {bizPending && (row.business_verification_feedback ?? '').trim() ? (
                       <StatusChip tone="warn">Changes requested</StatusChip>
                     ) : null}
@@ -372,7 +346,6 @@ export default function AdminSupplierVerificationPanel() {
                     )}
                   {bizPending && (
                     <>
-                      <StripeReviewSummary row={row} />
                       <label className="block text-xs font-medium text-ink-muted pt-1">
                         Note for Request changes / Reject (required for Request changes)
                       </label>
@@ -417,15 +390,12 @@ export default function AdminSupplierVerificationPanel() {
                     </>
                   )}
                 </div>
-                <div className="tv-card p-3 space-y-2">
+                {payPending ? <div className="tv-card p-3 space-y-2">
                   <div className="flex flex-wrap items-center gap-2">
                     <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-finland">
-                      Stripe verification
+                      Payout details
                     </p>
-                    <StatusChip tone={stripeLabel === 'Complete' ? 'good' : stripeLabel === 'In review' ? 'warn' : 'neutral'}>
-                      {stripeLabel}
-                    </StatusChip>
-                    {payPending ? <StatusChip tone="warn">In queue</StatusChip> : null}
+                    <StatusChip tone="warn">Awaiting review</StatusChip>
                   </div>
                   {(row.payout_verification_status ?? '').toLowerCase() === 'rejected' &&
                     (row.payout_verification_feedback ?? '').trim() !== '' && (
@@ -471,7 +441,7 @@ export default function AdminSupplierVerificationPanel() {
                       </div>
                     </>
                   )}
-                </div>
+                </div> : null}
               </div>
 
               <button
@@ -507,23 +477,3 @@ export default function AdminSupplierVerificationPanel() {
   );
 }
 
-function StripeReviewSummary({ row }: { row: QueueRow }) {
-  const blockers = stripeRecipientVerificationBlockers(row);
-  const requirements = [
-    ...(row.connect_requirements_currently_due ?? []),
-    ...(row.connect_requirements_past_due ?? []),
-  ];
-  return (
-    <div className="rounded-lg bg-paper-raised px-2.5 py-2 text-xs text-ink-muted ring-1 ring-black/[0.06]">
-      <p>
-        <span className="font-medium text-ink">Stripe: </span>
-        {(row.connect_onboarding_status ?? '').trim() || (row.stripe_connected_account_id ? 'pending' : 'not submitted')}
-        {row.connect_account_livemode === true ? ' · live' : row.stripe_connected_account_id ? ' · test' : ''}
-        {row.connect_payouts_enabled ? ' · payout capability active' : ''}
-      </p>
-      {row.connect_disabled_reason ? <p>Restriction: {row.connect_disabled_reason}</p> : null}
-      {requirements.length > 0 ? <p>Requirements: {requirements.join(', ')}</p> : null}
-      {blockers.length > 0 ? <p>Approval waits until Stripe verification is complete.</p> : <p>Stripe verification is complete.</p>}
-    </div>
-  );
-}

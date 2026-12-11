@@ -92,7 +92,7 @@ describe('unified supplier verification lifecycle', () => {
       connect_requirements_currently_due: ['individual.verification.pending_verification'],
       connect_requirements_past_due: [],
     });
-    expect(reviewing.title).toBe('Verification pending');
+    expect(reviewing.title).toBe('Not verified');
     expect(reviewing.summary).toBe('Your application is under review.');
     expect(reviewing.actionLabel).toBeNull();
     expect(supplierVerificationState({ verification_status: 'verified', ...readyRecipient }).title).toBe('Verified');

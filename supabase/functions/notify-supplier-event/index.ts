@@ -871,7 +871,7 @@ const handler = async (req: Request): Promise<Response> => {
       const { data: prof, error: profErr } = await admin
         .from('supplier_profiles')
         .select(
-          'connect_account_livemode, connect_details_submitted, connect_payouts_enabled, connect_requirements_currently_due, connect_requirements_past_due'
+          'verification_status, business_approved_at, business_verified_email_sent_at, connect_account_livemode, connect_details_submitted, connect_payouts_enabled, connect_requirements_currently_due, connect_requirements_past_due'
         )
         .eq('id', payload.supplierId)
         .maybeSingle();
@@ -882,8 +882,10 @@ const handler = async (req: Request): Promise<Response> => {
         ...(Array.isArray(prof.connect_requirements_currently_due) ? prof.connect_requirements_currently_due : []),
         ...(Array.isArray(prof.connect_requirements_past_due) ? prof.connect_requirements_past_due : []),
       ];
-      if (payload.eventType === 'verification_complete' && (due.length > 0 || prof.connect_payouts_enabled === true)) {
-        return json({ success: true, skipped: true, reason: 'verification_not_ready', notified: 0 });
+      const committed =
+        String(prof.verification_status ?? '').toLowerCase() === 'verified' && Boolean(prof.business_approved_at);
+      if (payload.eventType === 'verification_complete' && (!committed || prof.business_verified_email_sent_at)) {
+        return json({ success: true, skipped: true, reason: 'verification_not_committed', notified: 0 });
       }
       if (payload.eventType === 'verification_action_required' && due.length === 0) {
         return json({ success: true, skipped: true, reason: 'verification_not_ready', notified: 0 });

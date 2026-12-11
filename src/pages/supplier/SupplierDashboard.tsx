@@ -6,7 +6,7 @@ import StatusChip from '../../components/StatusChip';
 import { USER_ERROR } from '../../lib/userFacingError';
 import { AlertCircle, Calendar, ChevronRight } from 'lucide-react';
 import { supplierOperationalIndicators, supplierVerificationState } from '../../lib/supplier-verification-state';
-import { partnerOnboardingPresence, supplierOnboardingSnapshot } from '../../lib/supplier-onboarding-progress';
+import { partnerOnboardingPresence } from '../../lib/supplier-onboarding-progress';
 import PartnerOperationalStatus from '../../components/supplier/PartnerOperationalStatus';
 import { fetchPayoutExecutionGates } from '../../data/payout-execution-gates';
 import { supabase } from '../../lib/supabase';
@@ -791,19 +791,6 @@ export default function SupplierDashboard() {
                 </p>
               );
             })()}
-            <ul className="mt-3 space-y-1 text-[14px] leading-relaxed text-ink-muted">
-              {(
-                [
-                  ['Company', supplierOnboardingSnapshot(profile).company.detail],
-                  ['Representative', supplierOnboardingSnapshot(profile).identity.detail],
-                  ['Payouts', supplierOnboardingSnapshot(profile).payout.detail],
-                ] as const
-              ).map(([label, detail]) => (
-                <li key={label}>
-                  <span className="font-semibold text-ink">{label}.</span> {detail}
-                </li>
-              ))}
-            </ul>
             <button
               type="button"
               className="tv-btn-primary mt-4 min-h-11 px-4"
@@ -814,20 +801,6 @@ export default function SupplierDashboard() {
             >
               Continue setup
             </button>
-          </div>
-        </section>
-      ) : null}
-
-      {profile && partnerOnboardingPresence(profile).kind === 'pending' ? (
-        <section className="partner-home-section" aria-labelledby="verification-pending-status" data-setup-card="pending">
-          <div className="partner-home__panel px-4 py-4 sm:px-5">
-            <h2 id="verification-pending-status" className="text-[1.05rem] font-semibold text-ink">
-              Verification pending
-            </h2>
-            <p className="mt-2 text-[14px] leading-relaxed text-ink-muted">
-              Your application is under review. You can keep using the dashboard. Publishing, live bookings, and payouts
-              stay unavailable until verification is approved.
-            </p>
           </div>
         </section>
       ) : null}

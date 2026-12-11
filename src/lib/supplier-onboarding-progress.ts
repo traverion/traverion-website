@@ -252,7 +252,7 @@ export function supplierOnboardingSnapshot(
       : nextScreen === 'documents'
         ? 'Update the registration document'
         : (identity.status === 'action_required' ? identity.detail : payout.detail)
-    : 'Verification pending';
+    : 'Not verified';
 
   return {
     company,
@@ -291,7 +291,7 @@ export function onboardingLanesVerified(snapshot: SupplierOnboardingSnapshot): b
 /** Sidebar and dashboard label. A verified account is not unfinished setup. */
 export function supplierSetupMenuLabel(snapshot: SupplierOnboardingSnapshot): string | null {
   if (onboardingLanesVerified(snapshot)) return null;
-  if (!snapshot.actionable) return 'Verification pending';
+  if (!snapshot.actionable) return 'Not verified';
   return snapshot.nextAction;
 }
 
@@ -330,7 +330,7 @@ export type PartnerOnboardingPresence =
       progress: SupplierSetupProgressSummary;
       action: string;
     }
-  | { kind: 'pending'; title: 'Verification pending'; detail: string }
+  | { kind: 'pending'; title: 'Not verified'; detail: string }
   | { kind: 'clear' };
 
 /** Incomplete setup can be continued. A submitted review is pending. An approval clears every reminder. */
@@ -344,10 +344,10 @@ export function partnerOnboardingPresence(
     return { kind: 'setup', href, progress, action: 'Continue setup' };
   }
   const snapshot = supplierOnboardingSnapshot(profile);
-  if (supplierSetupMenuLabel(snapshot) === 'Verification pending') {
+  if (supplierSetupMenuLabel(snapshot) === 'Not verified') {
     return {
       kind: 'pending',
-      title: 'Verification pending',
+      title: 'Not verified',
       detail: 'Your application is under review. You can keep using the dashboard.',
     };
   }

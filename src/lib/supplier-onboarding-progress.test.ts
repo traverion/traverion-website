@@ -59,7 +59,7 @@ describe('supplier onboarding progress', () => {
     expect(snapshot.actionable).toBe(false);
     expect(snapshot.nextScreen).toBe('status');
     expect(snapshot.identity.status).toBe('pending_verification');
-    expect(supplierSetupMenuLabel(snapshot)).toBe('Verification pending');
+    expect(supplierSetupMenuLabel(snapshot)).toBe('Not verified');
   });
 
   it('treats an enabled payout account with no open requirements as verified', () => {
@@ -114,7 +114,7 @@ describe('supplier onboarding progress', () => {
     };
     expect(partnerOnboardingPresence(pending)).toMatchObject({
       kind: 'pending',
-      title: 'Verification pending',
+      title: 'Not verified',
     });
     expect(partnerOnboardingPresence({
       verification_status: 'verified',

@@ -55,7 +55,7 @@ describe('supplier verification state', () => {
       connect_payouts_enabled: false,
     });
     expect(view.status).toBe('verification_pending');
-    expect(view.title).toBe('Verification pending');
+    expect(view.title).toBe('Not verified');
     expect(view.summary).toBe('Your application is under review.');
     expect(view.actionLabel).toBeNull();
     expect(view.requirements).toEqual([]);
@@ -92,7 +92,7 @@ describe('supplier verification state', () => {
       connect_onboarding_status: 'pending',
     });
     expect(view.status).toBe('verification_pending');
-    expect(view.title).toBe('Verification pending');
+    expect(view.title).toBe('Not verified');
     expect(view.summary).toBe('Your application is under review.');
     expect(view.actionLabel).toBeNull();
   });
@@ -132,7 +132,7 @@ describe('supplier verification state', () => {
   it('marks the account operational without marking payouts operational while gates are closed', () => {
     const view = supplierOperationalIndicators(verifiedAccount, false);
     expect(view.account.operational).toBe(true);
-    expect(view.account.headline).toBe('Account operational');
+    expect(view.account.headline).toBe('Verified');
     expect(view.account.actionLabel).toBeNull();
     expect(view.payouts.operational).toBe(false);
     expect(view.payouts.kind).toBe('closed');
@@ -164,7 +164,7 @@ describe('supplier verification state', () => {
       },
       true
     );
-    expect(pending.account.headline).toBe('Verification pending');
+    expect(pending.account.headline).toBe('Not verified');
     expect(pending.account.operational).toBe(false);
     expect(pending.account.kind).toBe('pending');
     expect(pending.account.actionLabel).toBeNull();
@@ -208,7 +208,7 @@ describe('supplier verification state', () => {
     );
     expect(partnerStatusDotTone(pending.account.kind)).toBe('pending');
     expect(partnerStatusDotTone(pending.payouts.kind)).toBe('pending');
-    expect(pending.account.headline).toBe('Verification pending');
+    expect(pending.account.headline).toBe('Not verified');
     expect(pending.payouts.headline).toBe('Payouts not operational');
 
     const gated = supplierOperationalIndicators(verifiedAccount, false);
