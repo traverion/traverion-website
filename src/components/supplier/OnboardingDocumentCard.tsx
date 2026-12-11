@@ -1,13 +1,12 @@
-import { useEffect, useRef, useState } from 'react';
-import { Check, ExternalLink, FileText, Image as ImageIcon, RefreshCw, Trash2, Upload } from 'lucide-react';
+import { useEffect, useState } from 'react';
 import { useConfirmPrompt } from '../feedback/useConfirmPrompt';
 import { getSignedVerificationDocumentUrl, getVerificationDocumentFileInfo } from '../../data/supabase-supplier-profile';
 import {
   formatDocumentSize,
-  registrationDocumentFileError,
   registrationDocumentGuidance,
-  registrationDocumentIsImage,
 } from '../../lib/onboarding-document';
+import { STRIPE_REGISTRATION_FORMAT_LABEL, stripeRegistrationFileError } from '../../lib/stripe-document-upload';
+import DocumentDropzone, { DocumentTypeChoice } from './DocumentDropzone';
 
 /** Open the stored registration file in a new tab. Returns an error message, or null when it opens. */
 export async function previewOnboardingDocument(path: string): Promise<string | null> {
@@ -40,7 +39,7 @@ type Props = {
   submittedAt: string | null;
   busy: boolean;
   error: string | null;
-  onUpload: (file: File, reportProgress?: (ratio: number) => void) => Promise<boolean>;
+  onUpload: (file: File, reportProgress?: (ratio: number) => void) => Promise<string | null>;
   onRemove: () => Promise<void>;
 };
 
@@ -54,21 +53,15 @@ export default function OnboardingDocumentCard({
   onUpload,
   onRemove,
 }: Props) {
-  const inputRef = useRef<HTMLInputElement>(null);
-  const [dragOver, setDragOver] = useState(false);
   const [localError, setLocalError] = useState<string | null>(null);
   const [label, setLabel] = useState('');
   const [sizeBytes, setSizeBytes] = useState<number | null>(null);
-  const [pending, setPending] = useState<{ name: string; size: number } | null>(null);
-  const [progress, setProgress] = useState<number | null>(null);
   const [previewBusy, setPreviewBusy] = useState(false);
   const { ask, dialog } = useConfirmPrompt();
   const guidance = registrationDocumentGuidance(country);
-  const shownError = localError || error;
-  const saved = Boolean(path?.trim()) && !busy;
-  const name = saved ? label || 'Business registration document' : pending?.name || 'Business registration document';
-  const sizeLabel = formatDocumentSize(saved ? sizeBytes : pending?.size);
-  const progressLabel = progress == null ? null : `${Math.round(progress * 100)}%`;
+  const saved = Boolean(path?.trim());
+  const name = label || 'Business registration document';
+  const sizeLabel = formatDocumentSize(sizeBytes);
 
   useEffect(() => {
     let cancelled = false;
@@ -81,34 +74,11 @@ export default function OnboardingDocumentCard({
       if (cancelled) return;
       setLabel(info.name);
       setSizeBytes(info.sizeBytes);
-      setPending(null);
     });
     return () => {
       cancelled = true;
     };
   }, [path]);
-
-  async function take(file: File | null) {
-    if (!file || busy) return;
-    const problem = registrationDocumentFileError(file);
-    if (problem) {
-      setLocalError(problem);
-      return;
-    }
-    setLocalError(null);
-    setPending({ name: file.name, size: file.size });
-    setProgress(0);
-    const ok = await onUpload(file, setProgress);
-    setProgress(null);
-    if (!ok) {
-      setPending(null);
-      return;
-    }
-    // Replacement keeps the same storage path, so the path effect does not refetch the name.
-    setLabel(file.name.trim());
-    setSizeBytes(file.size);
-    setPending(null);
-  }
 
   async function preview() {
     if (!path || previewBusy) return;
@@ -145,95 +115,40 @@ export default function OnboardingDocumentCard({
         </div>
       </header>
 
-      {saved ? (
-          <div className="supplier-document__file">
-            <span className="supplier-document__icon" aria-hidden>
-              {registrationDocumentIsImage(path || '') ? (
-                <ImageIcon className="h-5 w-5" strokeWidth={1.75} />
-              ) : (
-                <FileText className="h-5 w-5" strokeWidth={1.75} />
-              )}
-            </span>
-            <div className="supplier-document__meta">
-              <p className="supplier-document__name" title={name}>
-                <span>{name}</span>
-                <Check className="supplier-document__check h-3.5 w-3.5" strokeWidth={2.5} aria-label="Document saved" />
-              </p>
-              {sizeLabel ? <p className="supplier-document__size">{sizeLabel}</p> : null}
-            </div>
-            <div className="supplier-document__actions">
-              <button type="button" className="supplier-document__action" disabled={previewBusy} onClick={() => void preview()}>
-                Preview
-                <ExternalLink className="h-3.5 w-3.5" strokeWidth={1.75} aria-hidden />
-              </button>
-              <button type="button" className="supplier-document__action" onClick={() => inputRef.current?.click()}>
-                <RefreshCw className="h-4 w-4" strokeWidth={1.75} aria-hidden />
-                Replace
-              </button>
-              <button type="button" className="supplier-document__remove" onClick={() => void remove()}>
-                <Trash2 className="h-4 w-4" strokeWidth={1.75} aria-hidden />
-                Remove
-              </button>
-            </div>
-          </div>
-        ) : (
-          <button
-            type="button"
-            className={`lc-upload supplier-document__drop ${dragOver ? 'lc-upload--active' : ''}`}
-            disabled={busy}
-            onClick={() => inputRef.current?.click()}
-            onDragOver={(event) => {
-              event.preventDefault();
-              if (!busy) setDragOver(true);
-            }}
-            onDragLeave={() => setDragOver(false)}
-            onDrop={(event) => {
-              event.preventDefault();
-              setDragOver(false);
-              void take(event.dataTransfer.files?.[0] ?? null);
-            }}
-          >
-            <span className="supplier-document__icon" aria-hidden>
-              <Upload className="h-4 w-4" strokeWidth={1.85} />
-            </span>
-            <span className="supplier-document__drop-title">{busy ? pending?.name || 'Uploading…' : 'Choose a file or drop it here'}</span>
-            <span className="supplier-document__drop-meta">
-              {busy ? progressLabel || 'Uploading…' : 'PDF, JPEG, PNG, or WebP · 10 MB maximum'}
-            </span>
-            {busy ? (
-              <span
-                className="supplier-document__progress"
-                role="progressbar"
-                aria-valuemin={0}
-                aria-valuemax={100}
-                aria-valuenow={Math.round((progress ?? 0) * 100)}
-                aria-label="Upload progress"
-              >
-                <span style={{ width: `${Math.round((progress ?? 0) * 100)}%` }} />
-              </span>
-            ) : null}
-          </button>
-        )}
-
-      <input
-        ref={inputRef}
-        type="file"
-        className="sr-only"
-        accept="application/pdf,image/jpeg,image/png,image/webp"
-        aria-label="Business registration document"
+      <DocumentTypeChoice
+        legend="Document type"
+        value="registration_extract"
+        options={[{
+          id: 'registration_extract',
+          label: guidance.example.includes('PRH') ? 'Trade register extract' : 'Company registration extract',
+          detail: 'One file. Stripe does not ask for a back side.',
+        }]}
+        onChange={() => undefined}
+      />
+      <DocumentDropzone
+        label="Registration document"
+        description="The legal name, business ID, and registered address need to be readable."
+        accept="application/pdf,image/jpeg,image/png"
+        formatLabel={STRIPE_REGISTRATION_FORMAT_LABEL}
         disabled={busy}
-        onChange={(event) => {
-          const file = event.target.files?.[0] ?? null;
-          event.target.value = '';
-          void take(file);
+        saved={saved ? { name, detail: sizeLabel || 'Saved' } : null}
+        error={localError || error}
+        validate={stripeRegistrationFileError}
+        onPreview={saved ? () => void preview() : undefined}
+        previewBusy={previewBusy}
+        onUpload={async (file, reportProgress) => {
+          setLocalError(null);
+          const message = await onUpload(file, reportProgress);
+          if (message) return message;
+          setLabel(file.name.trim());
+          setSizeBytes(file.size);
+          return null;
+        }}
+        onRemove={async () => {
+          await remove();
+          return null;
         }}
       />
-
-      {shownError ? (
-        <p className="supplier-onboarding-field__error" role="alert">
-          {shownError}
-        </p>
-      ) : null}
       {dialog}
     </section>
   );

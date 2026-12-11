@@ -170,7 +170,10 @@ type Body = {
     filename?: string;
     content_type?: string;
     content_base64?: string;
+    document_type?: string;
   };
+  /** Slots the supplier removed. Omitted slots keep the stored Stripe file id. */
+  identity_files_clear?: Array<'person_primary' | 'person_secondary'>;
   tos_accepted?: boolean;
   agreement_version?: string;
   supplier_terms_accepted?: boolean;
@@ -729,17 +732,60 @@ serve(async (req) => {
           supplierTermsAcceptedAt:
             typeof markers.supplierTermsAcceptedAt === 'string' ? markers.supplierTermsAcceptedAt : null,
         },
-        identity_files: stripeFileIds(src.identity_files),
+        identity_files: readIdentityFiles(src.identity_files),
       };
     }
 
-    function stripeFileIds(raw: unknown): { person_primary: string | null; person_secondary: string | null } {
+    function readIdentityFiles(raw: unknown): {
+      person_primary: string | null;
+      person_secondary: string | null;
+      person_primary_name: string | null;
+      person_secondary_name: string | null;
+      document_type: 'passport' | 'identity_card' | 'driving_license' | null;
+    } {
       const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
       const fileId = (value: unknown) => typeof value === 'string' && /^file_[A-Za-z0-9]+$/.test(value) ? value : null;
-      return {
-        person_primary: fileId(src.person_primary),
-        person_secondary: fileId(src.person_secondary),
+      const fileName = (id: string | null, value: unknown) => {
+        if (!id || typeof value !== 'string') return null;
+        const name = value.trim().slice(0, 120);
+        return name || null;
       };
+      const documentType = src.document_type === 'passport' || src.document_type === 'identity_card' || src.document_type === 'driving_license'
+        ? src.document_type
+        : null;
+      const person_primary = fileId(src.person_primary);
+      const person_secondary = fileId(src.person_secondary);
+      return {
+        person_primary,
+        person_secondary,
+        person_primary_name: fileName(person_primary, src.person_primary_name),
+        person_secondary_name: fileName(person_secondary, src.person_secondary_name),
+        document_type: documentType,
+      };
+    }
+
+    function mergeIdentityFiles(
+      previous: ReturnType<typeof readIdentityFiles>,
+      incoming: ReturnType<typeof readIdentityFiles>,
+      clears: Set<'person_primary' | 'person_secondary'>
+    ) {
+      const next = { ...previous, document_type: incoming.document_type ?? previous.document_type };
+      for (const slot of ['person_primary', 'person_secondary'] as const) {
+        const nameKey = slot === 'person_primary' ? 'person_primary_name' : 'person_secondary_name';
+        if (clears.has(slot)) {
+          next[slot] = null;
+          next[nameKey] = null;
+        } else if (incoming[slot]) {
+          next[slot] = incoming[slot];
+          next[nameKey] = incoming[nameKey] ?? previous[nameKey];
+        }
+      }
+      return next;
+    }
+
+    function stripeFileIds(raw: unknown): { person_primary: string | null; person_secondary: string | null } {
+      const files = readIdentityFiles(raw);
+      return { person_primary: files.person_primary, person_secondary: files.person_secondary };
     }
 
     async function claimConnectCreate(targetSupplierId: string): Promise<{
@@ -1394,6 +1440,21 @@ serve(async (req) => {
 
     if (action === 'save_wizard_draft') {
       const cleaned = sanitizeWizardDraft(body.wizard_draft);
+      const previousFiles = readIdentityFiles(
+        (profile.payout_wizard_draft as { identity_files?: unknown } | null)?.identity_files
+      );
+      const explicitFiles = Boolean(
+        body.wizard_draft && Object.prototype.hasOwnProperty.call(body.wizard_draft, 'identity_files')
+      );
+      const clears = new Set(
+        (body.identity_files_clear ?? []).filter(
+          (slot): slot is 'person_primary' | 'person_secondary' =>
+            slot === 'person_primary' || slot === 'person_secondary'
+        )
+      );
+      cleaned.identity_files = explicitFiles
+        ? mergeIdentityFiles(previousFiles, readIdentityFiles(body.wizard_draft?.identity_files), clears)
+        : previousFiles;
       const now = new Date().toISOString();
       const { error: draftErr } = await admin
         .from('supplier_profiles')
@@ -2310,8 +2371,13 @@ serve(async (req) => {
         },
       });
       const existing = (profile.payout_wizard_draft ?? {}) as Record<string, unknown>;
-      const identityFiles = stripeFileIds(existing.identity_files);
+      const identityFiles = readIdentityFiles(existing.identity_files);
       identityFiles[slot] = stripeFile.id;
+      identityFiles[slot === 'person_primary' ? 'person_primary_name' : 'person_secondary_name'] = filename;
+      const requestedType = upload.document_type;
+      if (requestedType === 'passport' || requestedType === 'identity_card' || requestedType === 'driving_license') {
+        identityFiles.document_type = requestedType;
+      }
       const cleaned = sanitizeWizardDraft({ ...existing, identity_files: identityFiles });
       const now = new Date().toISOString();
       const { error: saveErr } = await admin.from('supplier_profiles').update({

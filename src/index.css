@@ -11341,6 +11341,243 @@ details:not([open]) > :not(summary) {
   }
 }
 
+.supplier-uploads {
+  display: flex;
+  flex-direction: column;
+  gap: 1rem;
+}
+
+.supplier-uploads__types {
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.supplier-uploads__types legend {
+  margin: 0 0 0.55rem;
+  color: #18181b;
+  font-size: 0.95rem;
+  font-weight: 650;
+  letter-spacing: -0.01em;
+}
+
+.supplier-uploads__type-list {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+}
+
+.supplier-uploads__type {
+  display: flex;
+  min-width: 11rem;
+  flex: 1 1 11rem;
+  align-items: flex-start;
+  gap: 0.55rem;
+  margin: 0;
+  padding: 0.7rem 0.8rem;
+  border: 1px solid #e6eaf0;
+  border-radius: 0.85rem;
+  background: #fff;
+  cursor: pointer;
+}
+
+.supplier-uploads__type.is-selected {
+  border-color: #073b83;
+  background: #f4f8fc;
+}
+
+.supplier-uploads__type input {
+  margin-top: 0.2rem;
+  accent-color: #073b83;
+}
+
+.supplier-uploads__type strong,
+.supplier-uploads__type small {
+  display: block;
+}
+
+.supplier-uploads__type strong {
+  color: #18181b;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.supplier-uploads__type small {
+  margin-top: 0.15rem;
+  color: #71717a;
+  font-size: 0.75rem;
+}
+
+.supplier-uploads__sides {
+  display: grid;
+  gap: 0.85rem;
+}
+
+@media (min-width: 768px) {
+  .supplier-uploads__sides--pair {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+
+.doc-drop {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 0.55rem;
+}
+
+.doc-drop__label p {
+  margin: 0;
+  color: #18181b;
+  font-size: 0.875rem;
+  font-weight: 650;
+}
+
+.doc-drop__label span,
+.doc-drop__hint,
+.doc-drop__detail {
+  color: #71717a;
+  font-size: 0.8125rem;
+}
+
+.doc-drop__zone,
+.doc-drop__saved {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 0.75rem;
+  border-radius: 0.85rem;
+  background: #fff;
+  text-align: left;
+}
+
+.doc-drop__zone {
+  min-height: 7.25rem;
+  flex-direction: column;
+  justify-content: center;
+  padding: 1.1rem 1rem;
+  border: 1px dashed #d5dbe3;
+  text-align: center;
+}
+
+.doc-drop__zone:hover:not(:disabled),
+.doc-drop__zone:focus-visible,
+.doc-drop__zone.is-active {
+  border-color: #073b83;
+  background: #f4f8fc;
+}
+
+.doc-drop__zone:disabled {
+  cursor: progress;
+}
+
+.doc-drop__icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 2.25rem;
+  height: 2.25rem;
+  border-radius: 999px;
+  background: rgba(7, 59, 131, 0.08);
+  color: #073b83;
+}
+
+.doc-drop__title,
+.doc-drop__name {
+  color: #18181b;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.doc-drop__title,
+.doc-drop__hint {
+  display: block;
+}
+
+.doc-drop__progress {
+  display: block;
+  width: min(100%, 12rem);
+  height: 0.25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e6eaf0;
+}
+
+.doc-drop__progress > span {
+  display: block;
+  height: 100%;
+  background: #073b83;
+}
+
+.doc-drop__saved {
+  flex-wrap: wrap;
+  padding: 0.85rem 0.95rem;
+  border: 1px solid #e6eaf0;
+}
+
+.doc-drop__meta {
+  min-width: 0;
+  flex: 1 1 8rem;
+}
+
+.doc-drop__name {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  margin: 0;
+}
+
+.doc-drop__name span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.doc-drop__name svg {
+  flex: none;
+  color: #073b83;
+}
+
+.doc-drop__detail {
+  margin: 0.15rem 0 0;
+}
+
+.doc-drop__actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.35rem;
+}
+
+.doc-drop__actions button,
+.doc-drop__error button {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  min-height: 2rem;
+  padding: 0.2rem 0.55rem;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: #073b83;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.doc-drop__remove {
+  color: #9f1239 !important;
+}
+
+.doc-drop__error {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  margin: 0;
+  color: #9f1239;
+  font-size: 0.8125rem;
+}
+
 .supplier-document {
   display: flex;
   flex-direction: column;

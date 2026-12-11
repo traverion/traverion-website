@@ -292,7 +292,9 @@ export async function invokeConnectSupplierOnboarding(
       filename?: string;
       content_type?: string;
       content_base64?: string;
+      document_type?: string;
     };
+    identity_files_clear?: Array<'person_primary' | 'person_secondary'>;
     confirm_archive_express?: boolean;
     wizard_draft?: Record<string, unknown>;
   }
@@ -311,6 +313,7 @@ export async function invokeConnectSupplierOnboarding(
     supplier_terms_version: opts?.supplier_terms_version,
     identity: opts?.identity,
     identity_upload: opts?.identity_upload,
+    identity_files_clear: opts?.identity_files_clear,
     confirm_archive_express: opts?.confirm_archive_express,
     wizard_draft: opts?.wizard_draft,
     returnOrigin:

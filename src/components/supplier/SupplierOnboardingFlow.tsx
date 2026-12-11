@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useConfirmPrompt } from '../feedback/useConfirmPrompt';
 import DateOfBirthPicker from './DateOfBirthPicker';
+import DocumentDropzone, { DocumentTypeChoice } from './DocumentDropzone';
 import OnboardingDocumentCard, { previewOnboardingDocument } from './OnboardingDocumentCard';
 import OnboardingStepper from './OnboardingStepper';
 import PartnerSelect from './PartnerSelect';
@@ -33,6 +34,14 @@ import {
 } from '../../lib/business-address';
 import { feedback } from '../../lib/feedback';
 import { identityDocumentSlots } from '../../lib/identity-requirements';
+import {
+  IDENTITY_DOCUMENT_TYPE_OPTIONS,
+  identitySlotLabel,
+  isIdentityDocumentType,
+  requiredIdentitySideSlots,
+  stripeIdentityFileError,
+  type IdentityDocumentType,
+} from '../../lib/stripe-document-upload';
 import { formatDobDisplay, validateIsoDob } from '../../lib/date-of-birth';
 import {
   defaultPhoneCountry,
@@ -388,6 +397,17 @@ export default function SupplierOnboardingFlow({
   const [busy, setBusy] = useState(false);
   const [documentBusy, setDocumentBusy] = useState(false);
   const [identityBusy, setIdentityBusy] = useState(false);
+  const [identityDocumentType, setIdentityDocumentType] = useState<IdentityDocumentType | null>(null);
+  const identityDocumentTypeRef = useRef<IdentityDocumentType | null>(null);
+  useEffect(() => {
+    const stored = profile?.payout_wizard_draft?.identity_files;
+    const type = stored && typeof stored === 'object' && !Array.isArray(stored)
+      ? (stored as { document_type?: unknown }).document_type
+      : null;
+    if (!isIdentityDocumentType(type)) return;
+    identityDocumentTypeRef.current = identityDocumentTypeRef.current ?? type;
+    setIdentityDocumentType((current) => current ?? type);
+  }, [profile?.payout_wizard_draft]);
   const booted = useRef(false);
   const submitting = useRef(false);
   const finalizing = useRef(false);
@@ -1326,9 +1346,13 @@ export default function SupplierOnboardingFlow({
       return;
     }
     if (screen === 'identity') {
-      const missing = personIdentitySlots.filter((slot) => !identityFileIds[slot]);
+      if (due.length === 0 && !identityDocumentType) {
+        revealFieldErrors({ identity: 'Choose the type of identity document.' });
+        return;
+      }
+      const missing = requiredIdentitySlots.filter((slot) => !identityFileIds[slot]);
       if (missing.length > 0) {
-        revealFieldErrors({ identity: 'Upload the required identity document.' });
+        revealFieldErrors({ identity: 'Upload each required side before continuing.' });
         return;
       }
       await advance('identity');
@@ -1709,8 +1733,8 @@ export default function SupplierOnboardingFlow({
     }
   };
 
-  const onUpload = async (file: File, reportProgress?: (ratio: number) => void): Promise<boolean> => {
-    if (!canEdit || !userId || docLock.current) return false;
+  const onUpload = async (file: File, reportProgress?: (ratio: number) => void): Promise<string | null> => {
+    if (!canEdit || !userId || docLock.current) return 'This document cannot be changed right now.';
     docLock.current = true;
     setDocumentBusy(true);
     setError(null);
@@ -1719,47 +1743,52 @@ export default function SupplierOnboardingFlow({
     if (!up.path) {
       setDocumentBusy(false);
       docLock.current = false;
-      setError(up.error || 'That document could not be uploaded.');
-      return false;
+      return up.error || 'That document could not be uploaded.';
     }
     const saved = await patchSupplierProfile(userId, { company_registration_document_path: up.path });
     setDocumentBusy(false);
     docLock.current = false;
-    if (!saved.success) {
-      setError(saved.error || 'That document could not be saved.');
-      return false;
-    }
+    if (!saved.success) return saved.error || 'That document could not be saved.';
     if (profile) onProfile({ ...profile, company_registration_document_path: up.path });
-    return true;
+    return null;
   };
 
-  const onStageIdentity = async (slot: 'person_primary' | 'person_secondary', file: File) => {
-    if (!userId || identityBusy) return;
-    const contentType = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
-    if (!['image/jpeg', 'image/png', 'application/pdf'].includes(contentType)) {
-      setError('Upload a JPEG, PNG, or PDF identity document.');
-      return;
-    }
+  const onStageIdentity = async (
+    slot: 'person_primary' | 'person_secondary',
+    file: File,
+    reportProgress: (ratio: number) => void
+  ): Promise<string | null> => {
+    if (!userId || identityBusy) return 'Wait for the current upload to finish.';
+    const problem = stripeIdentityFileError(file);
+    if (problem) return problem;
+    const contentType = file.type === 'image/jpg' || file.name.toLowerCase().endsWith('.jpg') || file.name.toLowerCase().endsWith('.jpeg')
+      ? 'image/jpeg'
+      : file.type || (file.name.toLowerCase().endsWith('.png') ? 'image/png' : 'application/pdf');
     setIdentityBusy(true);
     setError(null);
+    clearFieldError('identity');
+    reportProgress(0.2);
     const bytes = new Uint8Array(await file.arrayBuffer());
     let binary = '';
     for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    reportProgress(0.55);
     const staged = await invokeConnectSupplierOnboarding('stage_identity_document', {
       identity_upload: {
         slot,
         filename: file.name,
         content_type: contentType,
         content_base64: btoa(binary),
+        document_type: identityDocumentTypeRef.current ?? undefined,
       },
     });
     setIdentityBusy(false);
     if (!staged.success) {
-      setError(connectOnboardingUserMessage(staged.error) || 'That document could not be sent.');
-      return;
+      return connectOnboardingUserMessage(staged.error) || 'That document could not be sent.';
     }
+    reportProgress(1);
     const next = await fetchSupplierProfile(userId);
     if (next) onProfile(next);
+    return null;
   };
 
   const onRemoveDocument = async () => {
@@ -1947,16 +1976,25 @@ export default function SupplierOnboardingFlow({
     owners: draft.beneficial_owners,
   })['other-owners'];
   const combinedOwnershipMessage = combinedOwnershipError?.includes('cannot exceed') ? combinedOwnershipError : null;
-  const identityFileIds = ((profile?.payout_wizard_draft?.identity_files ?? {}) as {
-    person_primary?: string;
-    person_secondary?: string;
+  const identityFileRecord = ((profile?.payout_wizard_draft?.identity_files ?? {}) as {
+    person_primary?: string | null;
+    person_secondary?: string | null;
+    person_primary_name?: string | null;
+    person_secondary_name?: string | null;
+    document_type?: string | null;
   });
+  const identityFileIds = identityFileRecord;
   const personIdentitySlots = identityDocumentSlots({
     country: businessCountryCode(companyCountry || profile?.address_country || ''),
     businessType: isCompany ? 'company' : 'individual',
     due,
     hasAccount,
   }).filter((slot): slot is 'person_primary' | 'person_secondary' => slot !== 'business_registration');
+  const requiredIdentitySlots = requiredIdentitySideSlots({
+    documentType: identityDocumentType,
+    due,
+    stripeSlots: personIdentitySlots,
+  });
   const payoutCountry = businessCountryCode(companyCountry || profile?.address_country || '');
   const payoutsUseIban = !payoutCountry || countryAcceptsIbanPayout(payoutCountry);
   const primary = draftReview
@@ -1995,7 +2033,8 @@ export default function SupplierOnboardingFlow({
     phoneReady: internationalPhone(phoneCountry, phoneNational).ok,
     draftReview,
     reviewBlocked: Boolean(submissionBlocker),
-    identityReady: personIdentitySlots.every((slot) => Boolean(identityFileIds[slot])),
+    identityReady: (due.length > 0 || Boolean(identityDocumentType))
+      && requiredIdentitySlots.every((slot) => Boolean(identityFileIds[slot])),
   });
 
   return (
@@ -2375,31 +2414,85 @@ export default function SupplierOnboardingFlow({
             </div>
           ) : null}
           {screen === 'identity' ? (
-            <div className="supplier-onboarding-grid" data-field="identity">
-              {personIdentitySlots.map((slot) => (
-                <div key={slot} className="supplier-onboarding-grid__wide">
-                  <p className="supplier-onboarding-field__label">
-                    {slot === 'person_primary' ? 'Representative identity document, front' : 'Representative identity document, back'}
-                  </p>
-                  <p className="supplier-onboarding-note">
-                    {identityFileIds[slot]
-                      ? 'Received. It is stored by Stripe, not in Traverion.'
-                      : 'JPEG, PNG, or PDF. The file goes directly to Stripe.'}
-                  </p>
-                  <input
-                    className="tv-input"
-                    type="file"
-                    accept="image/jpeg,image/png,application/pdf"
-                    disabled={identityBusy}
-                    onChange={(event) => {
-                      const file = event.target.files?.[0];
-                      event.target.value = '';
-                      if (file) void onStageIdentity(slot, file);
-                    }}
-                  />
+            <div className="supplier-uploads" data-field="identity">
+              <DocumentTypeChoice
+                legend="Document type"
+                value={identityDocumentType}
+                options={IDENTITY_DOCUMENT_TYPE_OPTIONS}
+                disabled={identityBusy}
+                onChange={(type) => {
+                  identityDocumentTypeRef.current = type;
+                  setIdentityDocumentType(type);
+                  clearFieldError('identity');
+                  if (!userId) return;
+                  const stored = {
+                    ...draftRef.current,
+                    rep_dob: '',
+                    beneficial_owners: draftRef.current.beneficial_owners.map((row) => ({ ...row, dob: '' })),
+                  };
+                  void invokeConnectSupplierOnboarding('save_wizard_draft', {
+                    wizard_draft: {
+                      ...toServerPayoutWizardDraft(stored),
+                      identity_files: {
+                        ...identityFileRecord,
+                        document_type: type,
+                      },
+                    },
+                  }).then(async (saved) => {
+                    if (!saved.success) return;
+                    const next = await fetchSupplierProfile(userId);
+                    if (next) onProfile(next);
+                  });
+                }}
+              />
+              <p className="supplier-onboarding-note">
+                {due.length > 0
+                  ? 'Stripe asked for these sides. The file goes directly to Stripe and is not stored in Traverion.'
+                  : 'Choose the document the representative will use. A passport needs the photo page. An identity card or driver’s license needs the front and the back. The file goes directly to Stripe.'}
+              </p>
+              {identityDocumentType || due.length > 0 ? (
+                <div className={`supplier-uploads__sides${requiredIdentitySlots.length > 1 ? ' supplier-uploads__sides--pair' : ''}`}>
+                  {requiredIdentitySlots.map((slot) => {
+                    const fileId = identityFileIds[slot];
+                    const storedName = slot === 'person_primary'
+                      ? identityFileRecord.person_primary_name
+                      : identityFileRecord.person_secondary_name;
+                    return (
+                      <DocumentDropzone
+                        key={slot}
+                        label={identitySlotLabel(slot)}
+                        description={slot === 'person_primary' ? 'Front of the document' : 'Back of the document'}
+                        accept="image/jpeg,image/png,application/pdf"
+                        formatLabel="JPEG, PNG, or PDF · 8 MB maximum. Images must be under 8,000 px on each side."
+                        disabled={identityBusy}
+                        saved={fileId ? { name: storedName || 'Uploaded identity document', detail: 'Saved with Stripe' } : null}
+                        error={fieldErrors.identity && !fileId ? fieldErrors.identity : null}
+                        validate={stripeIdentityFileError}
+                        onUpload={(file, reportProgress) => onStageIdentity(slot, file, reportProgress)}
+                        onRemove={async () => {
+                          if (!userId) return 'Sign in again to remove this document.';
+                          const stored = {
+                            ...draftRef.current,
+                            rep_dob: '',
+                            beneficial_owners: draftRef.current.beneficial_owners.map((row) => ({ ...row, dob: '' })),
+                          };
+                          const removed = await invokeConnectSupplierOnboarding('save_wizard_draft', {
+                            wizard_draft: {
+                              ...toServerPayoutWizardDraft(stored),
+                              identity_files: identityFileRecord,
+                            },
+                            identity_files_clear: [slot],
+                          });
+                          if (!removed.success) return removed.error || 'The document could not be removed.';
+                          const next = await fetchSupplierProfile(userId);
+                          if (next) onProfile(next);
+                          return null;
+                        }}
+                      />
+                    );
+                  })}
                 </div>
-              ))}
-              {fieldErrors.identity ? <p className="supplier-onboarding-error">{fieldErrors.identity}</p> : null}
+              ) : null}
             </div>
           ) : null}
           {screen === 'bank' ? (
