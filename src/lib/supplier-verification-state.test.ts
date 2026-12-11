@@ -41,7 +41,7 @@ describe('supplier verification state', () => {
       connect_requirements_currently_due: ['external_account', 'tos_acceptance.date'],
     });
     expect(view.status).toBe('action_required');
-    expect(view.summary).toBe('We need some additional information to complete your verification.');
+    expect(view.summary).toBe('Bank account required · Accept payout terms');
     expect(view.requirements).toContain('Bank account required');
     expect(view.requirements).toContain('Accept payout terms');
   });

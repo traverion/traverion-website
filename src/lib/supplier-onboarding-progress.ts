@@ -4,6 +4,7 @@
  */
 
 import { humanizeConnectRequirements } from './connect-requirement-labels';
+import { onboardingScreenForRequirement, requirementTargetsDocuments } from './identity-requirements';
 import type { SupplierOnboardingScreenId } from './supplier-onboarding-steps';
 import {
   SUPPLIER_ONBOARDING_SCREENS,
@@ -223,7 +224,12 @@ export function supplierOnboardingSnapshot(
   let nextScreen: SupplierOnboardingScreenId = 'status';
   if (company.status === 'rejected' || company.status === 'action_required') nextScreen = 'documents';
   else if (identity.status === 'action_required') {
-    nextScreen = 'person';
+    const personFields = keys.some((key) =>
+      /director|dob|first_name|last_name|owner|representative|given_name|surname|date_of_birth/i.test(key) &&
+      !requirementTargetsDocuments(key)
+    );
+    const documentKey = keys.find((key) => requirementTargetsDocuments(key));
+    nextScreen = personFields ? 'person' : documentKey ? onboardingScreenForRequirement(documentKey) : 'person';
   } else if (bankDue) nextScreen = 'bank';
   else if (termsDue) nextScreen = 'status';
   else if (company.status === 'not_started') {

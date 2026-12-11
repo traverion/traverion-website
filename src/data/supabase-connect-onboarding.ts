@@ -16,6 +16,7 @@ export type ConnectOnboardingAction =
   | 'attach_bank_token'
   | 'submit_identity_file'
   | 'upload_identity_document'
+  | 'stage_identity_document'
   | 'save_wizard_draft'
   | 'submit_stored_application'
   | 'queue_onboarding';
@@ -287,6 +288,7 @@ export async function invokeConnectSupplierOnboarding(
     identity_upload?: {
       person_id?: string;
       side?: 'front' | 'back';
+      slot?: 'person_primary' | 'person_secondary';
       filename?: string;
       content_type?: string;
       content_base64?: string;

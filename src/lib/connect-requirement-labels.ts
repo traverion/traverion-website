@@ -47,9 +47,16 @@ const FIELD_LABELS: Record<string, string> = {
   'individual.dob.day': 'Date of birth',
   'individual.dob.month': 'Date of birth',
   'individual.dob.year': 'Date of birth',
-  'individual.verification.document': 'Identity verification',
-  'individual.verification.additional_document': 'Identity verification',
+  'individual.verification.document': 'Representative identity document, front',
+  'individual.verification.additional_document': 'Representative identity document, back',
+  'identity.business_details.documents.primary_verification': 'Company registration document',
+  'person.documents.primary_verification': 'Representative identity document, front',
+  'person.documents.secondary_verification': 'Representative identity document, back',
 };
+
+const BUSINESS_DOCUMENT = /business_details\.documents|proof_of_registration|company_registration_verification/i;
+const PERSON_SECONDARY = /secondary_verification|additional_document|documents\.secondary/i;
+const PERSON_PRIMARY = /primary_verification|verification\.document|documents\.primary/i;
 
 function labelFor(raw: string): string {
   const key = raw.trim();
@@ -68,6 +75,9 @@ function labelFor(raw: string): string {
   if (key.startsWith('business_profile.')) return 'Business profile';
   if (key.includes('external_account') || key.includes('bank')) return 'Bank account required';
   if (key.includes('terms_of_service') || key.includes('tos_acceptance')) return 'Accept the recipient agreement';
+  if (BUSINESS_DOCUMENT.test(key)) return 'Company registration document';
+  if (PERSON_SECONDARY.test(key)) return 'Representative identity document, back';
+  if (PERSON_PRIMARY.test(key)) return 'Representative identity document, front';
   if (key.includes('document') || key.includes('verification')) return 'Identity verification';
   return 'Additional verification';
 }

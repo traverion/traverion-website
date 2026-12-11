@@ -39,6 +39,7 @@ describe('supplier onboarding screens', () => {
       'person',
       'director',
       'others',
+      'identity',
       'bank',
       'status',
     ]);
@@ -64,7 +65,8 @@ describe('supplier onboarding screens', () => {
       share: 100,
     });
     expect(screens[screens.indexOf('person') + 1]).toBe('director');
-    expect(screens[screens.indexOf('director') + 1]).toBe('bank');
+    expect(screens[screens.indexOf('director') + 1]).toBe('identity');
+    expect(screens[screens.indexOf('identity') + 1]).toBe('bank');
     expect(screens).not.toContain('consent');
     expect(screenFromOnboardingUrl('?phase=representative&screen=consent', screens)).toBe('bank');
   });
@@ -72,6 +74,19 @@ describe('supplier onboarding screens', () => {
   it('keeps an extra owner on the other-owners screen', () => {
     expect(visibleSupplierOnboardingScreens({ ...open, others: true })).not.toContain('owner');
     expect(visibleSupplierOnboardingScreens({ ...open, others: true })).toContain('others');
+  });
+
+  it('returns only the missing document steps after submission', () => {
+    expect(visibleSupplierOnboardingScreens({
+      ...open,
+      hasAccount: true,
+      bankOpen: false,
+      due: [
+        'identity.business_details.documents.primary_verification',
+        'person.documents.primary_verification',
+        'person.documents.secondary_verification',
+      ],
+    })).toEqual(['documents', 'identity', 'status']);
   });
 
   it('skips identity once Stripe has no person requirements', () => {
@@ -105,7 +120,8 @@ describe('supplier onboarding screens', () => {
   it('numbers screens inside their group', () => {
     const visible = visibleSupplierOnboardingScreens(open);
     expect(onboardingGroupProgress(visible, 'contact')).toEqual({ group: 'Company', index: 3, total: 3 });
-    expect(onboardingGroupProgress(visible, 'person')).toEqual({ group: 'Identity', index: 1, total: 3 });
+    expect(onboardingGroupProgress(visible, 'person')).toEqual({ group: 'Identity', index: 1, total: 4 });
+    expect(onboardingGroupProgress(visible, 'identity')).toEqual({ group: 'Identity', index: 4, total: 4 });
   });
 
   it('reads open Stripe requirements', () => {

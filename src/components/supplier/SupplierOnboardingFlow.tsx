@@ -32,6 +32,7 @@ import {
   type StructuredBusinessAddress,
 } from '../../lib/business-address';
 import { feedback } from '../../lib/feedback';
+import { identityDocumentSlots } from '../../lib/identity-requirements';
 import { formatDobDisplay, validateIsoDob } from '../../lib/date-of-birth';
 import {
   defaultPhoneCountry,
@@ -386,6 +387,7 @@ export default function SupplierOnboardingFlow({
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [documentBusy, setDocumentBusy] = useState(false);
+  const [identityBusy, setIdentityBusy] = useState(false);
   const booted = useRef(false);
   const submitting = useRef(false);
   const finalizing = useRef(false);
@@ -438,14 +440,47 @@ export default function SupplierOnboardingFlow({
       hasExtraOwner: draft.beneficial_owners.some((row) => row.first_name.trim().length > 0),
       bankOpen: flags.bankOpen,
       termsOpen: flags.termsOpen,
+      hasAccount,
+      due,
+      country: businessCountryCode(profile?.address_country || ''),
     }),
-    [isCompany, hasFile, profile?.verification_status, flags, draft.rep_is_owner, share, draft.other_owners, draft.beneficial_owners]
+    [isCompany, hasFile, profile?.verification_status, flags, draft.rep_is_owner, share, draft.other_owners, draft.beneficial_owners, hasAccount, due, profile?.address_country]
   );
   const visible = useMemo(() => visibleSupplierOnboardingScreens(visibility), [visibility]);
   const snapshot = useMemo(() => supplierOnboardingSnapshot(profile), [profile]);
   const draftRef = useRef(draft);
   draftRef.current = draft;
   screenRef.current = screen;
+
+  const statusRefresh = useRef(false);
+  useEffect(() => {
+    if (screen !== 'status') {
+      statusRefresh.current = false;
+      return;
+    }
+    if (!hasAccount || !userId || statusRefresh.current) return;
+    statusRefresh.current = true;
+    let cancel = false;
+    void (async () => {
+      let result = await invokeConnectSupplierOnboarding('refresh');
+      if (!result.success && /unauthorized|jwt|session/i.test(result.error ?? '')) {
+        const session = await supabase.auth.refreshSession();
+        if (!session.error && session.data.session) {
+          result = await invokeConnectSupplierOnboarding('refresh');
+        }
+      }
+      if (cancel) return;
+      if (!result.success) {
+        setError(connectOnboardingUserMessage(result.error));
+        return;
+      }
+      const next = await fetchSupplierProfile(userId);
+      if (!cancel && next) onProfile(next);
+    })();
+    return () => {
+      cancel = true;
+    };
+  }, [screen, hasAccount, userId, onProfile]);
 
   useEffect(() => {
     if (!profile?.payout_wizard_draft || draftEdited.current) return;
@@ -520,7 +555,8 @@ export default function SupplierOnboardingFlow({
       requested === 'company' ||
       requested === 'documents' ||
       requested === 'address' ||
-      requested === 'bank'
+      requested === 'bank' ||
+      requested === 'identity'
         ? requested
         : visible[0] ?? 'company';
     const started = initialOnboardingJourney(visible, next);
@@ -1289,6 +1325,15 @@ export default function SupplierOnboardingFlow({
       });
       return;
     }
+    if (screen === 'identity') {
+      const missing = personIdentitySlots.filter((slot) => !identityFileIds[slot]);
+      if (missing.length > 0) {
+        revealFieldErrors({ identity: 'Upload the required identity document.' });
+        return;
+      }
+      await advance('identity');
+      return;
+    }
     if (screen === 'bank') {
       if (isVerifiedPayoutAccount(profile) || (!iban.trim() && draft.bankSavedAt)) {
         await advance('bank');
@@ -1688,6 +1733,35 @@ export default function SupplierOnboardingFlow({
     return true;
   };
 
+  const onStageIdentity = async (slot: 'person_primary' | 'person_secondary', file: File) => {
+    if (!userId || identityBusy) return;
+    const contentType = file.type === 'image/jpg' ? 'image/jpeg' : file.type;
+    if (!['image/jpeg', 'image/png', 'application/pdf'].includes(contentType)) {
+      setError('Upload a JPEG, PNG, or PDF identity document.');
+      return;
+    }
+    setIdentityBusy(true);
+    setError(null);
+    const bytes = new Uint8Array(await file.arrayBuffer());
+    let binary = '';
+    for (let i = 0; i < bytes.length; i += 1) binary += String.fromCharCode(bytes[i]);
+    const staged = await invokeConnectSupplierOnboarding('stage_identity_document', {
+      identity_upload: {
+        slot,
+        filename: file.name,
+        content_type: contentType,
+        content_base64: btoa(binary),
+      },
+    });
+    setIdentityBusy(false);
+    if (!staged.success) {
+      setError(connectOnboardingUserMessage(staged.error) || 'That document could not be sent.');
+      return;
+    }
+    const next = await fetchSupplierProfile(userId);
+    if (next) onProfile(next);
+  };
+
   const onRemoveDocument = async () => {
     const path = profile?.company_registration_document_path?.trim() ?? '';
     if (!canEdit || !userId || !path || docLock.current) return;
@@ -1749,7 +1823,7 @@ export default function SupplierOnboardingFlow({
       ? verification.status === 'verified'
         ? 'Verified'
         : verification.status === 'action_required'
-          ? 'Action required'
+          ? verification.requirements.join(' · ') || 'Action required'
           : verification.status === 'verification_pending'
             ? 'Verification pending'
             : 'Setup submitted'
@@ -1873,6 +1947,16 @@ export default function SupplierOnboardingFlow({
     owners: draft.beneficial_owners,
   })['other-owners'];
   const combinedOwnershipMessage = combinedOwnershipError?.includes('cannot exceed') ? combinedOwnershipError : null;
+  const identityFileIds = ((profile?.payout_wizard_draft?.identity_files ?? {}) as {
+    person_primary?: string;
+    person_secondary?: string;
+  });
+  const personIdentitySlots = identityDocumentSlots({
+    country: businessCountryCode(companyCountry || profile?.address_country || ''),
+    businessType: isCompany ? 'company' : 'individual',
+    due,
+    hasAccount,
+  }).filter((slot): slot is 'person_primary' | 'person_secondary' => slot !== 'business_registration');
   const payoutCountry = businessCountryCode(companyCountry || profile?.address_country || '');
   const payoutsUseIban = !payoutCountry || countryAcceptsIbanPayout(payoutCountry);
   const primary = draftReview
@@ -1911,6 +1995,7 @@ export default function SupplierOnboardingFlow({
     phoneReady: internationalPhone(phoneCountry, phoneNational).ok,
     draftReview,
     reviewBlocked: Boolean(submissionBlocker),
+    identityReady: personIdentitySlots.every((slot) => Boolean(identityFileIds[slot])),
   });
 
   return (
@@ -1996,7 +2081,7 @@ export default function SupplierOnboardingFlow({
                 type="button"
                 className={`stay-nav-btn stay-nav-btn--end touch-manipulation tv-btn-primary !min-h-11 disabled:opacity-50${primary === 'Continue' ? ' supplier-onboarding-continue' : ''}`}
                 onClick={() => void onContinue()}
-                disabled={busy || documentBusy || reviewBusy || !mandatoryReady}
+                disabled={busy || documentBusy || identityBusy || reviewBusy || !mandatoryReady}
                 aria-busy={reviewBusy || busy || undefined}
               >
                 {reviewBusy ? 'Submitting…' : busy ? 'Saving…' : primary}
@@ -2289,6 +2374,34 @@ export default function SupplierOnboardingFlow({
               </div>
             </div>
           ) : null}
+          {screen === 'identity' ? (
+            <div className="supplier-onboarding-grid" data-field="identity">
+              {personIdentitySlots.map((slot) => (
+                <div key={slot} className="supplier-onboarding-grid__wide">
+                  <p className="supplier-onboarding-field__label">
+                    {slot === 'person_primary' ? 'Representative identity document, front' : 'Representative identity document, back'}
+                  </p>
+                  <p className="supplier-onboarding-note">
+                    {identityFileIds[slot]
+                      ? 'Received. It is stored by Stripe, not in Traverion.'
+                      : 'JPEG, PNG, or PDF. The file goes directly to Stripe.'}
+                  </p>
+                  <input
+                    className="tv-input"
+                    type="file"
+                    accept="image/jpeg,image/png,application/pdf"
+                    disabled={identityBusy}
+                    onChange={(event) => {
+                      const file = event.target.files?.[0];
+                      event.target.value = '';
+                      if (file) void onStageIdentity(slot, file);
+                    }}
+                  />
+                </div>
+              ))}
+              {fieldErrors.identity ? <p className="supplier-onboarding-error">{fieldErrors.identity}</p> : null}
+            </div>
+          ) : null}
           {screen === 'bank' ? (
             <div className="supplier-onboarding-grid">
               <div className="supplier-onboarding-grid__wide">
@@ -2574,6 +2687,7 @@ function screenReady(input: {
   phoneReady: boolean;
   draftReview: boolean;
   reviewBlocked: boolean;
+  identityReady: boolean;
 }): boolean {
   if (input.screen === 'company') {
     if (input.companyLocked) return true;
@@ -2585,6 +2699,7 @@ function screenReady(input: {
   }
   if (input.screen === 'contact') return input.phoneReady;
   if (input.screen === 'documents') return input.hasFile;
+  if (input.screen === 'identity') return input.identityReady;
   if (input.screen === 'person') {
     return (
       input.firstName.trim().length > 0 &&

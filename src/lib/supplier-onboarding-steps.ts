@@ -3,6 +3,8 @@
  * same progression idea as tour, rental, and stay creation.
  */
 
+import { identityDocumentSlots } from './identity-requirements';
+
 export const SUPPLIER_ONBOARDING_SCREENS = [
   {
     id: 'company',
@@ -89,6 +91,13 @@ export const SUPPLIER_ONBOARDING_SCREENS = [
     body: 'Confirm that these details are correct.',
   },
   {
+    id: 'identity',
+    group: 'Identity',
+    phase: 'representative',
+    title: 'Identity document',
+    body: 'Upload the representative’s identity document. It is sent to Stripe and is not kept in Traverion.',
+  },
+  {
     id: 'bank',
     group: 'Bank',
     phase: 'payout',
@@ -134,17 +143,41 @@ export type SupplierOnboardingVisibility = {
   hasExtraOwner: boolean;
   bankOpen: boolean;
   termsOpen: boolean;
+  hasAccount?: boolean;
+  due?: readonly string[];
+  country?: string;
 };
 
 export function visibleSupplierOnboardingScreens(
   input: SupplierOnboardingVisibility
 ): SupplierOnboardingScreenId[] {
+  const due = input.due ?? [];
+  if (input.hasAccount && due.length > 0) {
+    const slots = identityDocumentSlots({
+      country: input.country ?? '',
+      businessType: input.isCompany ? 'company' : 'individual',
+      due,
+      hasAccount: true,
+    });
+    const ids: SupplierOnboardingScreenId[] = [];
+    if (slots.includes('business_registration')) ids.push('documents');
+    const personFields = due.some((key) =>
+      /director|dob|first_name|last_name|owner|representative|given_name|surname|date_of_birth/i.test(key) &&
+      !/document|verification/i.test(key)
+    );
+    if (personFields) ids.push('person');
+    if (slots.includes('person_primary') || slots.includes('person_secondary')) ids.push('identity');
+    if (input.bankOpen) ids.push('bank');
+    ids.push('status');
+    return ids;
+  }
   // A stored file used to drop this screen. Keep it so Preview, Replace, and Remove stay in the journey.
   const ids: SupplierOnboardingScreenId[] = ['company', 'address', 'contact', 'documents'];
   if (input.identityOpen) {
     ids.push('person');
     if (input.isCompany) ids.push('director');
     if (input.isCompany && !(input.owns && input.share === 100)) ids.push('others');
+    ids.push('identity');
     ids.push('bank');
   } else if (input.bankOpen) ids.push('bank');
   ids.push('status');
@@ -264,7 +297,7 @@ export function screenFromOnboardingUrl(
           : raw === 'consent' || raw === 'terms'
             ? 'bank'
             : raw;
-  if (requested === 'documents' || requested === 'company' || requested === 'bank') {
+  if (requested === 'documents' || requested === 'company' || requested === 'bank' || requested === 'identity') {
     return requested;
   }
   if (requested && visible.includes(requested as SupplierOnboardingScreenId)) {

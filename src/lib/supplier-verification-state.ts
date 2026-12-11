@@ -114,7 +114,9 @@ export function supplierVerificationState(
   return {
     status,
     title: copy.title,
-    summary: status === 'verified'
+    summary: status === 'action_required' && requirements.length > 0
+      ? requirements.join(' · ')
+      : status === 'verified'
         ? 'Your business is verified. Payouts stay subject to Traverion’s payout controls.'
         : copy.summary,
     next: copy.next,

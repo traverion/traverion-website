@@ -83,6 +83,7 @@ type Body = {
     | 'attach_bank_token'
     | 'submit_identity_file'
     | 'upload_identity_document'
+    | 'stage_identity_document'
     /** Persist non-sensitive wizard progress (no IBAN / tokens / full DOB). */
     | 'save_wizard_draft'
     /** Service-role only: archive TEST link + create LIVE Custom account + Account Link. */
@@ -165,6 +166,7 @@ type Body = {
   identity_upload?: {
     person_id?: string;
     side?: 'front' | 'back';
+    slot?: 'person_primary' | 'person_secondary';
     filename?: string;
     content_type?: string;
     content_base64?: string;
@@ -426,6 +428,50 @@ serve(async (req) => {
       return personId;
     }
 
+    async function attachStoredIdentityDocuments(accountId: string, includeBusiness = true): Promise<string[]> {
+      const attached: string[] = [];
+      const draft = (profile.payout_wizard_draft ?? {}) as { identity_files?: unknown };
+      const files = stripeFileIds(draft.identity_files);
+      const people = await listV2Persons(accountId);
+      const representative = people.find((person) => person.relationship?.representative) ?? people[0];
+      const documents: Record<string, unknown> = {};
+      if (files.person_primary) {
+        documents.primary_verification = { type: 'front_back', front_back: { front: files.person_primary } };
+      }
+      if (files.person_secondary) {
+        documents.secondary_verification = { type: 'front_back', front_back: { front: files.person_secondary } };
+      }
+      if (representative?.id && Object.keys(documents).length > 0) {
+        await stripeV2('POST', `/v2/core/accounts/${accountId}/persons/${representative.id}`, { documents });
+        attached.push('person_documents');
+      }
+      const registrationPath = includeBusiness ? (profile.company_registration_document_path ?? '').trim() : '';
+      if (registrationPath) {
+        const downloaded = await admin.storage.from('supplier-verification').download(registrationPath);
+        if (!downloaded.error && downloaded.data) {
+          const bytes = new Uint8Array(await downloaded.data.arrayBuffer());
+          const stripeFile = await stripe.files.create({
+            purpose: 'account_requirement',
+            file: {
+              data: bytes,
+              name: 'company-registration',
+              type: downloaded.data.type || 'application/pdf',
+            },
+          });
+          await stripeV2('POST', `/v2/core/accounts/${accountId}`, {
+            identity: {
+              business_details: {
+                documents: { primary_verification: { type: 'files', files: [stripeFile.id] } },
+              },
+            },
+            include: [...V2_RETRIEVE_INCLUDE],
+          });
+          attached.push('business_registration');
+        }
+      }
+      return attached;
+    }
+
     function v2RetrievePath(accountId: string): string {
       const include = V2_RETRIEVE_INCLUDE.map((item) => `include=${encodeURIComponent(item)}`).join('&');
       return `/v2/core/accounts/${accountId}?${include}`;
@@ -683,6 +729,16 @@ serve(async (req) => {
           supplierTermsAcceptedAt:
             typeof markers.supplierTermsAcceptedAt === 'string' ? markers.supplierTermsAcceptedAt : null,
         },
+        identity_files: stripeFileIds(src.identity_files),
+      };
+    }
+
+    function stripeFileIds(raw: unknown): { person_primary: string | null; person_secondary: string | null } {
+      const src = raw && typeof raw === 'object' && !Array.isArray(raw) ? raw as Record<string, unknown> : {};
+      const fileId = (value: unknown) => typeof value === 'string' && /^file_[A-Za-z0-9]+$/.test(value) ? value : null;
+      return {
+        person_primary: fileId(src.person_primary),
+        person_secondary: fileId(src.person_secondary),
       };
     }
 
@@ -2224,6 +2280,56 @@ serve(async (req) => {
       });
     }
 
+    if (action === 'stage_identity_document') {
+      const upload = body.identity_upload ?? {};
+      const slot = upload.slot === 'person_secondary' ? 'person_secondary' : upload.slot === 'person_primary' ? 'person_primary' : '';
+      const filename = (upload.filename ?? 'identity.jpg').trim().slice(0, 120) || 'identity.jpg';
+      const contentType = (upload.content_type ?? '').trim().toLowerCase();
+      const contentBase64 = (upload.content_base64 ?? '').replace(/\s+/g, '');
+      if (!slot || !contentBase64) return json({ success: false, error: 'Identity document is required' }, 400);
+      if (!['image/jpeg', 'image/jpg', 'image/png', 'application/pdf'].includes(contentType)) {
+        return json({ success: false, error: 'Upload a JPEG, PNG, or PDF identity document.' }, 400);
+      }
+      if (contentBase64.length > 11_000_000) {
+        return json({ success: false, error: 'Identity document is too large (max about 8 MB).' }, 400);
+      }
+      let bytes: Uint8Array;
+      try {
+        const bin = atob(contentBase64);
+        bytes = new Uint8Array(bin.length);
+        for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      } catch {
+        return json({ success: false, error: 'Identity document could not be read.' }, 400);
+      }
+      const stripeFile = await stripe.files.create({
+        purpose: 'identity_document',
+        file: {
+          data: bytes,
+          name: filename,
+          type: contentType === 'image/jpg' ? 'image/jpeg' : contentType,
+        },
+      });
+      const existing = (profile.payout_wizard_draft ?? {}) as Record<string, unknown>;
+      const identityFiles = stripeFileIds(existing.identity_files);
+      identityFiles[slot] = stripeFile.id;
+      const cleaned = sanitizeWizardDraft({ ...existing, identity_files: identityFiles });
+      const now = new Date().toISOString();
+      const { error: saveErr } = await admin.from('supplier_profiles').update({
+        payout_wizard_draft: cleaned,
+        payout_wizard_draft_updated_at: now,
+        updated_at: now,
+      }).eq('id', supplierId);
+      if (saveErr) return json({ success: false, error: 'The document reference could not be saved.' }, 500);
+      (profile as { payout_wizard_draft?: unknown }).payout_wizard_draft = cleaned;
+      const accountId = (profile.stripe_connected_account_id ?? '').trim();
+      if (accountId) {
+        await attachStoredIdentityDocuments(accountId, false);
+        const { mirror } = await syncAccount(accountId);
+        return json({ action, file_id: stripeFile.id, slot, ...statusPayload(mirror, accountId) });
+      }
+      return json({ success: true, action, file_id: stripeFile.id, slot, stored: true });
+    }
+
     // Embedded Account Session — Express LIVE primary path (P8.5) + Custom remediation.
     if (action === 'account_session') {
       const ensured = await ensureConnectedAccount();
@@ -2731,6 +2837,15 @@ serve(async (req) => {
         if (!submitted.includes('recipient_agreement')) throw replayErr;
         const replayMessage = replayErr instanceof Error ? replayErr.message : 'Saved details could not be sent again.';
         missing.push(`replay:${replayMessage.replace(/[A-Z]{2}\d{2}[A-Z0-9]{10,}/gi, 'IBAN').slice(0, 180)}`);
+      }
+      if (accountId) {
+        try {
+          const identityAttached = await attachStoredIdentityDocuments(accountId);
+          submitted.push(...identityAttached);
+        } catch (identityErr) {
+          const identityMessage = identityErr instanceof Error ? identityErr.message : 'identity document was not accepted';
+          missing.push(`identity_document:${identityMessage.slice(0, 160)}`);
+        }
       }
       const { mirror } = await syncAccount(accountId);
       const remaining = [
