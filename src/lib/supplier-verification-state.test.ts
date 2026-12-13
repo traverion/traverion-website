@@ -85,16 +85,16 @@ describe('supplier verification state', () => {
     expect(view.requirements.length).toBeGreaterThan(0);
   });
 
-  it('stays not verified until both Stripe and Traverion have finished', () => {
+  it('keeps a committed verification in place while the payout mirror catches up', () => {
     const view = supplierVerificationState({
       ...verifiedAccount,
       connect_payouts_enabled: false,
       connect_onboarding_status: 'pending',
     });
-    expect(view.status).toBe('verification_pending');
-    expect(view.title).toBe('Not verified');
-    expect(view.summary).toBe('Your application is under review.');
+    expect(view.status).toBe('verified');
+    expect(view.title).toBe('Verified');
     expect(view.actionLabel).toBeNull();
+    expect(view.requirements).toEqual([]);
   });
 
   it('is verified only when Traverion has approved and Stripe verification is complete', () => {

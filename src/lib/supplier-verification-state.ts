@@ -6,10 +6,7 @@
 
 import { humanizeConnectRequirements } from './connect-requirement-labels';
 import type { OnboardingProgressProfile } from './supplier-onboarding-progress';
-import {
-  stripeRecipientSupplierRequirements,
-  stripeRecipientVerificationComplete,
-} from '../../supabase/functions/_shared/stripe-recipient-verification';
+import { stripeRecipientSupplierRequirements } from '../../supabase/functions/_shared/stripe-recipient-verification';
 
 export type SupplierVerificationStatus =
   | 'not_verified'
@@ -74,7 +71,6 @@ export function supplierVerificationState(
   const details = row.connect_details_submitted === true;
   const connectStatus = (row.connect_onboarding_status ?? '').trim().toLowerCase();
   const companyVerified = company === 'verified';
-  const recipientVerified = stripeRecipientVerificationComplete(row);
 
   const submittedForReview = Boolean((row.verification_submitted_at ?? '').trim());
   const started =
@@ -101,11 +97,11 @@ export function supplierVerificationState(
     (company === 'pending' || (hasAccount && !companyVerified));
 
   let status: SupplierVerificationStatus;
-  if (companyVerified && recipientVerified && !feedback) status = 'verified';
+  // A committed approval stays verified through Stripe's temporary review and a stale payout mirror.
+  if (companyVerified && due.length === 0 && !feedback) status = 'verified';
   else if (waitingOnReview) status = 'verification_pending';
-  else if (companyVerified && hasAccount && due.length === 0 && !recipientVerified && !feedback) status = 'verification_pending';
   else if (!started) status = 'not_verified';
-  else if (providerNeedsInput || (companyVerified && !recipientVerified)) {
+  else if (providerNeedsInput || (companyVerified && due.length > 0)) {
     status = 'action_required';
   } else if (details || waitingOnReview || (submittedForReview && !feedback)) status = 'verification_pending';
   else status = 'action_required';
@@ -174,7 +170,7 @@ export function supplierOperationalIndicators(
   const due = [
     ...(row.connect_requirements_currently_due ?? []),
     ...(row.connect_requirements_past_due ?? []),
-  ];
+  ].filter((item) => !/pending_verification/i.test(String(item)));
   const eligible =
     payoutsEnabled &&
     due.length === 0 &&

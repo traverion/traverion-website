@@ -233,7 +233,7 @@ describe('supplier onboarding progress', () => {
         verification_status: 'verified',
         company_legal_name: 'Example Oy',
       })
-    ).toBe('/partner/onboarding?phase=payout&screen=bank');
+    ).toBeNull();
     expect(
       supplierSetupResumeHref({
         verification_status: 'verified',

@@ -1,20 +1,22 @@
 /**
- * Processes queued supplier onboarding. The supplier request only saves the
- * application. This worker creates the recipient, sends the stored agreement,
- * and reconciles verification. Failures stay on the job.
+ * Processes queued supplier onboarding. Submission starts Stripe immediately.
+ * This worker creates or updates the recipient and reconciles Stripe.
+ * Staff approval is the only step that marks a new application verified.
+ * An application already approved before that order finishes here once Stripe does.
+ * Failures stay on the job.
  *
  * Auth: EMAIL_DELIVERY_CRON_SECRET only.
  */
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
-import { enqueueTransactionalEmail } from '../_shared/transactional-email.ts';
+import { enqueueTransactionalEmail, kickTransactionalDelivery } from '../_shared/transactional-email.ts';
 import {
   onboardingJobOutcome,
   onboardingRetryDelayMs,
   verificationConfirmationEmail,
   verificationEmailIdempotencyKey,
-  verificationFinalizePlan,
 } from '../_shared/supplier-onboarding-job.ts';
+import { stripeRecipientVerificationComplete } from '../_shared/stripe-recipient-verification.ts';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -138,31 +140,8 @@ serve(async (req) => {
       .select('verification_status, business_approved_at, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, business_verified_email_sent_at')
       .eq('id', supplierId)
       .maybeSingle();
-    if (!before?.business_approved_at) {
-      await admin
-        .from('supplier_onboarding_jobs')
-        .update({
-          status: 'waiting',
-          locked_at: null,
-          last_error: null,
-          next_attempt_at: new Date(Date.now() + 60 * 60 * 1000).toISOString(),
-          updated_at: new Date().toISOString(),
-        })
-        .eq('supplier_id', supplierId);
-      processed += 1;
-      continue;
-    }
-    const beforeDue = [
-      ...supplierDue(before?.connect_requirements_currently_due),
-      ...supplierDue(before?.connect_requirements_past_due),
-    ];
-    const alreadyProvisioned =
-      Boolean(before?.stripe_connected_account_id) &&
-      before?.connect_details_submitted === true &&
-      before?.connect_payouts_enabled === true &&
-      String(before?.connect_onboarding_status ?? '').toLowerCase() === 'complete' &&
-      !String(before?.connect_disabled_reason ?? '').trim() &&
-      beforeDue.length === 0;
+    const requireLivemode = (Deno.env.get('STRIPE_SECRET_KEY') ?? '').startsWith('sk_live_');
+    const alreadyProvisioned = stripeRecipientVerificationComplete(before, { requireLivemode });
     const response = await fetch(`${url}/functions/v1/connect-supplier-onboarding`, {
       method: 'POST',
       headers: {
@@ -193,27 +172,21 @@ serve(async (req) => {
       ...supplierDue(profile?.connect_requirements_past_due),
       ...supplierDue(payload.remaining),
     ];
-    const stripeComplete =
-      Boolean(profile?.stripe_connected_account_id) &&
-      profile?.connect_details_submitted === true &&
-      profile?.connect_payouts_enabled === true &&
-      String(profile?.connect_onboarding_status ?? '').toLowerCase() === 'complete' &&
-      !String(profile?.connect_disabled_reason ?? '').trim() &&
-      due.length === 0;
+    const stripeComplete = stripeRecipientVerificationComplete(profile, { requireLivemode });
     const businessApproved = Boolean(profile?.business_approved_at);
     const gateBlocked = payload.gate_blocked === true;
     const technical = !gateBlocked && (!response.ok || payload.success !== true);
     const alreadyVerified = String(profile?.verification_status ?? '').toLowerCase() === 'verified';
     let committed = alreadyVerified;
+    // New applications stay unverified until staff approval. This only finishes an approval that already happened.
     if (!technical && businessApproved && stripeComplete && !alreadyVerified) {
-      const { data: saved, error: saveErr } = await admin
+      const { error: saveErr } = await admin
         .from('supplier_profiles')
         .update({ verification_status: 'verified', business_verification_feedback: null, updated_at: new Date().toISOString() })
         .eq('id', supplierId)
         .not('business_approved_at', 'is', null)
-        .select('id')
-        .maybeSingle();
-      committed = !saveErr && Boolean(saved?.id);
+        .neq('verification_status', 'verified');
+      committed = !saveErr;
       if (committed && profile) profile.verification_status = 'verified';
     }
     const outcome = gateBlocked
@@ -238,14 +211,8 @@ serve(async (req) => {
         .maybeSingle();
       confirmationAlreadySent = Boolean(priorNotice?.id);
     }
-    const finalize = verificationFinalizePlan({
-      technicalFailure: technical || (businessApproved && stripeComplete && !committed),
-      businessApproved,
-      stripeComplete,
-      alreadyVerified,
-      confirmationAlreadySent,
-    });
-    if (committed && confirmationAlreadySent && !emailSentAt) {
+    const legacyReady = !technical && businessApproved && stripeComplete;
+    if ((committed || alreadyVerified) && confirmationAlreadySent && !emailSentAt && legacyReady) {
       emailSentAt = new Date().toISOString();
       await admin
         .from('supplier_profiles')
@@ -253,7 +220,7 @@ serve(async (req) => {
         .eq('id', supplierId)
         .is('business_verified_email_sent_at', null);
     }
-    if (finalize.sendConfirmationEmail && committed && !emailSentAt) {
+    if (legacyReady && (committed || alreadyVerified) && !emailSentAt && !confirmationAlreadySent) {
       const { data: authUser } = await admin.auth.admin.getUserById(supplierId);
       const email = authUser?.user?.email?.trim();
       if (email) {
@@ -283,10 +250,13 @@ serve(async (req) => {
             .update({ business_verified_email_sent_at: emailSentAt })
             .eq('id', supplierId)
             .is('business_verified_email_sent_at', null);
+          kickTransactionalDelivery();
         }
       }
     }
-    const status = outcome.sendVerificationEmail && !emailSentAt ? 'waiting' : outcome.status;
+    const legacyUnresolved = legacyReady && !alreadyVerified && !committed;
+    const emailPending = legacyReady && (committed || alreadyVerified) && !emailSentAt;
+    const status = legacyUnresolved || emailPending ? 'waiting' : outcome.status;
     const delay = gateBlocked
       ? 15 * 60 * 1000
       : status === 'waiting'

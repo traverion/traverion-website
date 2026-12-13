@@ -35,6 +35,7 @@ import {
   ensureSupplierProfile,
   ensureSupplierProfileFromAuthUser,
   fetchSupplierProfile,
+  invalidateSupplierProfileCache,
   updateSupplierPayout,
   updateSupplierCompanyProfile,
   type SupplierProfileRow,
@@ -763,6 +764,7 @@ export default function SupplierLayout() {
       return;
     }
     const uid = user.id;
+    invalidateSupplierProfileCache(uid);
     const gen = partnerProfileGenRef.current;
     try {
       const [profile, listings] = await Promise.all([
@@ -824,7 +826,7 @@ export default function SupplierLayout() {
 
   useEffect(() => {
     if (verificationStatus !== 'pending') return;
-    const timer = window.setInterval(() => void refreshSupplierOnboardingSignals(), 15000);
+    const timer = window.setInterval(() => void refreshSupplierOnboardingSignals(), 5000);
     return () => window.clearInterval(timer);
   }, [verificationStatus, refreshSupplierOnboardingSignals]);
 

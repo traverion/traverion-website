@@ -50,6 +50,17 @@ describe('unified supplier verification lifecycle', () => {
     expect(
       liveCustomCreateAllowed({
         platformMode: 'live',
+        flagValue: 1,
+        onboardingMode: 'pilot',
+        businessVerified: false,
+        supplierApproved: false,
+        pilotApproved: true,
+        applicationSubmitted: true,
+      }).allowed
+    ).toBe(true);
+    expect(
+      liveCustomCreateAllowed({
+        platformMode: 'live',
         flagValue: 0,
         onboardingMode: 'public',
         businessVerified: false,
@@ -69,15 +80,18 @@ describe('unified supplier verification lifecycle', () => {
     ).toMatch(/Stripe/);
     const approveBlock = admin.slice(admin.indexOf("body.action === 'approve_business'"), admin.indexOf("body.action === 'reject_business'"));
     expect(approveBlock).toContain('business_approved_at');
-    expect(approveBlock).not.toContain('stripeRecipientVerificationBlockers');
-    expect(approveBlock).toContain('waiting_for_stripe_verification');
+    expect(approveBlock).toContain('stripeRecipientVerificationBlockers');
+    expect(approveBlock).not.toContain('waiting_for_stripe_verification');
     expect(admin).not.toContain('payout_execution_enabled');
     expect(admin).not.toContain('stripe_connect_transfers_enabled');
     const approve = admin.slice(admin.indexOf("body.action === 'approve_business'"), admin.indexOf("body.action === 'reject_business'"));
     expect(approve).toContain('business_approved_at');
-    expect(approve).not.toContain("verification_status: 'verified'");
-    expect(approve).not.toContain('verificationEmailIdempotencyKey');
-    expect(approve).toContain('process-supplier-onboarding');
+    expect(approve).toContain("verification_status: 'verified'");
+    expect(approve).toContain('queueVerifiedConfirmation');
+    expect(approve).not.toContain('process-supplier-onboarding');
+    const mailer = admin.slice(admin.indexOf('async function queueVerifiedConfirmation'), admin.indexOf('\nserve('));
+    expect(mailer).toContain('verificationEmailIdempotencyKey');
+    expect(mailer).toContain('kickTransactionalDelivery');
     expect(admin).toContain('A payout account already exists');
     expect(admin).toContain('representative');
     expect(admin).toContain('recipient_recorded_on_stripe');
@@ -135,5 +149,6 @@ describe('unified supplier verification lifecycle', () => {
     expect(sync).toContain('.update(');
     expect(sync).not.toContain("verification_status: 'verified'");
     expect(sync).not.toContain('verification_status:');
+    expect(sync).toContain('stale_connect_event');
   });
 });

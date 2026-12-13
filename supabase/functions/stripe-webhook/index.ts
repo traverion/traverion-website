@@ -1146,7 +1146,7 @@ serve(async (req) => {
         }
         const { data: supplier, error: supplierErr } = await admin
           .from('supplier_profiles')
-          .select('id, verification_status, connect_account_livemode, connect_account_type')
+          .select('id, verification_status, connect_account_livemode, connect_account_type, connect_last_synced_at')
           .eq('stripe_connected_account_id', accountId)
           .maybeSingle();
         if (supplierErr) throw new Error(supplierErr.message);
@@ -1234,11 +1234,21 @@ serve(async (req) => {
         if (mirror.connect_account_livemode == null && typeof supplier?.connect_account_livemode === 'boolean') {
           mirror = { ...mirror, connect_account_livemode: supplier.connect_account_livemode };
         }
-        const { error: updErr } = await admin
+        const eventIso = typeof event.created === 'number' && event.created > 0
+          ? new Date(event.created * 1000).toISOString()
+          : new Date().toISOString();
+        const { data: savedMirror, error: updErr } = await admin
           .from('supplier_profiles')
-          .update({ ...mirror, updated_at: new Date().toISOString() })
-          .eq('id', supplier!.id);
+          .update({ ...mirror, connect_last_synced_at: eventIso, updated_at: eventIso })
+          .eq('id', supplier!.id)
+          .or(`connect_last_synced_at.is.null,connect_last_synced_at.lte."${eventIso}"`)
+          .select('id')
+          .maybeSingle();
         if (updErr) throw new Error(updErr.message);
+        if (!savedMirror) {
+          await markProcessed('processed', 'stale_connect_event');
+          return json({ success: true, eventId: event.id, status: 'stale_connect_event' });
+        }
         const dueNow = [
           ...(Array.isArray(mirror.connect_requirements_currently_due) ? mirror.connect_requirements_currently_due : []),
           ...(Array.isArray(mirror.connect_requirements_past_due) ? mirror.connect_requirements_past_due : []),

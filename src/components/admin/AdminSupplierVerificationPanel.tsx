@@ -11,6 +11,10 @@ import StatusChip from '../StatusChip';
 import EmptyState from '../EmptyState';
 import ConfirmDialog from '../feedback/ConfirmDialog';
 import { beginMilestone, failMilestone, succeedMilestone } from '../../lib/feedback';
+import {
+  stripeRecipientSupplierRequirements,
+  stripeRecipientVerificationComplete,
+} from '../../../supabase/functions/_shared/stripe-recipient-verification';
 
 type QueueRow = {
   id: string;
@@ -105,11 +109,11 @@ export default function AdminSupplierVerificationPanel() {
   const reviewCopy = {
     approve_business: {
       title: 'Approve this business?',
-      description: 'Approves the business application. Stripe is updated afterwards. This does not send a payout or mark the supplier verified.',
+      description: 'Stripe verification is already complete. Approval is the final verification step. This does not send a payout.',
       confirm: 'Approve business',
       pending: 'Saving the business review...',
-      success: 'Business approved',
-      message: 'The company review is saved. This does not send a payout.',
+      success: 'Supplier verified',
+      message: 'The supplier is verified. No payout was sent.',
       destructive: false,
     },
     reject_business: {
@@ -233,8 +237,8 @@ export default function AdminSupplierVerificationPanel() {
           <div className="flex-1 min-w-0">
             <h2 className="font-display text-lg text-ink tracking-tight">Supplier verification queue</h2>
             <p className="text-sm text-ink-muted mt-1 leading-relaxed">
-              Review submitted applications. Approve, request changes, or reject. Stripe runs after approval.
-              Payout sending stays a separate control. Notes are shown to the supplier.
+              Stripe verification runs after submission and before approval. Approve only when Stripe has finished.
+              Approval is the final verification step. Payout sending stays a separate control. Notes are shown to the supplier.
             </p>
           </div>
         </div>
@@ -285,6 +289,8 @@ export default function AdminSupplierVerificationPanel() {
             !verified &&
             row.verification_status === 'pending' &&
             (row.verification_submitted_at ?? '').trim() !== '';
+          const stripeReady = stripeRecipientVerificationComplete(row);
+          const supplierStillNeeded = stripeRecipientSupplierRequirements(row).length > 0;
           const payPending =
             row.payout_verification_status === 'pending' &&
             (row.payout_verification_submitted_at ?? '').trim() !== '';
@@ -361,10 +367,17 @@ export default function AdminSupplierVerificationPanel() {
                         placeholder="e.g. Registration document is unreadable — please upload a clearer PDF."
                         className="tv-input w-full text-sm"
                       />
+                      {!businessApproved && !stripeReady ? (
+                        <p className="text-xs text-ink-muted">
+                          {supplierStillNeeded
+                            ? 'Stripe still needs details from the supplier. Approval stays closed.'
+                            : 'Stripe is still verifying this supplier. Approval opens when that finishes.'}
+                        </p>
+                      ) : null}
                       <div className="flex flex-wrap gap-2 pt-1">
                         <button
                           type="button"
-                          disabled={actingId === row.id || businessApproved}
+                          disabled={actingId === row.id || businessApproved || !stripeReady}
                           onClick={() => setPendingReview({ supplierId: row.id, action: 'approve_business' })}
                           className="tv-btn-primary min-h-11 px-3 text-sm disabled:opacity-50"
                         >

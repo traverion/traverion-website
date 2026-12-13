@@ -589,10 +589,11 @@ serve(async (req) => {
       const pilotRecorded = Boolean(pilotRow?.supplier_id);
       const { data: approvalRow } = await admin
         .from('supplier_profiles')
-        .select('business_approved_at')
+        .select('business_approved_at, verification_submitted_at')
         .eq('id', targetSupplierId)
         .maybeSingle();
       const staffApproved = businessApproved || Boolean(approvalRow?.business_approved_at);
+      const applicationSubmitted = Boolean(String(approvalRow?.verification_submitted_at ?? '').trim());
       const decision = liveCustomCreateAllowed({
         platformMode,
         flagValue: flagErr ? 0 : flagValue,
@@ -602,6 +603,7 @@ serve(async (req) => {
         // A missing checklist is not an explicit denial. The allowlist is the creation grant.
         pilotApproved: pilotRecorded ? true : undefined,
         businessApproved: staffApproved,
+        applicationSubmitted,
       });
       return {
         live_gate_enabled: liveGateEnabled,
@@ -2648,6 +2650,19 @@ serve(async (req) => {
             supplier_terms_accepted_at: acceptedAt,
           });
       if (jobWrite.error) return json({ success: false, error: 'The application could not be saved.', queued: false }, 500);
+      const cronSecret = (Deno.env.get('EMAIL_DELIVERY_CRON_SECRET') ?? '').trim();
+      if (cronSecret && supabaseUrl) {
+        const kick = fetch(`${supabaseUrl.replace(/\/$/, '')}/functions/v1/process-supplier-onboarding`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${cronSecret}`,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ limit: 5 }),
+        }).catch(() => undefined);
+        const runtime = (globalThis as { EdgeRuntime?: { waitUntil?: (promise: Promise<unknown>) => void } }).EdgeRuntime;
+        if (runtime?.waitUntil) runtime.waitUntil(kick);
+      }
       return json({ success: true, queued: true, created_account: false });
     }
 

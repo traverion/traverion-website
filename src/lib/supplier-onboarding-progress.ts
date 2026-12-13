@@ -12,10 +12,7 @@ import {
   supplierOnboardingScreen,
   visibleSupplierOnboardingScreens,
 } from './supplier-onboarding-steps';
-import {
-  stripeRecipientSupplierRequirements,
-  stripeRecipientVerificationComplete,
-} from '../../supabase/functions/_shared/stripe-recipient-verification';
+import { stripeRecipientSupplierRequirements } from '../../supabase/functions/_shared/stripe-recipient-verification';
 import { PARTNER_APP_BASE } from './partnerPortalPaths';
 
 export type OnboardingLaneStatus =
@@ -362,10 +359,9 @@ export function supplierSetupResumeHref(profile: OnboardingProgressProfile | nul
   const feedback = Boolean((profile.business_verification_feedback ?? '').trim());
   const hasAccount = Boolean(profile.stripe_connected_account_id?.trim());
   const supplierDue = stripeRecipientSupplierRequirements(profile);
+  if (status === 'verified' && !feedback && supplierDue.length === 0) return null;
   if (submitted && !hasAccount && status !== 'rejected' && !feedback) return null;
   if (submitted && status !== 'rejected' && status !== 'verified' && !feedback && supplierDue.length === 0) return null;
-  if (status === 'verified' && !feedback && stripeRecipientVerificationComplete(profile)) return null;
-  if (hasAccount && status === 'verified' && !feedback && supplierDue.length === 0) return null;
   const agreementDue = supplierDue.some((key) => /terms_of_service|tos_acceptance/i.test(key));
   const snapshot = supplierOnboardingSnapshot(profile);
   const next = agreementDue

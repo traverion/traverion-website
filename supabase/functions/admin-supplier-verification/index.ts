@@ -23,10 +23,11 @@ import {
   liveCustomCreateAllowed,
   supplierOnboardingModeFromConfig,
 } from '../_shared/live-custom-onboarding-gate.ts';
-import { enqueueTransactionalEmail } from '../_shared/transactional-email.ts';
+import { enqueueTransactionalEmail, kickTransactionalDelivery } from '../_shared/transactional-email.ts';
 import {
   verificationConfirmationEmail,
   verificationEmailIdempotencyKey,
+  verificationFinalizePlan,
 } from '../_shared/supplier-onboarding-job.ts';
 
 const cors = {
@@ -422,6 +423,47 @@ async function signedUrlForPath(
   const { data, error } = await admin.storage.from('supplier-verification').createSignedUrl(p, SIGNED_URL_TTL);
   if (error || !data?.signedUrl) return null;
   return data.signedUrl;
+}
+
+async function queueVerifiedConfirmation(
+  admin: ReturnType<typeof createClient>,
+  supplierId: string,
+  displayName: string
+): Promise<{ sent: boolean; skipped: boolean; reason?: string }> {
+  const { data: authUser } = await admin.auth.admin.getUserById(supplierId);
+  const email = authUser?.user?.email?.trim();
+  if (!email) return { sent: false, skipped: true, reason: 'missing_email' };
+  const message = verificationConfirmationEmail(
+    displayName,
+    Deno.env.get('PARTNER_PORTAL_URL') ?? 'https://partner.traverion.com/partner'
+  );
+  const queued = await enqueueTransactionalEmail(admin, {
+    idempotencyKey: verificationEmailIdempotencyKey(supplierId),
+    channel: 'supplier',
+    templateKey: 'supplier_account_verified',
+    recipientEmail: email,
+    entityType: 'supplier',
+    entityId: supplierId,
+    payload: {
+      from: Deno.env.get('SUPPLIER_EMAIL_FROM') ?? 'Traverion <no-reply@traverion.com>',
+      to: [email],
+      subject: message.subject,
+      text: message.text,
+      html: message.html,
+    },
+  });
+  if (!queued.ok) return { sent: false, skipped: false, reason: queued.error };
+  await admin
+    .from('supplier_profiles')
+    .update({ business_verified_email_sent_at: new Date().toISOString() })
+    .eq('id', supplierId)
+    .is('business_verified_email_sent_at', null);
+  kickTransactionalDelivery();
+  return {
+    sent: !queued.alreadySent,
+    skipped: Boolean(queued.alreadySent),
+    reason: queued.alreadySent ? 'already_sent' : undefined,
+  };
 }
 
 serve(async (req) => {
@@ -2627,13 +2669,13 @@ serve(async (req) => {
       return json({ ok: true, email: { sent: false, skipped: true, reason: 'already_sent' } });
     }
 
-    // Existing verified rows are not rewritten here. Incomplete historical approvals need a separate review.
     if ((before.verification_status ?? '').trim().toLowerCase() === 'verified') {
-      return json({
-        ok: true,
-        email: { sent: false, skipped: true, reason: 'already_verified' },
-        note: 'Existing verification was left unchanged. Incomplete historical approvals require a separate review.',
-      });
+      const email = await queueVerifiedConfirmation(
+        admin,
+        supplierId,
+        String(before.display_name ?? before.company_legal_name ?? '')
+      );
+      return json({ ok: true, verified: true, email });
     }
 
     const blockers = getBusinessApprovalBlockers(before);
@@ -2644,49 +2686,47 @@ serve(async (req) => {
       }, 400);
     }
 
-    const now = new Date().toISOString();
-    if (!before.business_approved_at) {
-      const { error } = await admin
-        .from('supplier_profiles')
-        .update({
-          business_approved_at: now,
-          business_verification_feedback: null,
-          business_rejected_email_sent_at: null,
-          updated_at: now,
-        })
-        .eq('id', supplierId)
-        .is('business_approved_at', null);
-      if (error) return json({ error: error.message }, 500);
+    const livePlatform = (Deno.env.get('STRIPE_SECRET_KEY') ?? '').startsWith('sk_live_');
+    const stripeBlockers = stripeRecipientVerificationBlockers(before, { requireLivemode: livePlatform });
+    if (stripeBlockers.length > 0) {
+      return json({
+        error: 'Stripe verification is not complete.',
+        blockers: stripeBlockers,
+      }, 409);
+    }
+    const plan = verificationFinalizePlan({
+      technicalFailure: false,
+      businessApproved: true,
+      stripeComplete: true,
+      alreadyVerified: false,
+      confirmationAlreadySent: Boolean(before.business_verified_email_sent_at),
+    });
+    if (!plan.commitVerified) {
+      return json({ error: 'Stripe verification is not complete.', blockers: stripeBlockers }, 409);
     }
 
-    await admin
-      .from('supplier_onboarding_jobs')
+    const now = new Date().toISOString();
+    const { data: saved, error } = await admin
+      .from('supplier_profiles')
       .update({
-        status: 'queued',
-        next_attempt_at: now,
-        locked_at: null,
-        last_error: null,
+        business_approved_at: before.business_approved_at ?? now,
+        verification_status: 'verified',
+        business_verification_feedback: null,
+        business_rejected_email_sent_at: null,
         updated_at: now,
       })
-      .eq('supplier_id', supplierId);
-
-    const cronSecret = (Deno.env.get('EMAIL_DELIVERY_CRON_SECRET') ?? '').trim();
-    const provisioning: { started: boolean; reason: string | null } = {
-      started: true,
-      reason: 'Stripe provisioning is queued.',
-    };
-    if (cronSecret) {
-      const kick = fetch(`${url}/functions/v1/process-supplier-onboarding`, {
-        method: 'POST',
-        headers: {
-          Authorization: `Bearer ${cronSecret}`,
-          'Content-Type': 'application/json',
-        },
-        body: JSON.stringify({ limit: 5 }),
-      }).catch(() => undefined);
-      const runtime = (globalThis as { EdgeRuntime?: { waitUntil: (promise: Promise<unknown>) => void } }).EdgeRuntime;
-      if (runtime?.waitUntil) runtime.waitUntil(kick);
+      .eq('id', supplierId)
+      .neq('verification_status', 'verified')
+      .select('id')
+      .maybeSingle();
+    if (error) return json({ error: error.message }, 500);
+    if (!saved) {
+      return json({ ok: true, verified: true, email: { sent: false, skipped: true, reason: 'already_verified' } });
     }
+
+    const email = plan.sendConfirmationEmail
+      ? await queueVerifiedConfirmation(admin, supplierId, String(before.display_name ?? before.company_legal_name ?? ''))
+      : { sent: false, skipped: true, reason: 'already_sent' };
 
     await recordBusinessReviewEvent({
       supplierId,
@@ -2694,21 +2734,21 @@ serve(async (req) => {
       decision: 'approve',
       feedback: null,
       beforeStatus: before.verification_status ?? null,
-      afterStatus: 'business_approved',
+      afterStatus: 'verified',
     });
     await insertSupplierActivity({
       supplierId,
       eventType: 'business_verified',
-      title: 'Business approved',
-      body: 'Traverion approved your business profile. Stripe verification continues separately.',
-      hrefPath: '/partner/onboarding',
+      title: 'Business verified',
+      body: 'Your business is verified. Payouts stay controlled separately.',
+      hrefPath: '/partner',
     });
 
     return json({
       ok: true,
       business_approved: true,
-      payout_account: provisioning,
-      email: { sent: false, skipped: true, reason: 'waiting_for_stripe_verification' },
+      verified: true,
+      email,
     });
   }
 
