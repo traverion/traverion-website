@@ -1,6 +1,6 @@
 import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { User } from '@supabase/supabase-js';
-import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { supabase, isSupabaseConfigured, SUPABASE_AUTH_INIT_DEADLINE_MS } from '../lib/supabase';
 import { clearSupabaseAuthStorage } from '../lib/clearSupabaseAuthStorage';
 import {
   classifyPartnerAuthError,
@@ -69,6 +69,16 @@ export function SupplierAuthProvider({ children }: { children: React.ReactNode }
     setStatus('anonymous');
   }, []);
 
+  const giveUpWaiting = useCallback((gen: number) => {
+    if (gen !== generation.current || logoutRef.current) return;
+    setStatus((current) => {
+      if (current !== 'hydrating' && current !== 'refreshing') return current;
+      const phase = storedSessionPhase(readStoredSupabaseSession());
+      // The auth host did not answer. Keep the saved session and say so.
+      return phase === 'current' || phase === 'refreshable' ? 'transient' : 'anonymous';
+    });
+  }, []);
+
   useEffect(() => {
     if (!isSupabase || !supabase) {
       setUser(null);
@@ -77,8 +87,10 @@ export function SupplierAuthProvider({ children }: { children: React.ReactNode }
     }
     let cancelled = false;
     const gen = generation.current;
+    const deadline = window.setTimeout(() => giveUpWaiting(gen), SUPABASE_AUTH_INIT_DEADLINE_MS);
     void loadSupabaseSession().then(({ session, error }) => {
       bootstrapped.current = true;
+      window.clearTimeout(deadline);
       if (cancelled) return;
       applyLoadedSession(session?.user ?? null, error, gen);
     });
@@ -116,19 +128,22 @@ export function SupplierAuthProvider({ children }: { children: React.ReactNode }
     });
     return () => {
       cancelled = true;
+      window.clearTimeout(deadline);
       subscription.unsubscribe();
     };
-  }, [applyLoadedSession, isSupabase]);
+  }, [applyLoadedSession, giveUpWaiting, isSupabase]);
 
   const retry = useCallback(() => {
     if (logoutRef.current) return;
     const phase = storedSessionPhase(readStoredSupabaseSession());
     setStatus(phase === 'refreshable' ? 'refreshing' : 'hydrating');
     const gen = generation.current;
+    const deadline = window.setTimeout(() => giveUpWaiting(gen), SUPABASE_AUTH_INIT_DEADLINE_MS);
     void loadSupabaseSession().then(({ session, error }) => {
+      window.clearTimeout(deadline);
       applyLoadedSession(session?.user ?? null, error, gen);
     });
-  }, [applyLoadedSession]);
+  }, [applyLoadedSession, giveUpWaiting]);
 
   const signOut = useCallback(async () => {
     logoutRef.current = true;

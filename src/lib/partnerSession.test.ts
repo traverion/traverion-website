@@ -51,5 +51,9 @@ describe('partner session resolution', () => {
     expect(auth).toContain('classifyPartnerAuthError');
     expect(layout).not.toContain('leaveStuckPartnerSession');
     expect(layout).not.toContain('Loading partner workspace');
+    const gate = readFileSync(resolve(root, 'src/components/supplier/PartnerSessionGate.tsx'), 'utf8');
+    expect(gate).not.toContain('Loading partner workspace');
+    expect(gate).not.toContain('if (workspace) return null');
+    expect(gate).toContain('setPathEpoch');
   });
 });

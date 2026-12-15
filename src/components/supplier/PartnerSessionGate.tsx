@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useState } from 'react';
+import { lazy, Suspense, useLayoutEffect, useState } from 'react';
 import { useSupplierAuth } from '../../contexts/SupplierAuthContext';
 import { partnerRedirectForSession } from '../../lib/partnerAuthState';
 import { partnerRecoveryOrMarketing } from '../../lib/partnerSession';
@@ -17,13 +17,14 @@ function partnerWorkspacePath(pathname: string): boolean {
   return path === PARTNER_APP_BASE || path.startsWith(`${PARTNER_APP_BASE}/`) || path === '/supplier' || path.startsWith('/supplier/');
 }
 
-function replaceInPlace(href: string): void {
+function replaceInPlace(href: string): boolean {
   const url = new URL(href, window.location.origin);
   const next = `${url.pathname}${url.search}`;
   const current = `${window.location.pathname}${window.location.search}`;
-  if (current === next) return;
+  if (current === next) return false;
   window.history.replaceState({}, '', next);
   window.dispatchEvent(new PopStateEvent('popstate'));
+  return true;
 }
 
 function ConnectionRetry({ onRetry }: { onRetry: () => void }) {
@@ -49,7 +50,8 @@ function ConnectionRetry({ onRetry }: { onRetry: () => void }) {
 export default function PartnerSessionGate() {
   const { status, retry } = useSupplierAuth();
   const [pathEpoch, setPathEpoch] = useState(0);
-  useEffect(() => {
+  // Layout, not passive: the redirect below fires in the same commit, before passive effects.
+  useLayoutEffect(() => {
     const onPop = () => setPathEpoch((value) => value + 1);
     window.addEventListener('popstate', onPop);
     return () => window.removeEventListener('popstate', onPop);
@@ -67,7 +69,7 @@ export default function PartnerSessionGate() {
     if (status === 'anonymous' && workspace) {
       rememberPartnerReturnPath(pathname, search);
       const dest = partnerRedirectForSession({ kind: 'anon', pathname, hostname });
-      if (dest) replaceInPlace(dest);
+      if (dest && replaceInPlace(dest)) setPathEpoch((value) => value + 1);
       return;
     }
     if (status === 'authenticated') {
@@ -77,7 +79,7 @@ export default function PartnerSessionGate() {
         hostname,
         returnPath: peekPartnerReturnPath(),
       });
-      if (dest) replaceInPlace(dest);
+      if (dest && replaceInPlace(dest)) setPathEpoch((value) => value + 1);
     }
   }, [hostname, pathname, recoveryOrMarketing, search, status, workspace]);
 
@@ -106,8 +108,9 @@ export default function PartnerSessionGate() {
   if (status === 'transient') return <ConnectionRetry onRetry={retry} />;
 
   if (status === 'anonymous') {
+    // Paint login on the same commit as the URL replace. Waiting for the
+    // popstate left the previous null render on screen at /login.
     void import('./PartnerPublicRoutes');
-    if (workspace) return null;
     return (
       <Suspense fallback={null}>
         <PartnerPublicRoutes onAuthenticated={() => undefined} />
