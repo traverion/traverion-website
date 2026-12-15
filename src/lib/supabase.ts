@@ -85,7 +85,11 @@ export async function supabaseAuthLock<R>(
   }
 }
 
-export function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+export function fetchWithTimeout(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  timeoutMs: number = SUPABASE_FETCH_TIMEOUT_MS
+): Promise<Response> {
   const controller = new AbortController();
   const parent = init?.signal;
   if (parent?.aborted) controller.abort();
@@ -96,8 +100,8 @@ export function fetchWithTimeout(input: RequestInfo | URL, init?: RequestInit): 
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => {
       controller.abort();
-      reject(new DOMException(`Supabase request timed out after ${SUPABASE_FETCH_TIMEOUT_MS}ms`, 'AbortError'));
-    }, SUPABASE_FETCH_TIMEOUT_MS);
+      reject(new DOMException(`Supabase request timed out after ${timeoutMs}ms`, 'AbortError'));
+    }, timeoutMs);
     fetch(input, { ...init, signal: controller.signal }).then(
       (response) => {
         clearTimeout(timer);
@@ -118,5 +122,24 @@ export const supabase =
         auth: { lock: supabaseAuthLock },
       })
     : null;
+
+/** Signup waits longer than a catalog read, and must not take the shared auth lock. */
+export const PARTNER_SIGNUP_FETCH_MS = 25_000;
+
+export function createPartnerSignupClient() {
+  if (!url || !anonKey) return null;
+  return createClient(url, anonKey, {
+    global: {
+      fetch: (input, init) => fetchWithTimeout(input, init, PARTNER_SIGNUP_FETCH_MS),
+    },
+    auth: {
+      persistSession: false,
+      autoRefreshToken: false,
+      detectSessionInUrl: false,
+      storageKey: 'sb-partner-signup-attempt',
+      lock: async <R,>(_name: string, _acquireTimeout: number, fn: () => Promise<R>) => fn(),
+    },
+  });
+}
 
 export const isSupabaseConfigured = (): boolean => !!supabase;

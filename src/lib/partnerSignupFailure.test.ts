@@ -9,6 +9,7 @@ describe('partner signup failure copy', () => {
   it('names an unreachable account service once, without asking for another email', () => {
     const result = partnerSignupFailureField('Failed to fetch');
     expect(result).toEqual({ field: 'form', message: PARTNER_ACCOUNT_SERVICE_UNAVAILABLE });
+    expect(result.message).not.toMatch(/no partner account was created/i);
     expect(result.message).not.toMatch(/different email|alias/i);
   });
 

@@ -38,8 +38,10 @@ import {
   PARTNER_CLOSED_ACCOUNT_STILL_OWNS_EMAIL,
   PARTNER_PROFILE_NOT_SAVED_REMOVED,
   PARTNER_PROFILE_NOT_SAVED_SIGN_IN,
+  partnerAccountDidNotRespond,
   partnerSignupFailureField,
 } from '../../lib/partnerSignupFailure';
+import { partnerSignUpOnce } from '../../lib/partnerSignupRequest';
 import { clearLoginHandoff, rememberLoginHandoff, takeLoginHandoff } from '../../lib/login-handoff';
 import { confirmationResendRemainingMs, startConfirmationResendCooldown } from '../../lib/confirmation-resend';
 import { softPushPathIfChanged } from '../../lib/authNavigation';
@@ -306,23 +308,16 @@ export default function SupplierAuth({
           let data: Awaited<ReturnType<NonNullable<typeof supabase>['auth']['signUp']>>['data'];
           let err: Awaited<ReturnType<NonNullable<typeof supabase>['auth']['signUp']>>['error'];
           try {
-            const raced = await Promise.race([
-              supabase.auth.signUp({
-                email: normalizedEmail,
-                password,
-                options: {
-                  emailRedirectTo: partnerPortalAuthRedirectUrl(PARTNER_EMAIL_VERIFIED_PATH),
-                  data: {
-                    traverion_product: 'partner',
-                    supplier_business_name: cleanBrandName,
-                    ...(cleanPhoneNumber ? { supplier_phone: cleanPhoneNumber } : {}),
-                  },
-                },
-              }),
-              new Promise<never>((_, reject) => {
-                window.setTimeout(() => reject(new Error('ACCOUNT_SERVICE_TIMEOUT')), 25_000);
-              }),
-            ]);
+            const raced = await partnerSignUpOnce({
+              email: normalizedEmail,
+              password,
+              emailRedirectTo: partnerPortalAuthRedirectUrl(PARTNER_EMAIL_VERIFIED_PATH),
+              data: {
+                traverion_product: 'partner',
+                supplier_business_name: cleanBrandName,
+                ...(cleanPhoneNumber ? { supplier_phone: cleanPhoneNumber } : {}),
+              },
+            });
             data = raced.data;
             err = raced.error;
           } catch (timeoutErr) {
@@ -357,14 +352,17 @@ export default function SupplierAuth({
               return;
             }
             let removed = false;
-            if (!existingTraveler) {
+            // A timeout is not proof the login is absent. Deleting it would throw away
+            // the only account for this email, and the retry would have nothing to continue.
+            if (!existingTraveler && !partnerAccountDidNotRespond(ensured.error ?? '')) {
               const { data: abandoned } = await supabase.rpc('abandon_incomplete_partner_signup');
               removed = abandoned === true;
             }
             await supabase.auth.signOut();
             const mapped = partnerSignupFailureField(ensured.error ?? 'Could not create your supplier profile.');
-            const message =
-              mapped.field === 'phoneNumber'
+            const message = partnerAccountDidNotRespond(ensured.error ?? '')
+              ? mapped.message
+              : mapped.field === 'phoneNumber'
                 ? mapped.message
                 : removed
                   ? PARTNER_PROFILE_NOT_SAVED_REMOVED

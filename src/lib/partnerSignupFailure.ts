@@ -1,7 +1,7 @@
 export type PartnerSignupField = 'email' | 'phoneNumber' | 'password' | 'form';
 
 export const PARTNER_ACCOUNT_SERVICE_UNAVAILABLE =
-  'The account service did not respond. No partner account was created. Wait a moment and try again.';
+  'The account service did not respond. Retry with this same email. If the account was created, this continues it, and a second account will not be created.';
 
 export const PARTNER_EXISTING_ACCOUNT_SIGN_IN =
   'This email already has a Traverion account. Sign in with that password, or reset it. You do not need a different email.';
@@ -18,14 +18,10 @@ export const PARTNER_PROFILE_NOT_SAVED_SIGN_IN =
 export const PARTNER_CLOSED_ACCOUNT_STILL_OWNS_EMAIL =
   'This partner account was closed, but this login still owns the email, so a new registration cannot start.';
 
-export function partnerSignupFailureField(rawMessage: string): {
-  field: PartnerSignupField;
-  message: string;
-} {
-  const raw = rawMessage.trim();
-  const low = raw.toLowerCase();
-
-  if (
+/** A transport failure. The server may still have saved the login, so it must not be deleted. */
+export function partnerAccountDidNotRespond(rawMessage: string): boolean {
+  const low = rawMessage.trim().toLowerCase();
+  return (
     low.includes('failed to fetch') ||
     low.includes('network') ||
     low.includes('timed out') ||
@@ -35,8 +31,19 @@ export function partnerSignupFailureField(rawMessage: string): {
     low.includes('521') ||
     low.includes('504') ||
     low.includes('econnreset') ||
-    low.includes('authretryablefetcherror')
-  ) {
+    low.includes('authretryablefetcherror') ||
+    low.includes('could not check the partner account')
+  );
+}
+
+export function partnerSignupFailureField(rawMessage: string): {
+  field: PartnerSignupField;
+  message: string;
+} {
+  const raw = rawMessage.trim();
+  const low = raw.toLowerCase();
+
+  if (partnerAccountDidNotRespond(raw)) {
     return { field: 'form', message: PARTNER_ACCOUNT_SERVICE_UNAVAILABLE };
   }
 
