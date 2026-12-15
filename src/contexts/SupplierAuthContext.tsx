@@ -1,90 +1,140 @@
-import { createContext, useContext, useEffect, useState, useCallback, useRef } from 'react';
-import { User } from '@supabase/supabase-js';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
+import type { User } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { clearSupabaseAuthStorage } from '../lib/clearSupabaseAuthStorage';
 import {
-  clearSupabaseAuthStorage,
-  consumeAbandonedPartnerSession,
-  leaveStuckPartnerSession,
-  PARTNER_AUTH_GIVE_UP_MS,
-} from '../lib/clearSupabaseAuthStorage';
+  classifyPartnerAuthError,
+  readStoredSupabaseSession,
+  storedSessionPhase,
+} from '../lib/partnerSession';
+import { loadSupabaseSession } from '../lib/supabaseSession';
 
 export type SupplierUser = User | { id: string; email?: string };
+
+/** hydrating: stored access token is still valid and the client is attaching it. */
+export type PartnerAuthStatus = 'anonymous' | 'hydrating' | 'refreshing' | 'authenticated' | 'transient';
 
 type SupplierAuthContextValue = {
   user: SupplierUser | null;
   loading: boolean;
+  status: PartnerAuthStatus;
   signOut: () => Promise<void>;
+  retry: () => void;
   isSupabase: boolean;
 };
 
 const SupplierAuthContext = createContext<SupplierAuthContextValue | null>(null);
 
+function initialStatus(): PartnerAuthStatus {
+  if (!isSupabaseConfigured()) return 'anonymous';
+  const phase = storedSessionPhase(readStoredSupabaseSession());
+  if (phase === 'current') return 'hydrating';
+  if (phase === 'refreshable') return 'refreshing';
+  return 'anonymous';
+}
+
 export function SupplierAuthProvider({ children }: { children: React.ReactNode }) {
-  const [user, setUser] = useState<SupplierUser | null>(null);
-  const [loading, setLoading] = useState(true);
   const isSupabase = isSupabaseConfigured();
-  const abandonedRef = useRef(false);
+  const [status, setStatus] = useState<PartnerAuthStatus>(initialStatus);
+  const [user, setUser] = useState<SupplierUser | null>(null);
+  const generation = useRef(0);
+  const logoutRef = useRef(false);
+  const bootstrapped = useRef(false);
+
+  const applyLoadedSession = useCallback((sessionUser: User | null, error: unknown | null, gen: number) => {
+    if (gen !== generation.current || logoutRef.current) return;
+    if (sessionUser) {
+      setUser((prev) => (prev?.id === sessionUser.id ? prev : sessionUser));
+      setStatus('authenticated');
+      return;
+    }
+    const phase = storedSessionPhase(readStoredSupabaseSession());
+    const failure = error ? classifyPartnerAuthError(error) : null;
+    if (failure === 'invalid_session') {
+      clearSupabaseAuthStorage();
+      setUser(null);
+      setStatus('anonymous');
+      return;
+    }
+    if (failure === 'transient' && (phase === 'current' || phase === 'refreshable')) {
+      setStatus('transient');
+      return;
+    }
+    if (!error && (phase === 'current' || phase === 'refreshable')) {
+      // The client returned an empty session without rejecting the stored token.
+      setStatus('transient');
+      return;
+    }
+    setUser(null);
+    setStatus('anonymous');
+  }, []);
 
   useEffect(() => {
-    if (consumeAbandonedPartnerSession()) {
+    if (!isSupabase || !supabase) {
       setUser(null);
-      setLoading(false);
-    }
-    if (!isSupabase) {
-      localStorage.removeItem('supplier_authenticated');
-      setUser(null);
-      setLoading(false);
+      setStatus('anonymous');
       return;
     }
-    if (!supabase) {
-      setLoading(false);
-      return;
-    }
-    // A hung refresh must not stay on the skeleton, and it must not be treated as
-    // "signed out" while the token is still stored — that sends /partner to /login
-    // and the late session sends it back.
-    const giveUp = window.setTimeout(() => {
-      if (abandonedRef.current) return;
-      abandonedRef.current = true;
-      setUser(null);
-      setLoading(false);
-      leaveStuckPartnerSession();
-    }, PARTNER_AUTH_GIVE_UP_MS);
-    supabase.auth
-      .getSession()
-      .then(({ data: { session } }) => {
-        if (abandonedRef.current) return;
-        window.clearTimeout(giveUp);
-        setUser(session?.user ?? null);
-      })
-      .catch(() => {
-        if (abandonedRef.current) return;
-        setUser(null);
-      })
-      .finally(() => {
-        if (abandonedRef.current) return;
-        window.clearTimeout(giveUp);
-        setLoading(false);
-      });
+    let cancelled = false;
+    const gen = generation.current;
+    void loadSupabaseSession().then(({ session, error }) => {
+      bootstrapped.current = true;
+      if (cancelled) return;
+      applyLoadedSession(session?.user ?? null, error, gen);
+    });
     const { data: { subscription } } = supabase.auth.onAuthStateChange((event, session) => {
-      if (abandonedRef.current) return;
+      if (cancelled) return;
       const next = session?.user ?? null;
-      // Token refresh on tab focus creates a new User object reference; keeping the prior reference
-      // avoids re-running every partner effect that depends on `user` (listings/dashboard refetch "refresh").
-      if (event === 'TOKEN_REFRESHED' && next) {
-        setUser((prev) => (prev?.id === next.id ? prev : next));
+      if (event === 'SIGNED_IN' && next) {
+        logoutRef.current = false;
+        generation.current += 1;
+        setUser(next);
+        setStatus('authenticated');
         return;
       }
-      setUser(next);
+      if (!bootstrapped.current || logoutRef.current) return;
+      if (event === 'TOKEN_REFRESHED' && next) {
+        setUser((prev) => (prev?.id === next.id ? prev : next));
+        setStatus('authenticated');
+        return;
+      }
+      if (event === 'SIGNED_OUT') {
+        const phase = storedSessionPhase(readStoredSupabaseSession());
+        if (phase === 'current' || phase === 'refreshable') {
+          setStatus('transient');
+          return;
+        }
+        setUser(null);
+        setStatus('anonymous');
+        return;
+      }
+      if (next) {
+        setUser((prev) => (prev?.id === next.id ? prev : next));
+        setStatus('authenticated');
+        return;
+      }
     });
     return () => {
-      window.clearTimeout(giveUp);
+      cancelled = true;
       subscription.unsubscribe();
     };
-  }, [isSupabase]);
+  }, [applyLoadedSession, isSupabase]);
+
+  const retry = useCallback(() => {
+    if (logoutRef.current) return;
+    const phase = storedSessionPhase(readStoredSupabaseSession());
+    setStatus(phase === 'refreshable' ? 'refreshing' : 'hydrating');
+    const gen = generation.current;
+    void loadSupabaseSession().then(({ session, error }) => {
+      applyLoadedSession(session?.user ?? null, error, gen);
+    });
+  }, [applyLoadedSession]);
 
   const signOut = useCallback(async () => {
+    logoutRef.current = true;
+    generation.current += 1;
     setUser(null);
+    setStatus('anonymous');
     if (isSupabase && supabase) {
       try {
         await supabase.auth.signOut({ scope: 'local' });
@@ -104,16 +154,14 @@ export function SupplierAuthProvider({ children }: { children: React.ReactNode }
 
   const value: SupplierAuthContextValue = {
     user,
-    loading,
+    loading: status === 'hydrating' || status === 'refreshing',
+    status,
     signOut,
+    retry,
     isSupabase,
   };
 
-  return (
-    <SupplierAuthContext.Provider value={value}>
-      {children}
-    </SupplierAuthContext.Provider>
-  );
+  return <SupplierAuthContext.Provider value={value}>{children}</SupplierAuthContext.Provider>;
 }
 
 export function useSupplierAuth(): SupplierAuthContextValue {

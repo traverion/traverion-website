@@ -84,7 +84,6 @@ import PartnerResetPasswordPage from './PartnerResetPasswordPage';
 import { fetchConsumerProfile } from '../../data/supabase-consumer-profile';
 import { partnerSignInTravelerOnlyEmailError } from '../../lib/customerSupplierAuthMessages';
 import { setPartnerAuthFlash } from '../../lib/partnerAuthFlash';
-import { leaveStuckPartnerSession, PARTNER_AUTH_GIVE_UP_MS } from '../../lib/clearSupabaseAuthStorage';
 import { publicSiteBaseUrl } from '../../lib/publicSiteUrl';
 import ErrorState from '../ErrorState';
 import SkipLink from '../SkipLink';
@@ -137,54 +136,6 @@ function PartnerSectionFallback() {
         <div className="h-20 rounded-2xl bg-black/[0.04] animate-pulse" />
         <div className="h-20 rounded-2xl bg-black/[0.04] animate-pulse" />
         <div className="h-20 rounded-2xl bg-black/[0.04] animate-pulse" />
-      </div>
-    </div>
-  );
-}
-
-function PartnerBusyScreen({ label }: { label: string }) {
-  const [stalled, setStalled] = useState(false);
-  useEffect(() => {
-    const show = window.setTimeout(() => setStalled(true), 6_000);
-    const leave = window.setTimeout(() => leaveStuckPartnerSession(), PARTNER_AUTH_GIVE_UP_MS);
-    return () => {
-      window.clearTimeout(show);
-      window.clearTimeout(leave);
-    };
-  }, []);
-  if (stalled) {
-    return (
-      <div className="min-h-screen bg-paper flex items-center justify-center px-4">
-        <ErrorState
-          title="This is taking too long"
-          body="Your partner session did not finish loading. Sign in again to continue."
-          retry={{ label: 'Go to sign in', onClick: leaveStuckPartnerSession }}
-          extra={
-            <button type="button" className="tv-btn-ghost" onClick={() => window.location.reload()}>
-              Reload
-            </button>
-          }
-        />
-      </div>
-    );
-  }
-  return (
-    <div className="partner-busy-screen min-h-screen" aria-busy="true" aria-label={label}>
-      <div className="mx-auto w-full max-w-6xl px-4 sm:px-6 pt-10 pb-16">
-        <div className="inline-flex items-center gap-2 rounded-md bg-finland/10 px-3 py-2 ring-1 ring-finland/15">
-          <div className="h-6 w-6 rounded-md bg-finland/25 animate-pulse" aria-hidden />
-          <div className="h-3 w-24 rounded bg-black/[0.06] animate-pulse" aria-hidden />
-        </div>
-        <p className="mt-8 text-sm text-ink-muted">{label}</p>
-        <div className="mt-6 max-w-xl">
-          <div className="h-10 w-56 max-w-full rounded-md bg-black/[0.06] animate-pulse" />
-          <div className="mt-3 h-4 w-72 max-w-full rounded bg-black/[0.04] animate-pulse" />
-        </div>
-        <div className="mt-10 space-y-3">
-          <div className="tv-card h-24 animate-pulse" />
-          <div className="tv-card h-24 animate-pulse" />
-          <div className="tv-card h-24 animate-pulse" />
-        </div>
       </div>
     </div>
   );
@@ -1132,8 +1083,8 @@ export default function SupplierLayout() {
     return <PartnerResetPasswordPage />;
   }
 
-  if (loading || signingOut) {
-    return <PartnerBusyScreen label={signingOut ? 'Signing out' : 'Loading partner workspace'} />;
+  if (loading || signingOut || (onPortalPath && !user)) {
+    return null;
   }
 
   if (partnerMarketingPage && isPartnerMarketingPathForCurrentHost(pathname)) {
@@ -1145,20 +1096,12 @@ export default function SupplierLayout() {
   }
 
   if (onLandingPath && user && partnerGateView === 'allowed') {
-    return <PartnerBusyScreen label="Opening partner workspace" />;
-  }
-
-  if (onPortalPath && !user) {
-    return <PartnerBusyScreen label="Redirecting to login" />;
+    return null;
   }
 
   if (onLoginPath && user) {
     if (partnerGateView === 'checking' || partnerGateView === 'blocked') {
-      return (
-        <PartnerBusyScreen
-          label={partnerGateView === 'blocked' ? 'Redirecting to sign in' : 'Checking partner account'}
-        />
-      );
+      return null;
     }
     if (partnerGateView === 'error') {
       return (
@@ -1177,14 +1120,14 @@ export default function SupplierLayout() {
       );
     }
     if (partnerGateView === 'allowed') {
-      return <PartnerBusyScreen label="Opening partner workspace" />;
+      return null;
     }
   }
 
   const needsPartnerProfileGate = Boolean(user && onPortalPath);
   if (needsPartnerProfileGate) {
     if (partnerGateView === 'checking') {
-      return <PartnerBusyScreen label="Checking partner account" />;
+      return null;
     }
     if (partnerGateView === 'error') {
       return (
@@ -1203,7 +1146,7 @@ export default function SupplierLayout() {
       );
     }
     if (partnerGateView === 'blocked') {
-      return <PartnerBusyScreen label="Redirecting to sign in" />;
+      return null;
     }
   }
 

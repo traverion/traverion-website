@@ -21,6 +21,7 @@ import { travelerSessionIsPartnerOnly } from '../lib/traveler-session-authority'
 import { userHasSupplierProfile } from '../lib/supplierPortalAccess';
 import { isPasswordRecoveryActive } from '../lib/passwordRecoveryFlow';
 import { clearPartnerScopedCaches } from '../data/partner-query-cache';
+import { loadSupabaseSession } from '../lib/supabaseSession';
 
 type AuthContextValue = {
   user: User | null;
@@ -155,9 +156,8 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
     };
 
     const stopSkeleton = window.setTimeout(() => setLoading(false), SUPABASE_AUTH_INIT_DEADLINE_MS);
-    supabase.auth
-      .getSession()
-      .then(async ({ data: { session } }) => {
+    void loadSupabaseSession()
+      .then(async ({ session }) => {
         const next = session?.user ?? null;
         // Paint a confirmed session before the partner-only profile lookup.
         // That lookup shares the same PostgREST pool as the catalog; waiting
