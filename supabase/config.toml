@@ -94,3 +94,7 @@ verify_jwt = false
 [functions.ops-watch]
 # Public uptime probe. It returns only ok and checked_at.
 verify_jwt = false
+
+[functions.reset-supplier-account]
+# Admin JWT or platform service role, checked inside the function.
+verify_jwt = false

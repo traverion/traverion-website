@@ -795,6 +795,7 @@ serve(async (req) => {
     async function claimConnectCreate(targetSupplierId: string): Promise<{
       action: 'create' | 'reuse' | 'in_progress' | 'refuse';
       account_id?: string;
+      reason?: string;
     }> {
       const { data, error } = await admin.rpc('claim_connect_account_create', {
         p_supplier_id: targetSupplierId,
@@ -802,11 +803,11 @@ serve(async (req) => {
       if (error || !data || typeof data !== 'object') {
         return { action: 'refuse' };
       }
-      const row = data as { action?: string; account_id?: string };
+      const row = data as { action?: string; account_id?: string; reason?: string };
       if (row.action === 'create' || row.action === 'reuse' || row.action === 'in_progress') {
-        return { action: row.action, account_id: row.account_id };
+        return { action: row.action, account_id: row.account_id, reason: row.reason };
       }
-      return { action: 'refuse' };
+      return { action: 'refuse', reason: row.reason };
     }
 
     async function releaseConnectCreateClaim(targetSupplierId: string) {
@@ -1114,6 +1115,12 @@ serve(async (req) => {
         account = await stripe.accounts.retrieve(accountId);
       } catch (err) {
         const msg = err instanceof Error ? err.message : String(err);
+        if (
+          profile.connect_disabled_reason === 'account_closed' ||
+          (profile as { archived_at?: string | null }).archived_at
+        ) {
+          throw new Error('This payout account is closed and remains on the supplier record.');
+        }
         // LIVE platform cannot retrieve TEST accounts — archive and force re-onboard.
         if (platformMode === 'live') {
           await archiveLinkedAccount(accountId);
@@ -1186,6 +1193,18 @@ serve(async (req) => {
     }
 
     async function archiveLinkedAccount(existingId: string): Promise<void> {
+      const { data: current } = await admin
+        .from('supplier_profiles')
+        .select('connect_disabled_reason, archived_at, stripe_connected_account_id')
+        .eq('id', supplierId)
+        .maybeSingle();
+      if (
+        current?.connect_disabled_reason === 'account_closed' ||
+        current?.archived_at ||
+        (current?.stripe_connected_account_id && current.stripe_connected_account_id !== existingId)
+      ) {
+        throw new Error('This payout account is closed and remains on the supplier record.');
+      }
       const { error: archiveErr } = await admin
         .from('supplier_profiles')
         .update({
@@ -1229,26 +1248,7 @@ serve(async (req) => {
       if (accountId) {
         const { account, mirror } = await syncAccount(accountId);
         if (mirror.connect_disabled_reason === 'account_closed') {
-          const { error: detachErr } = await admin
-            .from('supplier_profiles')
-            .update({
-              stripe_connected_account_id: null,
-              connect_legacy_account_id: accountId,
-              connect_onboarding_status: 'not_started',
-              connect_details_submitted: false,
-              connect_payouts_enabled: false,
-              connect_charges_enabled: false,
-              connect_disabled_reason: 'account_closed',
-              payout_rail: 'manual_iban',
-              updated_at: new Date().toISOString(),
-            })
-            .eq('id', supplierId);
-          if (detachErr) throw new Error(detachErr.message);
-          profile.stripe_connected_account_id = null;
-          profile.connect_legacy_account_id = accountId;
-          profile.connect_disabled_reason = 'account_closed';
-          profile.connect_onboarding_status = 'not_started';
-          accountId = null;
+          throw new Error('This payout account is closed and remains on the supplier record.');
         } else {
         const accountType = mirror.connect_account_type || (account.type as string) || 'unknown';
         if (accountType === 'custom') {
@@ -1289,7 +1289,14 @@ serve(async (req) => {
         return { accountId, accountType: (profile.connect_account_type as string) || 'unknown' };
       }
 
-      // A closed recipient stays on the legacy id and must not be restored or block a new one.
+      if (
+        (profile as { archived_at?: string | null }).archived_at ||
+        profile.connect_disabled_reason === 'account_closed'
+      ) {
+        throw new Error('This payout account is closed and remains on the supplier record.');
+      }
+
+      // A detached legacy account is restored only when it is not a closed payout account.
       const legacyId = (profile.connect_legacy_account_id as string | null) ?? null;
       if (platformMode === 'live' && legacyId && profile.connect_disabled_reason !== 'account_closed') {
         try {
@@ -1336,6 +1343,9 @@ serve(async (req) => {
       }
 
       const claim = await claimConnectCreate(supplierId!);
+      if (claim.action === 'refuse' && (claim.reason === 'archived' || claim.reason === 'account_closed')) {
+        throw new Error('This payout account is closed and remains on the supplier record.');
+      }
       if (claim.action === 'reuse' && claim.account_id) {
         profile.stripe_connected_account_id = claim.account_id;
         const reused = await syncAccount(claim.account_id);

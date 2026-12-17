@@ -4,6 +4,7 @@ import NoticeCallout from '../NoticeCallout';
 import ConfirmDialog from '../feedback/ConfirmDialog';
 import { beginMilestone, failMilestone, succeedMilestone } from '../../lib/feedback';
 import { invokeAdminEdgeFunction } from '../../lib/adminEdgeFunction';
+import { supabase } from '../../lib/supabase';
 
 type Lifecycle = 'active' | 'pending' | 'suspended' | 'archived';
 
@@ -70,6 +71,8 @@ export default function AdminSupplierArchivePanel({ initialView = 'active' }: { 
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [reason, setReason] = useState('');
+  const [stripeAccountId, setStripeAccountId] = useState('');
+  const [confirmReset, setConfirmReset] = useState(false);
   const [busy, setBusy] = useState(false);
 
   const load = useCallback(async () => {
@@ -386,6 +389,93 @@ export default function AdminSupplierArchivePanel({ initialView = 'active' }: { 
               <p className="text-[12px] leading-snug text-ink-faint">
                 Archive revokes login and frees the email and phone. It does not delete the Stripe account, the agreement, or the audit history. A new registration gets a new user id.
               </p>
+              {detail.profile.lifecycle !== 'archived' ? (
+                <form
+                  className="space-y-3 rounded-lg border border-black/10 p-3"
+                  onSubmit={(event) => {
+                    event.preventDefault();
+                    void (async () => {
+                      if (!selectedId || !supabase) return;
+                      const milestoneId = beginMilestone('Closing the payout account...', 'Checking Stripe and financial records.');
+                      setBusy(true);
+                      setError(null);
+                      try {
+                        const { data: sessionData } = await supabase.auth.getSession();
+                        const token = sessionData.session?.access_token;
+                        if (!token) throw new Error('Not signed in. Sign out and sign in again, then retry.');
+                        const { data, error: invokeError } = await supabase.functions.invoke<{
+                          ok?: boolean;
+                          blocker?: string;
+                          error?: string;
+                        }>('reset-supplier-account', {
+                          body: {
+                            supplierId: selectedId,
+                            stripeAccountId: stripeAccountId.trim(),
+                            reason: reason.trim(),
+                            confirmReset: true,
+                          },
+                          headers: { Authorization: `Bearer ${token}` },
+                        });
+                        if (invokeError || !data?.ok) {
+                          throw new Error(data?.blocker || data?.error || invokeError?.message || 'Reset failed');
+                        }
+                        setStripeAccountId('');
+                        setConfirmReset(false);
+                        setReason('');
+                        await load();
+                        await loadDetail(selectedId);
+                        succeedMilestone(milestoneId, true, {
+                          title: 'Supplier reset',
+                          message: 'The payout account is closed and the email can be registered again.',
+                          page: 'admin',
+                        });
+                      } catch (e) {
+                        const message = e instanceof Error ? e.message : 'Reset failed';
+                        setError(message);
+                        failMilestone(milestoneId, message);
+                      } finally {
+                        setBusy(false);
+                      }
+                    })();
+                  }}
+                >
+                  <p className="text-sm font-medium text-ink">Close the Stripe account and archive</p>
+                  <p className="text-[12px] leading-snug text-ink-faint">
+                    Type the connected account id. The reset stops if the account, balance, or financial records do not match.
+                  </p>
+                  <label className="block text-sm">
+                    <span className="text-ink-muted">Stripe account id</span>
+                    <input
+                      value={stripeAccountId}
+                      onChange={(event) => setStripeAccountId(event.target.value)}
+                      autoComplete="off"
+                      spellCheck={false}
+                      className="mt-1 w-full rounded-lg border border-black/10 px-3 py-2 text-sm"
+                    />
+                  </label>
+                  <label className="flex items-start gap-2 text-sm">
+                    <input
+                      type="checkbox"
+                      className="mt-1"
+                      checked={confirmReset}
+                      onChange={(event) => setConfirmReset(event.target.checked)}
+                    />
+                    <span>Close this payout account and release the login. This cannot be undone from the supplier portal.</span>
+                  </label>
+                  <button
+                    type="submit"
+                    className="tv-btn-primary text-sm"
+                    disabled={
+                      busy ||
+                      !confirmReset ||
+                      reason.trim().length < 8 ||
+                      !/^acct_[A-Za-z0-9]+$/.test(stripeAccountId.trim())
+                    }
+                  >
+                    Close account and archive
+                  </button>
+                </form>
+              ) : null}
             </>
           )}
         </aside>
