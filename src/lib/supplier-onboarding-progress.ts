@@ -44,6 +44,7 @@ export type OnboardingProgressProfile = {
   connect_details_submitted?: boolean | null;
   connect_payouts_enabled?: boolean | null;
   connect_onboarding_status?: string | null;
+  connect_disabled_reason?: string | null;
   connect_requirements_currently_due?: string[] | null;
   connect_requirements_past_due?: string[] | null;
   connect_account_livemode?: boolean | null;

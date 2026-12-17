@@ -41,6 +41,53 @@ export function v2AccountIdFromThinEvent(event: {
   return account.startsWith('acct_') ? account : null;
 }
 
+/**
+ * A v2 close event names the account. The supplier is the profile that stores
+ * that connected account id. A v1 retrieve is not required, and a later event
+ * must not turn payouts back on after this decision.
+ */
+export function v2ClosureDecision(input: {
+  supplierId: string | null;
+  supplierLivemode: boolean | null;
+  eventLivemode: boolean;
+}): { action: 'close' | 'ignore'; reason: string } {
+  if (!input.supplierId) return { action: 'ignore', reason: 'unlinked_connect_account' };
+  if (input.supplierLivemode === true && input.eventLivemode === false) {
+    return { action: 'ignore', reason: 'test_event_on_live_supplier' };
+  }
+  if (input.supplierLivemode === false && input.eventLivemode === true) {
+    return { action: 'ignore', reason: 'live_event_on_test_supplier' };
+  }
+  return { action: 'close', reason: 'v2_account_closed' };
+}
+
+export function closedConnectPatch(nowIso: string) {
+  return {
+    connect_onboarding_status: 'rejected' as const,
+    connect_payouts_enabled: false,
+    connect_charges_enabled: false,
+    connect_disabled_reason: 'account_closed',
+    payout_rail: 'manual_iban' as const,
+    connect_last_synced_at: nowIso,
+    updated_at: nowIso,
+  };
+}
+
+export function mirrorRetainsClosedAccount<T extends ConnectProfileMirror>(
+  currentDisabledReason: string | null | undefined,
+  mirror: T
+): T {
+  if (currentDisabledReason !== 'account_closed') return mirror;
+  return {
+    ...mirror,
+    connect_onboarding_status: 'rejected',
+    connect_payouts_enabled: false,
+    connect_charges_enabled: false,
+    connect_disabled_reason: 'account_closed',
+    payout_rail: 'manual_iban',
+  };
+}
+
 export function connectAccountLinkDecision(input: {
   supplierId: string | null;
   supplierLivemode: boolean | null;

@@ -122,7 +122,12 @@ export function supplierVerificationState(
 }
 
 /** Payout sending is separate from verification. Closed gates are never described as active payouts. */
-export function payoutAvailabilityCopy(status: SupplierVerificationStatus, gatesOpen: boolean): string {
+export function payoutAvailabilityCopy(
+  status: SupplierVerificationStatus,
+  gatesOpen: boolean,
+  accountClosed = false
+): string {
+  if (accountClosed) return 'This payout account is closed.';
   if (status !== 'verified') return 'Payouts are not available until verification is complete.';
   if (gatesOpen) return 'Payouts can be sent to your account.';
   return 'Your payout account is approved. Payouts are not available yet.';
@@ -166,7 +171,8 @@ export function supplierOperationalIndicators(
   const row = profile ?? {};
   const connectStatus = (row.connect_onboarding_status ?? '').trim().toLowerCase();
   const restricted = connectStatus === 'restricted' || connectStatus === 'rejected';
-  const payoutsEnabled = row.connect_payouts_enabled === true;
+  const accountClosed = (row.connect_disabled_reason ?? '') === 'account_closed';
+  const payoutsEnabled = row.connect_payouts_enabled === true && !accountClosed;
   const due = [
     ...(row.connect_requirements_currently_due ?? []),
     ...(row.connect_requirements_past_due ?? []),
@@ -198,10 +204,13 @@ export function supplierOperationalIndicators(
     accountAction = 'Take action';
   }
 
-  const payoutsOperational = accountOperational && eligible && gatesOpen;
+  const payoutsOperational = accountOperational && eligible && gatesOpen && !accountClosed;
   let payoutKind: OperationalKind = 'closed';
   let payoutDetail = 'Payouts are not available yet.';
-  if (payoutsOperational) {
+  if (accountClosed) {
+    payoutKind = 'closed';
+    payoutDetail = 'This payout account is closed.';
+  } else if (payoutsOperational) {
     payoutKind = 'ready';
     payoutDetail = 'Payouts can be sent to your account.';
   } else if (accountOperational && eligible && !gatesOpen) {
@@ -259,6 +268,9 @@ export function supplierBankAccountCopy(
       number: `${iban.slice(0, 4)} •••• ${iban.slice(-4)}`,
       label: `${iban.slice(0, 4)} •••• ${iban.slice(-4)}`,
     };
+  }
+  if ((profile?.connect_disabled_reason ?? '') === 'account_closed') {
+    return { status: 'unconfirmed', number: null, label: 'Closed' };
   }
   const verified = supplierVerificationState(profile).status === 'verified';
   if (verified && profile?.connect_payouts_enabled === true) {

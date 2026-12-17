@@ -32,9 +32,12 @@ import {
 } from '../_shared/accounts-v2-config.ts';
 import {
   applyAuthoritativeV2Status,
+  closedConnectPatch,
   connectAccountLinkDecision,
   isAccountsV2LifecycleEvent,
+  mirrorRetainsClosedAccount,
   v2AccountIdFromThinEvent,
+  v2ClosureDecision,
 } from '../_shared/accounts-v2-webhook.ts';
 import {
   metadataProjectRef,
@@ -1146,10 +1149,67 @@ serve(async (req) => {
         }
         const { data: supplier, error: supplierErr } = await admin
           .from('supplier_profiles')
-          .select('id, verification_status, connect_account_livemode, connect_account_type, connect_last_synced_at')
+          .select('id, verification_status, connect_account_livemode, connect_account_type, connect_last_synced_at, connect_disabled_reason')
           .eq('stripe_connected_account_id', accountId)
           .maybeSingle();
         if (supplierErr) throw new Error(supplierErr.message);
+
+        // Accounts v2 closure is authoritative from the thin event and the
+        // stored account id. A failed or missing v1 retrieve must not skip it.
+        if (event.type === 'v2.core.account.closed') {
+          const closure = v2ClosureDecision({
+            supplierId: supplier?.id ?? null,
+            supplierLivemode: supplier?.connect_account_livemode ?? null,
+            eventLivemode: event.livemode === true,
+          });
+          if (closure.action === 'ignore' || !supplier) {
+            await markProcessed('processed', closure.reason);
+            return json({ success: true, eventId: event.id, status: closure.reason });
+          }
+          const created = event.created as unknown;
+          const createdMs = typeof created === 'number' && created > 0
+            ? created * 1000
+            : typeof created === 'string'
+              ? Date.parse(created)
+              : Number.NaN;
+          const eventIso = Number.isFinite(createdMs) ? new Date(createdMs).toISOString() : new Date().toISOString();
+          const { data: priorAudit, error: priorAuditErr } = await admin
+            .from('supplier_payout_reconciliation_events')
+            .select('id')
+            .eq('supplier_id', supplier.id)
+            .eq('event_type', 'v2.core.account.closed')
+            .filter('payload->>stripe_event_id', 'eq', event.id)
+            .limit(1);
+          if (priorAuditErr) throw new Error(priorAuditErr.message);
+          if (!priorAudit?.length) {
+            const { error: auditErr } = await admin.from('supplier_payout_reconciliation_events').insert({
+              supplier_id: supplier.id,
+              event_type: 'v2.core.account.closed',
+              severity: 'warn',
+              payload: {
+                account_id: accountId,
+                connect_disabled_reason: 'account_closed',
+                connect_payouts_enabled: false,
+                stripe_event_id: event.id,
+                verification_status: supplier.verification_status ?? null,
+              },
+            });
+            if (auditErr) throw new Error(auditErr.message);
+          }
+          const { error: closedErr } = await admin
+            .from('supplier_profiles')
+            .update(closedConnectPatch(eventIso))
+            .eq('id', supplier.id)
+            .eq('stripe_connected_account_id', accountId);
+          if (closedErr) throw new Error(closedErr.message);
+          await markProcessed('processed', 'v2 account closed');
+          return json({ success: true, eventId: event.id, supplierId: supplier.id, status: 'connect_account_closed' });
+        }
+
+        if (supplier?.connect_disabled_reason === 'account_closed') {
+          await markProcessed('processed', 'closed_account_retained');
+          return json({ success: true, eventId: event.id, supplierId: supplier.id, status: 'closed_account_retained' });
+        }
 
         const expressSnapshot = snapshotAccount?.type === 'express';
         let account = snapshotAccount;
@@ -1161,22 +1221,6 @@ serve(async (req) => {
             if (/no such account|resource_missing|does not exist|does not have access to account/i.test(message)) {
               await markProcessed('processed', 'unknown_connect_account');
               return json({ success: true, eventId: event.id, status: 'unknown_connect_account' });
-            }
-            if (event.type === 'v2.core.account.closed' && supplier?.id) {
-              const { error: closedErr } = await admin
-                .from('supplier_profiles')
-                .update({
-                  connect_onboarding_status: 'rejected',
-                  connect_payouts_enabled: false,
-                  connect_charges_enabled: false,
-                  connect_disabled_reason: 'account_closed',
-                  payout_rail: 'manual_iban',
-                  updated_at: new Date().toISOString(),
-                })
-                .eq('id', supplier.id);
-              if (closedErr) throw new Error(closedErr.message);
-              await markProcessed('processed', 'v2 account closed');
-              return json({ success: true, eventId: event.id, supplierId: supplier.id, status: 'connect_account_closed' });
             }
             throw new Error(message);
           }
@@ -1230,6 +1274,7 @@ serve(async (req) => {
           }
           stripeTransfersStatus = payload.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status ?? 'missing';
           mirror = applyAuthoritativeV2Status(mirror, payload);
+          mirror = mirrorRetainsClosedAccount(supplier?.connect_disabled_reason, mirror);
         }
         if (mirror.connect_account_livemode == null && typeof supplier?.connect_account_livemode === 'boolean') {
           mirror = { ...mirror, connect_account_livemode: supplier.connect_account_livemode };

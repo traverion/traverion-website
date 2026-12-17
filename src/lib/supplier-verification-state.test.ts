@@ -120,6 +120,23 @@ describe('supplier verification state', () => {
     ).toBe('action_required');
   });
 
+  it('does not present a closed payout account as approved or operational', () => {
+    const closed = {
+      ...verifiedAccount,
+      connect_onboarding_status: 'rejected',
+      connect_payouts_enabled: false,
+      connect_charges_enabled: false,
+      connect_disabled_reason: 'account_closed',
+    };
+    expect(supplierVerificationState(closed).status).toBe('verified');
+    const view = supplierOperationalIndicators(closed, true);
+    expect(view.account.operational).toBe(true);
+    expect(view.payouts.operational).toBe(false);
+    expect(view.payouts.detail).toBe('This payout account is closed.');
+    expect(payoutAvailabilityCopy('verified', true, true)).toBe('This payout account is closed.');
+    expect(supplierBankAccountCopy(closed).label).toBe('Closed');
+  });
+
   it('does not promise payouts while financial gates are closed', () => {
     expect(payoutAvailabilityCopy('verified', false)).toBe(
       'Your payout account is approved. Payouts are not available yet.'
