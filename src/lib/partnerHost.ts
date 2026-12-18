@@ -12,6 +12,7 @@
  */
 
 import { travelerMarketingLoginAlias } from './authHostRouting';
+import { hostIsPartner } from './deployment-environment';
 import {
   PARTNER_LANDING_DEV_PATH,
   PARTNER_LOGIN_PATH,
@@ -26,7 +27,11 @@ const TRAVELER_MARKETING_HOSTNAMES = new Set(['www.traverion.com', 'traverion.co
 
 export function isTraverionPartnerHost(): boolean {
   if (typeof window === 'undefined') return false;
-  return window.location.hostname === PARTNER_HOSTNAME;
+  return hostIsPartner(
+    window.location.hostname,
+    import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined,
+    import.meta.env.VITE_APP_SURFACE as string | undefined,
+  );
 }
 
 /**

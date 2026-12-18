@@ -74,18 +74,25 @@ export function reconcileStripeToTraverion(
     if (split.supplierMinor !== traverion.supplierMinor) codes.push('supplier_earning_mismatch');
   }
 
-  if (stripe.feeMinor != null || traverion.feeMinor != null) {
-    if ((stripe.feeMinor ?? null) !== (traverion.feeMinor ?? null)) codes.push('fee_mismatch');
+  // Optional provider fields are compared only when both sides have recorded a number.
+  // A fee that Stripe has not posted yet, or a transfer that was never executed,
+  // must not become a permanent settlement block.
+  if (stripe.feeMinor != null && traverion.feeMinor != null && stripe.feeMinor !== traverion.feeMinor) {
+    codes.push('fee_mismatch');
   }
-  if (stripe.transferAmountMinor != null || traverion.transferAmountMinor != null) {
-    if ((stripe.transferAmountMinor ?? null) !== (traverion.transferAmountMinor ?? null)) {
-      codes.push('transfer_mismatch');
-    }
+  if (
+    stripe.transferAmountMinor != null &&
+    traverion.transferAmountMinor != null &&
+    stripe.transferAmountMinor !== traverion.transferAmountMinor
+  ) {
+    codes.push('transfer_mismatch');
   }
-  if (stripe.reversalAmountMinor != null || traverion.reversalAmountMinor != null) {
-    if ((stripe.reversalAmountMinor ?? null) !== (traverion.reversalAmountMinor ?? null)) {
-      codes.push('reversal_mismatch');
-    }
+  if (
+    stripe.reversalAmountMinor != null &&
+    traverion.reversalAmountMinor != null &&
+    stripe.reversalAmountMinor !== traverion.reversalAmountMinor
+  ) {
+    codes.push('reversal_mismatch');
   }
 
   return { ok: codes.length === 0, codes };

@@ -1,3 +1,5 @@
+import { hostIsAdmin, hostIsTravelerMarketing } from './deployment-environment';
+
 /** Production staff hostname (subdomain). */
 const ADMIN_HOSTNAME = 'admin.traverion.com';
 
@@ -6,7 +8,11 @@ const PUBLIC_MARKETING_HOSTNAMES = new Set(['www.traverion.com', 'traverion.com'
 /** Main public site hosts (not admin subdomain, not preview URLs). */
 export function isPublicTraverionMarketingHost(): boolean {
   if (typeof window === 'undefined') return false;
-  return PUBLIC_MARKETING_HOSTNAMES.has(window.location.hostname);
+  return hostIsTravelerMarketing(
+    window.location.hostname,
+    import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined,
+    import.meta.env.VITE_APP_SURFACE as string | undefined,
+  ) || PUBLIC_MARKETING_HOSTNAMES.has(window.location.hostname);
 }
 
 /**
@@ -14,7 +20,11 @@ export function isPublicTraverionMarketingHost(): boolean {
  */
 export function isTraverionAdminHost(): boolean {
   if (typeof window === 'undefined') return false;
-  return window.location.hostname === ADMIN_HOSTNAME;
+  return hostIsAdmin(
+    window.location.hostname,
+    import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined,
+    import.meta.env.VITE_APP_SURFACE as string | undefined,
+  );
 }
 
 /** Public marketing site URL for links from the staff host (avoid linking to admin.traverion.com/). */
@@ -30,10 +40,14 @@ export function publicMarketingSiteUrl(): string {
  */
 export function redirectMainDomainAdminToStaffLogin(): void {
   if (typeof window === 'undefined') return;
-  const h = window.location.hostname;
   const p = window.location.pathname.replace(/\/$/, '') || '/';
   if (p !== '/admin') return;
-  if (!PUBLIC_MARKETING_HOSTNAMES.has(h)) return;
+  if (!isPublicTraverionMarketingHost()) return;
+  if ((import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined) === 'staging') {
+    const admin = String(import.meta.env.VITE_ADMIN_PORTAL_URL ?? '').replace(/\/$/, '');
+    if (admin) window.location.replace(`${admin}/login`);
+    return;
+  }
   window.location.replace(`https://${ADMIN_HOSTNAME}/login`);
 }
 
@@ -43,7 +57,12 @@ export function redirectMainDomainAdminToStaffLogin(): void {
  */
 export function redirectIfInAppAdminOnPublicMarketingSite(currentPage: string): void {
   if (typeof window === 'undefined') return;
-  if (!PUBLIC_MARKETING_HOSTNAMES.has(window.location.hostname)) return;
+  if (!isPublicTraverionMarketingHost()) return;
   if (currentPage !== 'admin') return;
+  if ((import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined) === 'staging') {
+    const admin = String(import.meta.env.VITE_ADMIN_PORTAL_URL ?? '').replace(/\/$/, '');
+    if (admin) window.location.replace(`${admin}/login`);
+    return;
+  }
   window.location.replace(`https://${ADMIN_HOSTNAME}/login`);
 }

@@ -10,6 +10,7 @@
     "dev": "vite",
     "prebuild": "npm run sitemap:generate",
     "build": "vite build",
+    "build:staging": "node scripts/validate-deployment-env.mjs && vite build --mode staging",
     "sitemap:generate": "vite-node scripts/generate-sitemap.mts",
     "lint": "eslint .",
     "preview": "vite preview",

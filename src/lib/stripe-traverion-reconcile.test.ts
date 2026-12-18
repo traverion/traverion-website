@@ -43,6 +43,20 @@ describe('Stripe to Traverion reconciliation', () => {
     ]);
   });
 
+  it('does not block when the ledger has no fee and no transfer was executed', () => {
+    const pendingFee = reconcileStripeToTraverion(
+      { ...stripe, feeMinor: null, transferAmountMinor: null, reversalAmountMinor: null },
+      { ...ledger, feeMinor: null, transferAmountMinor: null, reversalAmountMinor: null },
+    );
+    const unstoredFee = reconcileStripeToTraverion(
+      { ...stripe, feeMinor: 175, transferAmountMinor: null, reversalAmountMinor: null },
+      { ...ledger, feeMinor: null, transferAmountMinor: null, reversalAmountMinor: null },
+    );
+    expect(pendingFee.ok).toBe(true);
+    expect(unstoredFee.codes).not.toContain('fee_mismatch');
+    expect(unstoredFee.codes).not.toContain('transfer_mismatch');
+  });
+
   it('flags a commission that does not match the floor of the remaining gross', () => {
     const result = reconcileStripeToTraverion(stripe, { ...ledger, commissionMinor: 1100, supplierMinor: 6400 });
     expect(result.codes).toContain('commission_mismatch');

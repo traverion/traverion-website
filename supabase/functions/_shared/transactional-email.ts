@@ -7,6 +7,7 @@ import {
   enqueueDecision,
   type QueuedEmailPayload,
 } from './transactional-email-queue.ts';
+import { resendTestDeliveryAllowed, transactionalEmailMode } from './transactional-email-mode.ts';
 
 export type EmailChannel = 'customer' | 'supplier' | 'staff';
 
@@ -193,10 +194,18 @@ export async function sendResendEmail(params: {
   replyTo?: string;
   attachments?: { filename: string; content: string }[];
 }): Promise<{ ok: true; id: string | null } | { ok: false; error: string; status: number }> {
+  let to = params.to;
+  let subject = params.subject;
+  if (transactionalEmailMode() === 'resend_test') {
+    const sink = resendTestDeliveryAllowed();
+    if (!sink.ok) return { ok: false, error: sink.error, status: 500 };
+    to = [sink.to];
+    if (!subject.startsWith('[staging] ')) subject = `[staging] ${subject}`;
+  }
   const body: Record<string, unknown> = {
     from: params.from,
-    to: params.to,
-    subject: params.subject,
+    to,
+    subject,
     text: params.text,
     html: params.html,
   };
