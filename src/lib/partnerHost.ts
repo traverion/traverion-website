@@ -77,8 +77,11 @@ export function supplierPortalPublicBaseUrl(): string {
   const v = import.meta.env.VITE_PARTNER_PORTAL_URL as string | undefined;
   if (typeof v === 'string' && v.trim()) return v.replace(/\/$/, '');
   if (typeof window !== 'undefined') {
-    const h = window.location.hostname;
+    const h = window.location.hostname.toLowerCase();
     if (h === 'localhost' || h === '127.0.0.1') return window.location.origin.replace(/\/$/, '');
+    if (h === 'staging.traverion.com' || h === 'partner.staging.traverion.com' || h === 'admin.staging.traverion.com') {
+      return 'https://partner.staging.traverion.com';
+    }
   }
   return `https://${PARTNER_HOSTNAME}`;
 }
@@ -96,6 +99,19 @@ export function partnerPortalAuthRedirectUrl(path: string): string {
     }
   }
   const staging = import.meta.env.VITE_PARTNER_PORTAL_URL as string | undefined;
+  const deployment = String(import.meta.env.VITE_DEPLOYMENT_ENV ?? '').trim().toLowerCase();
+  if (deployment === 'staging') {
+    const base = typeof staging === 'string' && staging.trim()
+      ? staging.replace(/\/$/, '')
+      : 'https://partner.staging.traverion.com';
+    return `${base}${pathNorm}`;
+  }
+  if (typeof window !== 'undefined') {
+    const h = window.location.hostname.toLowerCase();
+    if (h === 'staging.traverion.com' || h === 'partner.staging.traverion.com' || h === 'admin.staging.traverion.com') {
+      return `https://partner.staging.traverion.com${pathNorm}`;
+    }
+  }
   if (import.meta.env.DEV && typeof staging === 'string' && staging.trim()) {
     return `${staging.replace(/\/$/, '')}${pathNorm}`;
   }

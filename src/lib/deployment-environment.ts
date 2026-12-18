@@ -84,3 +84,22 @@ export function hostIsTravelerMarketing(hostname: string, deployment?: string | 
   if (host === 'www.traverion.com' || host === 'traverion.com' || host === STAGING_TRAVELER_HOSTNAME) return true;
   return stagingSurface(deployment, surface) === 'traveler';
 }
+
+/** Staff login for a marketing host. A staging hostname never resolves to production admin. */
+export function staffLoginUrlForMarketingHost(input: {
+  hostname: string;
+  deployment?: string | null;
+  adminPortalUrl?: string | null;
+}): string {
+  const host = input.hostname.toLowerCase();
+  const deployment = String(input.deployment ?? '').trim().toLowerCase();
+  const configured = String(input.adminPortalUrl ?? '').replace(/\/$/, '');
+  const stagingHost = host === STAGING_TRAVELER_HOSTNAME || host.endsWith('.staging.traverion.com');
+  if (deployment === 'staging' || stagingHost) {
+    if (configured.startsWith('https://') && !configured.includes('://admin.traverion.com')) {
+      return `${configured}/login`;
+    }
+    return `https://${STAGING_ADMIN_HOSTNAME}/login`;
+  }
+  return 'https://admin.traverion.com/login';
+}

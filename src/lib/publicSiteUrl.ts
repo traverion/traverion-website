@@ -13,6 +13,9 @@ import { inventoryFamilyFromListing } from './inventory';
 export function publicSiteBaseUrl(): string {
   const v = import.meta.env.VITE_SITE_URL as string | undefined;
   if (typeof v === 'string' && v.trim()) return v.replace(/\/$/, '');
+  if (typeof window !== 'undefined' && window.location.hostname.toLowerCase() === 'staging.traverion.com') {
+    return 'https://staging.traverion.com';
+  }
   return 'https://www.traverion.com';
 }
 

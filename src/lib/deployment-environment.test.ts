@@ -5,6 +5,7 @@ import {
   hostIsAdmin,
   hostIsPartner,
   hostIsTravelerMarketing,
+  staffLoginUrlForMarketingHost,
   validateDeploymentEnvironment,
 } from './deployment-environment';
 
@@ -60,5 +61,20 @@ describe('deployment environment isolation', () => {
     expect(hostIsPartner('preview.vercel.app', 'staging', 'partner')).toBe(true);
     expect(hostIsPartner('preview.vercel.app', 'production', 'partner')).toBe(false);
     expect(hostIsAdmin('partner.traverion.com')).toBe(false);
+  });
+
+  it('sends a staging marketing host to staging staff login', () => {
+    expect(
+      staffLoginUrlForMarketingHost({
+        hostname: 'staging.traverion.com',
+        adminPortalUrl: 'https://admin.traverion.com',
+      }),
+    ).toBe('https://admin.staging.traverion.com/login');
+    expect(
+      staffLoginUrlForMarketingHost({
+        hostname: 'www.traverion.com',
+        deployment: 'production',
+      }),
+    ).toBe('https://admin.traverion.com/login');
   });
 });

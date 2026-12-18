@@ -1,7 +1,4 @@
-import { hostIsAdmin, hostIsTravelerMarketing } from './deployment-environment';
-
-/** Production staff hostname (subdomain). */
-const ADMIN_HOSTNAME = 'admin.traverion.com';
+import { hostIsAdmin, hostIsTravelerMarketing, staffLoginUrlForMarketingHost } from './deployment-environment';
 
 const PUBLIC_MARKETING_HOSTNAMES = new Set(['www.traverion.com', 'traverion.com']);
 
@@ -43,12 +40,13 @@ export function redirectMainDomainAdminToStaffLogin(): void {
   const p = window.location.pathname.replace(/\/$/, '') || '/';
   if (p !== '/admin') return;
   if (!isPublicTraverionMarketingHost()) return;
-  if ((import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined) === 'staging') {
-    const admin = String(import.meta.env.VITE_ADMIN_PORTAL_URL ?? '').replace(/\/$/, '');
-    if (admin) window.location.replace(`${admin}/login`);
-    return;
-  }
-  window.location.replace(`https://${ADMIN_HOSTNAME}/login`);
+  window.location.replace(
+    staffLoginUrlForMarketingHost({
+      hostname: window.location.hostname,
+      deployment: import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined,
+      adminPortalUrl: import.meta.env.VITE_ADMIN_PORTAL_URL as string | undefined,
+    }),
+  );
 }
 
 /**
@@ -59,10 +57,11 @@ export function redirectIfInAppAdminOnPublicMarketingSite(currentPage: string): 
   if (typeof window === 'undefined') return;
   if (!isPublicTraverionMarketingHost()) return;
   if (currentPage !== 'admin') return;
-  if ((import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined) === 'staging') {
-    const admin = String(import.meta.env.VITE_ADMIN_PORTAL_URL ?? '').replace(/\/$/, '');
-    if (admin) window.location.replace(`${admin}/login`);
-    return;
-  }
-  window.location.replace(`https://${ADMIN_HOSTNAME}/login`);
+  window.location.replace(
+    staffLoginUrlForMarketingHost({
+      hostname: window.location.hostname,
+      deployment: import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined,
+      adminPortalUrl: import.meta.env.VITE_ADMIN_PORTAL_URL as string | undefined,
+    }),
+  );
 }
