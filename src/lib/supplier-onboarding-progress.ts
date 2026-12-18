@@ -12,8 +12,8 @@ import {
   supplierOnboardingScreen,
   visibleSupplierOnboardingScreens,
 } from './supplier-onboarding-steps';
-import { stripeRecipientSupplierRequirements } from '../../supabase/functions/_shared/stripe-recipient-verification';
 import { PARTNER_APP_BASE } from './partnerPortalPaths';
+import { supplierFacingVerification } from './supplier-verification-state';
 
 export type OnboardingLaneStatus =
   | 'not_started'
@@ -331,47 +331,43 @@ export type PartnerOnboardingPresence =
   | { kind: 'pending'; title: 'Not verified'; detail: string }
   | { kind: 'clear' };
 
-/** Incomplete setup can be continued. A submitted review is pending. An approval clears every reminder. */
+function savedOnboardingHref(profile: OnboardingProgressProfile): string {
+  const submitted = Boolean((profile.verification_submitted_at ?? '').trim());
+  const bookmark = bookmarkedScreen(profile);
+  const next = bookmark ?? (submitted ? 'documents' : 'company');
+  const phase = supplierOnboardingScreen(next).phase;
+  return `${PARTNER_APP_BASE}/onboarding?phase=${phase}&screen=${next}`;
+}
+
+/** Incomplete setup can be continued. A submitted application does not reopen setup. */
 export function partnerOnboardingPresence(
   profile: OnboardingProgressProfile | null | undefined
 ): PartnerOnboardingPresence {
   if (!profile) return { kind: 'clear' };
+  const facing = supplierFacingVerification(profile);
+  const submitted = Boolean((profile.verification_submitted_at ?? '').trim());
+  if (facing.state !== 'not_verified' || submitted) return { kind: 'clear' };
   const href = supplierSetupResumeHref(profile);
   const progress = supplierSetupProgressSummary(profile);
   if (href && progress) {
     return { kind: 'setup', href, progress, action: 'Continue setup' };
   }
-  const snapshot = supplierOnboardingSnapshot(profile);
-  if (supplierSetupMenuLabel(snapshot) === 'Not verified') {
-    return {
-      kind: 'pending',
-      title: 'Not verified',
-      detail: 'Your application is under review. You can keep using the dashboard.',
-    };
-  }
   return { kind: 'clear' };
 }
 
-/** Where setup continues. A submitted recipient stays on Home while Stripe and Traverion review it. */
+/**
+ * Where unfinished setup continues.
+ * A submitted application stays closed until staff asks for a correction or rejects it.
+ * Provider requirement lists do not choose the step.
+ */
 export function supplierSetupResumeHref(profile: OnboardingProgressProfile | null | undefined): string | null {
   if (!profile) return `${PARTNER_APP_BASE}/onboarding?phase=business&screen=company`;
-  const status = (profile.verification_status ?? '').trim().toLowerCase();
-  const submitted = Boolean((profile.verification_submitted_at ?? '').trim());
-  const feedback = Boolean((profile.business_verification_feedback ?? '').trim());
-  const hasAccount = Boolean(profile.stripe_connected_account_id?.trim());
-  const supplierDue = stripeRecipientSupplierRequirements(profile);
-  if (status === 'verified' && !feedback && supplierDue.length === 0) return null;
-  if (submitted && !hasAccount && status !== 'rejected' && !feedback) return null;
-  if (submitted && status !== 'rejected' && status !== 'verified' && !feedback && supplierDue.length === 0) return null;
-  const agreementDue = supplierDue.some((key) => /terms_of_service|tos_acceptance/i.test(key));
-  const snapshot = supplierOnboardingSnapshot(profile);
-  const next = agreementDue
-    ? 'status'
-    : snapshot.nextScreen === 'status' && status === 'verified'
-      ? 'bank'
-      : snapshot.nextScreen;
-  const phase = supplierOnboardingScreen(next).phase;
-  return `${PARTNER_APP_BASE}/onboarding?phase=${phase}&screen=${next}`;
+  const facing = supplierFacingVerification(profile);
+  if (facing.state === 'pending' || facing.state === 'verified') return null;
+  if (facing.state === 'action_required' || (profile.verification_submitted_at ?? '').trim()) {
+    return savedOnboardingHref(profile);
+  }
+  return savedOnboardingHref(profile);
 }
 
 /** The existing review step, including when Traverion already approved the company but Stripe still needs the agreement. */

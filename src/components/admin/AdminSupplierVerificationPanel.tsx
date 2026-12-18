@@ -101,6 +101,37 @@ export default function AdminSupplierVerificationPanel() {
     void loadDetail(id);
   };
 
+  const retrySync = async (supplierId: string) => {
+    setError(null);
+    setActingId(supplierId);
+    const milestoneId = beginMilestone('Retrying synchronization', 'Waiting for the server.');
+    try {
+      await invokeAdminEdgeFunction({ action: 'retry_onboarding_sync', supplierId });
+      setDetailById((prev) => {
+        const current = prev[supplierId];
+        if (!current?.onboardingJob) return prev;
+        return {
+          ...prev,
+          [supplierId]: {
+            ...current,
+            onboardingJob: { ...current.onboardingJob, status: 'queued', eligibleRetry: false },
+          },
+        };
+      });
+      succeedMilestone(milestoneId, true, {
+        title: 'Synchronization queued',
+        message: 'The existing recipient was not recreated.',
+        page: 'admin',
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Retry failed';
+      setError(message);
+      failMilestone(milestoneId, message);
+    } finally {
+      setActingId(null);
+    }
+  };
+
   const [pendingReview, setPendingReview] = useState<{
     supplierId: string;
     action: 'approve_business' | 'reject_business' | 'request_changes_business' | 'approve_payout' | 'reject_payout';
@@ -468,6 +499,16 @@ export default function AdminSupplierVerificationPanel() {
 
               {expanded && (
                 <div className="border-t border-black/[0.06] pt-4 space-y-4">
+                  {detail?.onboardingJob?.eligibleRetry ? (
+                    <button
+                      type="button"
+                      className="tv-btn-secondary min-h-11 px-3 text-sm disabled:opacity-50"
+                      disabled={actingId === row.id}
+                      onClick={() => void retrySync(row.id)}
+                    >
+                      Retry synchronization
+                    </button>
+                  ) : null}
                   <AdminSupplierDetailSection loading={detailLoading} detail={detail ?? null} />
                 </div>
               )}

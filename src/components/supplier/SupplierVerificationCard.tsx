@@ -14,7 +14,7 @@ export default function SupplierVerificationCard({
   /** Saved unified onboarding step. */
   continueHref?: string;
 }) {
-  const openVerification = () => navigateSupplierUrl(continueHref);
+  const openVerification = () => navigateSupplierUrl(`${PARTNER_APP_BASE}/verification`);
   const openOnboarding = () => navigateSupplierUrl(continueHref);
 
   if (variant === 'compact') {

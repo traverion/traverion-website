@@ -5,10 +5,9 @@ import NoticeCallout from '../../components/NoticeCallout';
 import StatusChip from '../../components/StatusChip';
 import { USER_ERROR } from '../../lib/userFacingError';
 import { AlertCircle, Calendar, ChevronRight } from 'lucide-react';
-import { supplierOperationalIndicators, supplierVerificationState } from '../../lib/supplier-verification-state';
-import { partnerOnboardingPresence } from '../../lib/supplier-onboarding-progress';
-import PartnerOperationalStatus from '../../components/supplier/PartnerOperationalStatus';
-import { fetchPayoutExecutionGates } from '../../data/payout-execution-gates';
+import { supplierVerificationState } from '../../lib/supplier-verification-state';
+import { partnerOnboardingPresence, supplierSetupResumeHref } from '../../lib/supplier-onboarding-progress';
+import SupplierVerificationCard from '../../components/supplier/SupplierVerificationCard';
 import { supabase } from '../../lib/supabase';
 import { useSupplierAuth } from '../../contexts/SupplierAuthContext';
 import { fetchMyListings } from '../../data/supabase-listings';
@@ -200,7 +199,7 @@ export default function SupplierDashboard() {
   const [unreadMessageCount, setUnreadMessageCount] = useState<number | null>(0);
   const [firstUnreadBookingId, setFirstUnreadBookingId] = useState<string | null>(null);
   const [unrepliedReviewCount, setUnrepliedReviewCount] = useState<number | null>(0);
-  const [dashboardLoading, setDashboardLoading] = useState(false);
+  const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [cancelRequestsError, setCancelRequestsError] = useState<string | null>(null);
   const [scheduleTab, setScheduleTab] = useState<'today' | 'week'>('today');
@@ -210,6 +209,7 @@ export default function SupplierDashboard() {
   listingsByIdRef.current = listingsById;
   const dashboardHubUserIdRef = useRef<string | null>(null);
   const dashboardLoadGenRef = useRef(0);
+  const profileUpdatedAtRef = useRef('');
 
   const reloadDashboard = useCallback(async () => {
     const uid = user?.id;
@@ -220,6 +220,7 @@ export default function SupplierDashboard() {
       setListingsById({});
       setSupplierBookings([]);
       setOpenCancels([]);
+      profileUpdatedAtRef.current = '';
       setProfile(null);
       setUnreadMessageCount(0);
       setFirstUnreadBookingId(null);
@@ -298,11 +299,16 @@ export default function SupplierDashboard() {
       noteFailure('bookings');
       bookingsForUnread = supplierBookingsRef.current;
     }
-    if (settled[2].status === 'fulfilled') {
-      setProfile(settled[2].value);
+    if (settled[2].status === 'fulfilled' && settled[2].value) {
+      const incoming = settled[2].value;
+      if (!profileUpdatedAtRef.current || !incoming.updated_at || incoming.updated_at >= profileUpdatedAtRef.current) {
+        profileUpdatedAtRef.current = incoming.updated_at ?? profileUpdatedAtRef.current;
+        setProfile(incoming);
+      }
+    } else if (settled[2].status === 'fulfilled') {
+      noteFailure('profile');
     } else {
       noteFailure('profile');
-      setProfile(null);
     }
     if (settled[3].status === 'fulfilled') {
       setUnrepliedReviewCount(settled[3].value);
@@ -359,6 +365,7 @@ export default function SupplierDashboard() {
       setListingsById({});
       setSupplierBookings([]);
       setOpenCancels([]);
+      profileUpdatedAtRef.current = '';
       setProfile(null);
       setUnreadMessageCount(0);
       setFirstUnreadBookingId(null);
@@ -441,24 +448,9 @@ export default function SupplierDashboard() {
     () => (profile ? supplierVerificationState(profile) : null),
     [profile]
   );
-  const [payoutGatesOpen, setPayoutGatesOpen] = useState(false);
-  useEffect(() => {
-    if (!isSupabase || !user?.id) return;
-    let cancelled = false;
-    void fetchPayoutExecutionGates().then((open) => {
-      if (!cancelled) setPayoutGatesOpen(open);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [isSupabase, user?.id]);
-  const operations = useMemo(
-    () => (profile ? supplierOperationalIndicators(profile, payoutGatesOpen) : null),
-    [profile, payoutGatesOpen]
-  );
   const [onboardingGaps, setOnboardingGaps] = useState<string[]>([]);
   useEffect(() => {
-    if (!profile?.id || !supabase) return;
+    if (!profile?.id || !supabase || (profile.verification_status ?? '').toLowerCase() !== 'verified') return;
     let cancelled = false;
     void supabase.rpc('supplier_onboarding_field_gaps', { p_supplier_id: profile.id }).then(({ data }) => {
       if (cancelled || !data || typeof data !== 'object') return;
@@ -468,10 +460,29 @@ export default function SupplierDashboard() {
     return () => {
       cancelled = true;
     };
-  }, [profile?.id]);
-
-  /** Incomplete / rejected verification counts toward Needs attention; pending review is shown in Account status. */
-  const verificationNeedsAction = verification?.status === 'action_required';
+  }, [profile?.id, profile?.verification_status]);
+  useEffect(() => {
+    if (!user?.id || !supabase) return;
+    const channel = supabase
+      .channel(`supplier-dashboard-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'supplier_profiles', filter: `id=eq.${user.id}` },
+        () => {
+          const gen = dashboardLoadGenRef.current;
+          void fetchSupplierProfile(user.id).then((row) => {
+            if (gen !== dashboardLoadGenRef.current || !row) return;
+            if (profileUpdatedAtRef.current && row.updated_at && row.updated_at < profileUpdatedAtRef.current) return;
+            profileUpdatedAtRef.current = row.updated_at ?? profileUpdatedAtRef.current;
+            setProfile(row);
+          });
+        }
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [user?.id]);
 
   const pickupGaps = useMemo(() => {
     const nowMs = Date.now();
@@ -513,7 +524,6 @@ export default function SupplierDashboard() {
   const attentionCount =
     pendingBookings.length +
     (draftListingsCount ?? 0) +
-    (verificationNeedsAction ? 1 : 0) +
     pickupGaps.length +
     openCancelCount +
     refundDueCount +
@@ -748,8 +758,18 @@ export default function SupplierDashboard() {
         </button>
       </section>
 
-      {operations && !dashboardLoading ? (
-        <PartnerOperationalStatus account={operations.account} payouts={operations.payouts} />
+      {dashboardLoading && !profile ? (
+        <section className="partner-home-section" aria-busy="true" aria-label="Loading verification">
+          <div className="partner-home__panel h-28 animate-pulse bg-slate-100" />
+        </section>
+      ) : null}
+
+      {profile && verification && (profile.verification_submitted_at ?? '').trim() ? (
+        <SupplierVerificationCard
+          view={verification}
+          variant="home"
+          continueHref={supplierSetupResumeHref(profile) ?? `${PARTNER_APP_BASE}/verification`}
+        />
       ) : null}
 
       {profile?.verification_status === 'verified' && onboardingGaps.length > 0 ? (
@@ -776,7 +796,7 @@ export default function SupplierDashboard() {
         </section>
       ) : null}
 
-      {profile && partnerOnboardingPresence(profile).kind === 'setup' ? (
+      {profile && !(profile.verification_submitted_at ?? '').trim() && partnerOnboardingPresence(profile).kind === 'setup' ? (
         <section className="partner-home-section" aria-labelledby="complete-business-setup" data-setup-card="continue">
           <div className="partner-home__panel px-4 py-4 sm:px-5">
             <h2 id="complete-business-setup" className="text-[1.05rem] font-semibold text-ink">
@@ -949,14 +969,6 @@ export default function SupplierDashboard() {
                     })
                   )
                 }
-              />
-            )}
-            {verificationNeedsAction && (
-              <AttentionItem
-                tone="warn"
-                title="Verification needs your input"
-                detail={verification?.requirements[0] || 'Continue verification to operate on Traverion.'}
-                onClick={() => navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding`)}
               />
             )}
             {draftListingsCount != null && draftListingsCount > 0 && (

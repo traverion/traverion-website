@@ -1324,43 +1324,10 @@ serve(async (req) => {
           },
         });
         await markProcessed('processed');
-        const noticeDue = [
-          ...(mirror.connect_requirements_currently_due ?? []),
-          ...(mirror.connect_requirements_past_due ?? []),
-        ].map((item) => String(item)).filter((item) => item && !/pending_verification/i.test(item));
-        const submitted = mirror.connect_details_submitted === true;
-        const liveAccount = mirror.connect_account_livemode === true;
+        // Stripe requirement lists stay on the admin record. They do not email the supplier
+        // or reopen a submitted application. Staff request-changes is the only correction notice.
         const payoutsOn = mirror.connect_payouts_enabled === true;
-        if (liveAccount && submitted && supabaseUrl && serviceRoleKey && noticeDue.length > 0) {
-          const noticeType = 'verification_action_required';
-          if (noticeType) {
-            const signature = [...noticeDue].sort().join(',');
-            try {
-              await fetch(`${supabaseUrl}/functions/v1/notify-supplier-event`, {
-                method: 'POST',
-                headers: {
-                  Authorization: `Bearer ${serviceRoleKey}`,
-                  apikey: serviceRoleKey,
-                  'Content-Type': 'application/json',
-                },
-                body: JSON.stringify({
-                  supplierId: supplier!.id,
-                  eventType: noticeType,
-                  idempotencyKey: `supplier:${noticeType}:${supplier!.id}:${signature || 'clear'}`,
-                }),
-              });
-            } catch (noticeErr) {
-              console.error(
-                JSON.stringify({
-                  source: 'stripe-webhook',
-                  eventId: event.id,
-                  supplierId: supplier!.id,
-                  noticeError: noticeErr instanceof Error ? noticeErr.message : 'verification notice failed',
-                })
-              );
-            }
-          }
-        }
+        const liveAccount = mirror.connect_account_livemode === true;
         const businessVerified = String(supplier?.verification_status ?? '').toLowerCase() === 'verified';
         if (payoutsOn && liveAccount && businessVerified) {
           try {

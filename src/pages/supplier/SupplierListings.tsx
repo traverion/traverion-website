@@ -128,6 +128,7 @@ import {
   partnerPayoutReviewState,
   partnerPayoutStatusChip,
 } from '../../lib/partnerVerificationStatus';
+import { supplierFacingVerification } from '../../lib/supplier-verification-state';
 
 export default function SupplierListings() {
   const { user, isSupabase } = useSupplierAuth();
@@ -1356,6 +1357,65 @@ export default function SupplierListings() {
       )}
 
       {canEditListings && !canPostNewListing && (() => {
+        const facing = supplierFacingVerification({
+          verification_status: verificationStatus,
+          verification_submitted_at: verificationSubmittedAt,
+          business_verification_feedback: businessVerificationFeedback,
+        });
+        if (facing.state === 'pending') {
+          return (
+            <div
+              className="mb-4 rounded-lg border border-slate-200 bg-white px-3.5 py-3 text-sm"
+              role="status"
+              data-verification-status="pending"
+            >
+              <p className="font-semibold text-ink">Pending</p>
+              <p className="mt-1 text-xs text-ink-muted leading-snug">
+                You can save drafts. Publishing opens after Traverion verifies the business.
+              </p>
+            </div>
+          );
+        }
+        if (facing.state === 'not_verified' && facing.explanation) {
+          return (
+            <div
+              className="mb-4 rounded-lg border border-amber-200/80 border-l-[3px] border-l-amber-500 bg-amber-50/40 px-3.5 py-3 text-sm"
+              role="status"
+              data-verification-status="not_verified"
+            >
+              <p className="font-semibold text-ink">Not verified</p>
+              <p className="mt-1 text-xs text-ink leading-snug">{facing.explanation}</p>
+              <button
+                type="button"
+                onClick={() => navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding`)}
+                className="tv-btn-primary mt-3"
+              >
+                Continue application
+              </button>
+            </div>
+          );
+        }
+        if (facing.state === 'action_required') {
+          return (
+            <div
+              className="mb-4 rounded-lg border border-amber-200/80 border-l-[3px] border-l-amber-500 bg-amber-50/40 px-3.5 py-3 text-sm"
+              role="status"
+              data-verification-status="action_required"
+            >
+              <p className="font-semibold text-ink">Action required</p>
+              <p className="mt-1 text-xs text-ink leading-snug">
+                {facing.explanation || 'Traverion asked for a correction.'}
+              </p>
+              <button
+                type="button"
+                onClick={() => navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding`)}
+                className="tv-btn-primary mt-3"
+              >
+                Update application
+              </button>
+            </div>
+          );
+        }
         const businessReview = partnerBusinessReviewState({
           verificationStatus,
           submittedAt: verificationSubmittedAt,
@@ -1371,9 +1431,9 @@ export default function SupplierListings() {
         const payoutChip = partnerPayoutStatusChip(payoutReview);
         const rejected = account.kind === 'rejected';
         const primaryHref =
-          missingBusinessDetails || businessReview === 'rejected' || businessReview === 'pending' || businessReview === 'incomplete'
-            ? `${PARTNER_APP_BASE}/business-profile#supplier-business-company`
-            : `${PARTNER_APP_BASE}/money?tab=settings#income-payout-account`;
+          facing.state === 'verified'
+            ? `${PARTNER_APP_BASE}/money?tab=settings#income-payout-account`
+            : `${PARTNER_APP_BASE}/onboarding`;
         return (
           <div
             className={`mb-4 flex flex-col gap-3 rounded-lg border border-l-[3px] px-3.5 py-3 text-sm sm:flex-row sm:items-center sm:justify-between ${
@@ -1398,7 +1458,9 @@ export default function SupplierListings() {
               ) : null}
               <div className="mt-2 flex flex-wrap gap-1.5">
                 <StatusChip tone={businessChip.tone}>{businessChip.label}</StatusChip>
-                <StatusChip tone={payoutChip.tone}>{payoutChip.label}</StatusChip>
+                {facing.state === 'verified' ? (
+                  <StatusChip tone={payoutChip.tone}>{payoutChip.label}</StatusChip>
+                ) : null}
               </div>
               <div className="mt-2 flex flex-wrap items-center gap-1.5">
                 {missingBusinessDetails || businessReview === 'rejected' ? (
@@ -1410,7 +1472,7 @@ export default function SupplierListings() {
                     {businessReview === 'rejected' ? 'Fix business details' : 'Complete business profile'}
                   </button>
                 ) : null}
-                {missingPayoutForPublish || payoutReview === 'rejected' ? (
+                {facing.state === 'verified' && (missingPayoutForPublish || payoutReview === 'rejected') ? (
                   <button
                     type="button"
                     onClick={() => navigateSupplierUrl(`${PARTNER_APP_BASE}/money?tab=settings#income-payout-account`)}
@@ -1430,7 +1492,7 @@ export default function SupplierListings() {
               onClick={() => navigateSupplierUrl(primaryHref)}
               className="tv-btn-primary shrink-0"
             >
-              {rejected ? 'Update in Settings' : 'Open Settings'}
+              {facing.state === 'verified' ? 'Income & Payouts' : rejected ? 'Update application' : 'Continue setup'}
             </button>
           </div>
         );

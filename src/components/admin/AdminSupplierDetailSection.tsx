@@ -33,6 +33,13 @@ export type AdminSupplierDetailPayload = {
     recipient_recorded_on_stripe: boolean;
   } | null;
   reviewHistory?: AdminReviewHistoryRow[];
+  onboardingJob?: {
+    status: string | null;
+    attempts: number | null;
+    lastError: string | null;
+    updatedAt: string | null;
+    eligibleRetry: boolean;
+  } | null;
   signedUrlExpiresInSeconds?: number;
 };
 
@@ -175,6 +182,24 @@ export function AdminSupplierDetailSection({
               </div>
             ))}
         </div>
+      </div>
+      <div className="tv-card p-3 text-sm">
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-finland mb-2">
+          Synchronization
+        </p>
+        {detail.onboardingJob ? (
+          <dl className="grid gap-1 text-ink-muted">
+            <div>Job status: {detail.onboardingJob.status || '—'}</div>
+            <div>Attempts: {detail.onboardingJob.attempts ?? '—'}</div>
+            <div>Updated: {detail.onboardingJob.updatedAt ? new Date(detail.onboardingJob.updatedAt).toLocaleString() : '—'}</div>
+            <div>Last error: {detail.onboardingJob.lastError || 'None'}</div>
+            <div>
+              Retry: {detail.onboardingJob.eligibleRetry ? 'Eligible. An existing recipient is not recreated.' : 'Not eligible.'}
+            </div>
+          </dl>
+        ) : (
+          <p className="text-ink-muted">No onboarding synchronization job is stored.</p>
+        )}
       </div>
       {(detail.reviewHistory?.length ?? 0) > 0 ? (
         <div className="tv-card p-3 sm:p-3.5">

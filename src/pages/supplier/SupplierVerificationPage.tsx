@@ -27,7 +27,17 @@ export default function SupplierVerificationPage({
   const view = supplierVerificationState(profile);
   const companyName = profile?.company_legal_name?.trim() || '';
   const documentOnFile = Boolean(profile?.company_registration_document_path?.trim());
-  const payoutOnFile = profile?.connect_payouts_enabled === true;
+  const submitted = Boolean(profile?.verification_submitted_at?.trim());
+  const payoutLine =
+    view.status === 'verified' ? 'Approved' : submitted ? 'Submitted with the application' : 'Not added';
+
+  if (!profile) {
+    return (
+      <div className={SUPPLIER_PAGE_CLASS} aria-busy="true" aria-label="Loading verification">
+        <div className="h-28 animate-pulse rounded-2xl bg-slate-100" />
+      </div>
+    );
+  }
 
   return (
     <div className={SUPPLIER_PAGE_CLASS}>
@@ -50,9 +60,7 @@ export default function SupplierVerificationPage({
           </div>
           <div>
             <dt className="text-[12px] text-slate-500">Payout account</dt>
-            <dd className="mt-1 text-[14px] text-slate-900">
-              {view.status === 'verified' ? 'Approved' : payoutOnFile ? 'Submitted' : 'Not added'}
-            </dd>
+            <dd className="mt-1 text-[14px] text-slate-900">{payoutLine}</dd>
           </div>
         </dl>
       </section>

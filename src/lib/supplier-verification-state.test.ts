@@ -33,17 +33,17 @@ describe('supplier verification state', () => {
     expect(view.title).toBe('Not verified');
   });
 
-  it('asks for action when requirements are still open', () => {
+  it('keeps a verified business verified when Stripe requirements change', () => {
     const view = supplierVerificationState({
       ...verifiedAccount,
       connect_payouts_enabled: false,
       connect_onboarding_status: 'restricted',
       connect_requirements_currently_due: ['external_account', 'tos_acceptance.date'],
     });
-    expect(view.status).toBe('action_required');
-    expect(view.summary).toBe('Bank account required · Accept payout terms');
-    expect(view.requirements).toContain('Bank account required');
-    expect(view.requirements).toContain('Accept payout terms');
+    expect(view.status).toBe('verified');
+    expect(view.title).toBe('Verified');
+    expect(view.actionLabel).toBeNull();
+    expect(view.requirements).toEqual([]);
   });
 
   it('keeps a submitted application pending while the recipient is still being provisioned', () => {
@@ -54,8 +54,8 @@ describe('supplier verification state', () => {
       connect_details_submitted: false,
       connect_payouts_enabled: false,
     });
-    expect(view.status).toBe('verification_pending');
-    expect(view.title).toBe('Not verified');
+    expect(view.status).toBe('pending');
+    expect(view.title).toBe('Pending');
     expect(view.summary).toBe('Your application is under review.');
     expect(view.actionLabel).toBeNull();
     expect(view.requirements).toEqual([]);
@@ -68,8 +68,10 @@ describe('supplier verification state', () => {
       business_verification_feedback: 'Replace the registration document.',
       company_legal_name: 'Nordic Oy',
     });
-    expect(view.status).toBe('action_required');
-    expect(view.requirements[0]).toBe('Replace the registration document.');
+    expect(view.status).toBe('not_verified');
+    expect(view.summary).toBe('Replace the registration document.');
+    expect(view.requirements).toEqual([]);
+    expect(view.actionLabel).toBe('Continue');
   });
 
   it('stays pending after submission even when payout checks are still open', () => {
@@ -80,9 +82,86 @@ describe('supplier verification state', () => {
       stripe_connected_account_id: 'acct_test',
       connect_requirements_currently_due: ['external_account'],
     });
+    expect(view.status).toBe('pending');
+    expect(view.title).toBe('Pending');
+    expect(view.actionLabel).toBeNull();
+    expect(view.requirements).toEqual([]);
+  });
+
+  it('asks for a correction only after staff request changes', () => {
+    const view = supplierVerificationState({
+      verification_status: 'pending',
+      verification_submitted_at: '2026-11-22T00:00:00.000Z',
+      business_verification_feedback: 'Upload a clearer registration document.',
+      connect_requirements_currently_due: ['external_account'],
+    });
     expect(view.status).toBe('action_required');
-    expect(view.title).toBe('Not verified');
-    expect(view.requirements.length).toBeGreaterThan(0);
+    expect(view.summary).toBe('Upload a clearer registration document.');
+    expect(view.actionLabel).toBe('Update application');
+  });
+
+  it('returns to pending after the correction is resubmitted', () => {
+    const view = supplierVerificationState({
+      verification_status: 'pending',
+      verification_submitted_at: '2026-11-23T00:00:00.000Z',
+      business_verification_feedback: '',
+      connect_requirements_currently_due: ['external_account', 'directors.first_name'],
+    });
+    expect(view.status).toBe('pending');
+    expect(view.requirements).toEqual([]);
+  });
+
+  it('stays on the same pending state across requirement snapshots', () => {
+    const snapshots: Array<string[] | null | undefined> = [
+      [],
+      null,
+      undefined,
+      ['external_account'],
+      ['directors.first_name', 'directors.last_name'],
+      ['tos_acceptance.date'],
+      ['individual.verification.document'],
+      ['company.verification.document'],
+      ['external_account', 'tos_acceptance.ip'],
+    ];
+    const extra = [
+      'pending',
+      'restricted',
+      'rejected',
+      'complete',
+      'enabled',
+    ];
+    const views = [
+      ...snapshots.map((due) =>
+        supplierVerificationState({
+          verification_status: 'pending',
+          verification_submitted_at: '2026-12-18T17:15:00.000Z',
+          connect_requirements_currently_due: due ?? undefined,
+          connect_requirements_past_due: due ? [...due].reverse() : undefined,
+          connect_onboarding_status: 'pending',
+          connect_payouts_enabled: false,
+          connect_details_submitted: false,
+        })
+      ),
+      ...extra.flatMap((status) =>
+        [true, false].map((payouts) =>
+          supplierVerificationState({
+            verification_status: 'pending',
+            verification_submitted_at: '2026-12-18T17:15:00.000Z',
+            connect_onboarding_status: status,
+            connect_payouts_enabled: payouts,
+            connect_details_submitted: payouts,
+            connect_requirements_currently_due: payouts ? [] : ['external_account'],
+          })
+        )
+      ),
+    ];
+    expect(views.length).toBeGreaterThanOrEqual(19);
+    for (const view of views) {
+      expect(view.status).toBe('pending');
+      expect(view.title).toBe('Pending');
+      expect(view.actionLabel).toBeNull();
+      expect(view.requirements).toEqual([]);
+    }
   });
 
   it('keeps a committed verification in place while the payout mirror catches up', () => {
@@ -117,7 +196,7 @@ describe('supplier verification state', () => {
         ...verifiedAccount,
         connect_requirements_currently_due: ['external_account'],
       }).status
-    ).toBe('action_required');
+    ).toBe('verified');
   });
 
   it('does not present a closed payout account as approved or operational', () => {
@@ -141,7 +220,7 @@ describe('supplier verification state', () => {
     expect(payoutAvailabilityCopy('verified', false)).toBe(
       'Your payout account is approved. Payouts are not available yet.'
     );
-    expect(payoutAvailabilityCopy('verification_pending', true)).toBe(
+    expect(payoutAvailabilityCopy('pending', true)).toBe(
       'Payouts are not available until verification is complete.'
     );
   });
@@ -181,7 +260,7 @@ describe('supplier verification state', () => {
       },
       true
     );
-    expect(pending.account.headline).toBe('Not verified');
+    expect(pending.account.headline).toBe('Pending');
     expect(pending.account.operational).toBe(false);
     expect(pending.account.kind).toBe('pending');
     expect(pending.account.actionLabel).toBeNull();
@@ -197,10 +276,11 @@ describe('supplier verification state', () => {
       },
       true
     );
-    expect(restricted.account.kind).toBe('restricted');
-    expect(restricted.account.actionLabel).toBe('Take action');
+    expect(restricted.account.kind).toBe('ready');
+    expect(restricted.account.actionLabel).toBeNull();
     expect(restricted.payouts.operational).toBe(false);
-    expect(restricted.payouts.kind).toBe('restricted');
+    expect(restricted.payouts.kind).toBe('closed');
+    expect(restricted.payouts.detail).toBe('Payouts are not available yet.');
   });
 
   it('colors status dots from the existing operational kind', () => {
@@ -225,7 +305,7 @@ describe('supplier verification state', () => {
     );
     expect(partnerStatusDotTone(pending.account.kind)).toBe('pending');
     expect(partnerStatusDotTone(pending.payouts.kind)).toBe('pending');
-    expect(pending.account.headline).toBe('Not verified');
+    expect(pending.account.headline).toBe('Pending');
     expect(pending.payouts.headline).toBe('Payouts not operational');
 
     const gated = supplierOperationalIndicators(verifiedAccount, false);
@@ -234,8 +314,17 @@ describe('supplier verification state', () => {
   });
 
   it('asks the supplier to continue only when verification has not started or still needs their input', () => {
-    expect(supplierOperationalIndicators({}, false).account.actionLabel).toBe('Take action');
+    expect(supplierOperationalIndicators({}, false).account.actionLabel).toBe('Start verification');
     expect(supplierOperationalIndicators({}, false).account.kind).toBe('action');
+  });
+
+  it('does not ask Stripe to onboard from a dashboard load', () => {
+    const dash = readFileSync('src/pages/supplier/SupplierDashboard.tsx', 'utf8');
+    const webhook = readFileSync('supabase/functions/stripe-webhook/index.ts', 'utf8');
+    expect(dash).toContain('SupplierVerificationCard');
+    expect(dash).not.toContain('connect-supplier-onboarding');
+    expect(dash).not.toContain('ensure_account');
+    expect(webhook).not.toContain('verification_action_required');
   });
 
   it('keeps a request for changes pending so it is not stored as a rejection', () => {

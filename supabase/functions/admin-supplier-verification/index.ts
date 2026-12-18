@@ -2258,7 +2258,7 @@ serve(async (req) => {
     if (error) return json({ error: error.message }, 500);
     if (!row) return json({ error: 'Supplier not found' }, 404);
 
-    const [identityUrl, companyRegUrl, historyRes] = await Promise.all([
+    const [identityUrl, companyRegUrl, historyRes, jobRes] = await Promise.all([
       signedUrlForPath(admin, row.identity_document_path),
       signedUrlForPath(admin, row.company_registration_document_path),
       admin
@@ -2267,6 +2267,11 @@ serve(async (req) => {
         .eq('supplier_id', supplierId)
         .order('created_at', { ascending: false })
         .limit(40),
+      admin
+        .from('supplier_onboarding_jobs')
+        .select('status, attempts, last_error, updated_at')
+        .eq('supplier_id', supplierId)
+        .maybeSingle(),
     ]);
 
     const [draftRes, agreementRes] = await Promise.all([
@@ -2317,10 +2322,53 @@ serve(async (req) => {
           : null,
       },
       reviewHistory: historyRes.error ? [] : historyRes.data ?? [],
+      onboardingJob: jobRes.error || !jobRes.data
+        ? null
+        : {
+            status: jobRes.data.status ?? null,
+            attempts: jobRes.data.attempts ?? null,
+            lastError: jobRes.data.last_error ?? null,
+            updatedAt: jobRes.data.updated_at ?? null,
+            eligibleRetry:
+              Boolean(String(row.stripe_connected_account_id ?? '').trim()) &&
+              (jobRes.data.status === 'action_required' || jobRes.data.status === 'retry'),
+          },
       representative,
       agreements,
       signedUrlExpiresInSeconds: SIGNED_URL_TTL,
     });
+  }
+
+  if (body.action === 'retry_onboarding_sync') {
+    const supplierId = body.supplierId?.trim();
+    if (!supplierId) return json({ error: 'supplierId required' }, 400);
+    const { data: profile, error: profileErr } = await admin
+      .from('supplier_profiles')
+      .select('id, stripe_connected_account_id, archived_at')
+      .eq('id', supplierId)
+      .maybeSingle();
+    if (profileErr) return json({ error: profileErr.message }, 500);
+    if (!profile) return json({ error: 'Supplier not found' }, 404);
+    if (profile.archived_at) return json({ error: 'Archived suppliers are not retried.' }, 400);
+    if (!String(profile.stripe_connected_account_id ?? '').trim()) {
+      return json({ error: 'No recipient account is on file. Retry will not create one.' }, 400);
+    }
+    const now = new Date().toISOString();
+    const { data: updated, error } = await admin
+      .from('supplier_onboarding_jobs')
+      .update({
+        status: 'queued',
+        locked_at: null,
+        next_attempt_at: now,
+        updated_at: now,
+      })
+      .eq('supplier_id', supplierId)
+      .in('status', ['action_required', 'retry'])
+      .select('supplier_id')
+      .maybeSingle();
+    if (error) return json({ error: error.message }, 500);
+    if (!updated) return json({ error: 'This synchronization job is not eligible to retry.' }, 400);
+    return json({ ok: true });
   }
 
   if (body.action === 'verification_review_history') {

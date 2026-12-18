@@ -126,6 +126,7 @@ const PartnerOnboarding = lazy(() => import('../../pages/supplier/PartnerOnboard
 const PartnerCreateListingPage = lazy(() => import('../../pages/supplier/PartnerCreateListingPage'));
 const PartnerSupportPage = lazy(() => import('../../pages/supplier/PartnerSupportPage'));
 const SupplierSettingsPages = lazy(() => import('./SupplierSettingsPages'));
+const SupplierVerificationPage = lazy(() => import('../../pages/supplier/SupplierVerificationPage'));
 
 function PartnerSectionFallback() {
   return (
@@ -373,6 +374,7 @@ export default function SupplierLayout() {
   const prevSectionRef = useRef<SupplierSection | null>(null);
   const partnerHubUserIdRef = useRef<string | null>(null);
   const partnerProfileGenRef = useRef(0);
+  const onboardingUpdatedAtRef = useRef('');
 
   const supplierEmail = typeof user?.email === 'string' ? user.email : '';
   const supplierEmailVerified = Boolean((user as { email_confirmed_at?: string | null } | null)?.email_confirmed_at);
@@ -723,6 +725,14 @@ export default function SupplierLayout() {
         fetchMyListings(uid),
       ]);
       if (gen !== partnerProfileGenRef.current) return;
+      if (
+        onboardingUpdatedAtRef.current &&
+        profile?.updated_at &&
+        profile.updated_at < onboardingUpdatedAtRef.current
+      ) {
+        return;
+      }
+      onboardingUpdatedAtRef.current = profile?.updated_at ?? onboardingUpdatedAtRef.current;
       setOnboardingListingCount(listings.length);
       const firstTour = listings.find((l) => inventoryFamilyFromListing(l) === 'tour');
       setOnboardingFirstTourListingId(firstTour?.id ?? null);
@@ -1058,14 +1068,25 @@ export default function SupplierLayout() {
     navigateSupplierUrl(PARTNER_APP_BASE);
   }, [section, onboardingProfile, onboardingProfileReady]);
 
-  // Legacy business-setup URLs still open onboarding. Verification opens the saved unified step.
   useEffect(() => {
-    if (section === 'verification') {
-      if (!onboardingProfileReady) return;
-      const href = onboardingProfile ? supplierSetupResumeHref(onboardingProfile) : null;
-      navigateSupplierUrl(href ?? `${PARTNER_APP_BASE}/settings`);
-      return;
-    }
+    if (!user?.id || !isSupabase || !supabase) return;
+    const channel = supabase
+      .channel(`supplier-profile-${user.id}`)
+      .on(
+        'postgres_changes',
+        { event: 'UPDATE', schema: 'public', table: 'supplier_profiles', filter: `id=eq.${user.id}` },
+        () => {
+          void refreshSupplierOnboardingSignals();
+        }
+      )
+      .subscribe();
+    return () => {
+      void supabase.removeChannel(channel);
+    };
+  }, [user?.id, isSupabase, refreshSupplierOnboardingSignals]);
+
+  // Legacy business-setup URLs still open onboarding.
+  useEffect(() => {
     if (section !== 'business-setup') return;
     const params = new URLSearchParams(window.location.search);
     const step = (params.get('step') ?? '').trim();
@@ -1414,7 +1435,10 @@ export default function SupplierLayout() {
                     {section === 'onboarding' && (
                       <PartnerOnboarding
                         profile={onboardingProfile}
-                        profileReady={onboardingProfileReady}
+                        profileReady={
+                          onboardingProfileReady &&
+                          !(onboardingProfile && supplierSetupResumeHref(onboardingProfile) == null)
+                        }
                         onSkip={() => handleNavigate('dashboard')}
                         onContinuePhase={continueUnifiedPhase}
                         onProfileRefresh={(next) => {
@@ -1450,14 +1474,8 @@ export default function SupplierLayout() {
                     {section === 'rental-calendar' && <SupplierRentalCalendar />}
                     {section === 'inbox' && <SupplierInbox />}
                     {/* Keep Income hub mounted during verification so return never remounts 3 blank skeletons. */}
-                    {(section === 'earnings' || section === 'verification') && (
-                      <div
-                        className={section === 'earnings' ? undefined : 'hidden'}
-                        aria-hidden={section !== 'earnings'}
-                      >
-                        <SupplierEarnings />
-                      </div>
-                    )}
+                    {section === 'earnings' && <SupplierEarnings />}
+                    {section === 'verification' && <SupplierVerificationPage profile={onboardingProfile} />}
                     {section === 'business-setup' && <BusinessSetupPage />}
                     {section === 'discounts' && <SupplierDiscountsOffers />}
                     {section === 'reviews' && <SupplierReviews />}

@@ -7,7 +7,6 @@ import { partnerStatusDotClass, type OperationalKind } from '../../lib/supplier-
 import { getSupplierBusinessProfileMissingReasons } from '../../lib/supplierOnboarding';
 import { verificationDocumentBasename } from '../../data/supabase-supplier-profile';
 import NoticeCallout from '../NoticeCallout';
-import PartnerHelpTip from './PartnerHelpTip';
 import { BUSINESS_SETTINGS_CONTENT_CLASS, InfoGrid, InfoRow, ProfileCard } from './businessProfileUi';
 
 function openWizard(step?: string) {
@@ -140,15 +139,6 @@ export default function BusinessProfileSummary(p: BusinessProfileSummaryProps) {
               {businessReview === 'rejected' ? 'Fix and resubmit' : 'Continue setup'}
             </button>
           ) : null}
-        </NoticeCallout>
-      ) : null}
-
-      {businessReview === 'pending' ? (
-        <NoticeCallout title="Under review" tone="warn">
-          <span className="inline-flex items-center gap-1.5">
-            Details are submitted — not yet verified. You can draft listings while you wait.
-            <PartnerHelpTip label="About under review">{PARTNER_HELP.underReview}</PartnerHelpTip>
-          </span>
         </NoticeCallout>
       ) : null}
 

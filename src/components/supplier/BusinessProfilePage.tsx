@@ -543,8 +543,12 @@ export default function BusinessProfilePage(p: BusinessProfilePageProps) {
           verificationStatusKey={verificationProfile ? verification.status : 'loading'}
           accountKind={verificationProfile ? operations.account.kind : null}
           payoutKind={verificationProfile ? operations.payouts.kind : null}
-          payoutHeadline={verificationProfile ? operations.payouts.headline : ''}
-          payoutDetail={verificationProfile ? operations.payouts.detail : ''}
+          payoutHeadline={
+            verificationProfile && verification.status === 'verified' ? operations.payouts.headline : ''
+          }
+          payoutDetail={
+            verificationProfile && verification.status === 'verified' ? operations.payouts.detail : ''
+          }
           bankLabel={verificationProfile ? supplierBankAccountCopy(verificationProfile).label : 'Checking'}
           showLegacyBic={Boolean(p.payoutBic.trim())}
           continueVerification={verificationProfile ? operations.account.actionLabel : null}

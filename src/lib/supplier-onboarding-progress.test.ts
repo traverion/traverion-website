@@ -112,10 +112,7 @@ describe('supplier onboarding progress', () => {
       verification_submitted_at: '2026-11-22T00:00:00.000Z',
       company_legal_name: 'Example Oy',
     };
-    expect(partnerOnboardingPresence(pending)).toMatchObject({
-      kind: 'pending',
-      title: 'Not verified',
-    });
+    expect(partnerOnboardingPresence(pending)).toEqual({ kind: 'clear' });
     expect(partnerOnboardingPresence({
       verification_status: 'verified',
       company_legal_name: 'Example Oy',
@@ -249,7 +246,7 @@ describe('supplier onboarding progress', () => {
           'identity.attestations.terms_of_service.account.ip',
         ],
       })
-    ).toBe('/partner/onboarding?phase=status&screen=status');
+    ).toBeNull();
     expect(
       supplierSetupResumeHref({
         verification_status: 'verified',
