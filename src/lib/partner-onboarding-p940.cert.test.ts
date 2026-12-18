@@ -24,7 +24,9 @@ describe('P9.40 unified supplier onboarding cert', () => {
   it('wires Finish setup hub into phase routing', () => {
     const layout = read('components/supplier/SupplierLayout.tsx');
     const hub = read('pages/supplier/PartnerOnboarding.tsx');
-    expect(hub).toContain('UNIFIED_SETUP_SCREENS');
+    const model = read('lib/partner-unified-setup.ts');
+    expect(model).toContain('UNIFIED_SETUP_SCREENS');
+    expect(hub).toContain('SupplierOnboardingFlow');
     expect(hub).toContain('partner-unified-setup-shell');
     expect(layout).toContain('continueUnifiedPhase');
     expect(layout).toContain('onboarding?phase=');
@@ -54,8 +56,12 @@ describe('P9.40 unified supplier onboarding cert', () => {
 
   it('routes dashboard action items into the unified flow', () => {
     const dash = read('pages/supplier/SupplierDashboard.tsx');
-    expect(dash).toContain('onboarding?phase=documents');
-    expect(dash).toContain('onboarding?phase=representative');
+    const progress = read('lib/supplier-onboarding-progress.ts');
+    expect(dash).toContain('SupplierVerificationCard');
+    expect(dash).toContain('supplierSetupResumeHref');
+    expect(dash).not.toContain('onboarding?phase=documents');
+    expect(dash).not.toContain('onboarding?phase=representative');
     expect(dash).not.toContain('business-profile#company');
+    expect(progress).toContain('onboarding?phase=${phase}&screen=${next}');
   });
 });

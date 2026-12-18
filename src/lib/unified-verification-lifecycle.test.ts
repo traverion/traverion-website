@@ -143,12 +143,28 @@ describe('unified supplier verification lifecycle', () => {
     expect(admin).toContain('stripeRecipientVerificationBlockers');
   });
 
-  it('synchronizes Stripe updates without approving the supplier', () => {
-    const sync = webhook.slice(webhook.indexOf("event.type === 'account.updated'"), webhook.indexOf('dueNow'));
+  it('synchronizes Stripe updates without approving or downgrading the supplier', () => {
+    const sync = webhook.slice(webhook.indexOf('let mirror = mirrorConnectAccount'), webhook.indexOf('dueNow'));
     expect(sync).toContain('applyAuthoritativeV2Status');
-    expect(sync).toContain('.update(');
-    expect(sync).not.toContain("verification_status: 'verified'");
-    expect(sync).not.toContain('verification_status:');
+    expect(sync).toContain('.update({ ...mirror, connect_last_synced_at:');
+    expect(sync).not.toContain('verification_status');
     expect(sync).toContain('stale_connect_event');
+    const closure = webhook.slice(
+      webhook.indexOf("event.type === 'v2.core.account.closed'"),
+      webhook.indexOf('closed_account_retained')
+    );
+    expect(closure).toContain('verification_status: supplier.verification_status ?? null');
+    expect(closure).not.toContain("verification_status: 'verified'");
+    expect(closure).not.toContain("verification_status: 'pending'");
+    const patch = readFileSync(resolve(root, 'supabase/functions/_shared/accounts-v2-webhook.ts'), 'utf8');
+    const patchBody = patch.slice(patch.indexOf('export function closedConnectPatch'), patch.indexOf('export function mirrorRetainsClosedAccount'));
+    expect(patchBody).not.toContain('verification_status');
+    expect(webhook).not.toContain('verification_action_required');
+    const notify = readFileSync(resolve(root, 'supabase/functions/notify-supplier-event/index.ts'), 'utf8');
+    const handler = notify.indexOf('const payload = (await req.json())');
+    const guard = notify.indexOf("reason: 'staff_correction_only'", handler);
+    expect(handler).toBeGreaterThan(0);
+    expect(guard).toBeGreaterThan(handler);
+    expect(notify.slice(handler, guard)).toContain("payload.eventType === 'verification_action_required'");
   });
 });

@@ -777,6 +777,12 @@ const handler = async (req: Request): Promise<Response> => {
       return json({ success: false, error: 'Missing supplierId/eventType' }, 400);
     }
 
+    // Stripe requirement lists are an admin record. They must not email the supplier.
+    // A staff correction uses the review decision mail, not this event.
+    if (payload.eventType === 'verification_action_required') {
+      return json({ success: true, skipped: true, reason: 'staff_correction_only', notified: 0 });
+    }
+
     // Payout-ready mail is not a supplier-invoked event. Service role only,
     // and only after Stripe capability plus Traverion money gates are open.
     if (
