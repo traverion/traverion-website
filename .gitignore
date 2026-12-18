@@ -87,6 +87,7 @@ jspm_packages/
 tmp/
 temp/
 .vercel
+.vercel-production-backup
 
 # Local staging cert secrets (project passwords, DB URLs)
 .local/
@@ -104,3 +105,4 @@ vite.config.ts.timestamp-*.mjs
 scripts/.cert-*-report.json
 
 .tmp/
+.env*
