@@ -119,6 +119,7 @@ export default function StayBookingConfirm({ stay, initial, onBackToListing }: P
     party,
     discounts,
     todayIso: experienceTodayIso,
+    roomTypeId: initial.roomTypeId ?? null,
   });
   const quoteOk = stayQuote.ok === true;
 
@@ -269,6 +270,7 @@ export default function StayBookingConfirm({ stay, initial, onBackToListing }: P
     children: party.children,
     infants: party.infants,
     paymentCancelled: false,
+    ...(initial.roomTypeId ? { roomTypeId: initial.roomTypeId } : {}),
   });
 
   const startPayment = async () => {
@@ -342,6 +344,7 @@ export default function StayBookingConfirm({ stay, initial, onBackToListing }: P
       customerPhone: guestPhone.trim() || undefined,
       currency: stayQuote.currency,
       expectedTotal: stayQuote.totalAmount,
+      bookingOptionId: stayQuote.optionId ?? undefined,
       checkoutConsentAccepted: true,
       successPath: '/booking-confirmed',
       cancelPath,

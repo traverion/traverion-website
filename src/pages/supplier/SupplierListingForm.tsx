@@ -5098,7 +5098,7 @@ export default function SupplierListingForm({
                               const ok = await askConfirm({
                                 title: 'Switch to one accommodation?',
                                 description:
-                                  'Room drafts stay saved. Guests would book this as a single property, and several room types cannot be published yet.',
+                                  'Room drafts stay saved. Guests would book this as one accommodation, using the property price rather than each room type.',
                                 confirmLabel: 'Switch',
                                 destructive: true,
                               });

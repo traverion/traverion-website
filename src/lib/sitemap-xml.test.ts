@@ -26,7 +26,7 @@ describe('sitemap-xml', () => {
     ).toBe('/rentals/r1');
   });
 
-  it('excludes drafts, packages, experiences, and multi-unit stays', () => {
+  it('excludes drafts, packages, and experiences, and indexes a published multi-room stay', () => {
     expect(sitemapPathForListing({ id: 'd1', status: 'draft' })).toBeNull();
     expect(
       sitemapPathForListing({
@@ -48,7 +48,7 @@ describe('sitemap-xml', () => {
         status: 'published',
         listing_extras: { inventoryFamily: 'stay', stay: { accommodationMode: 'multi' } },
       })
-    ).toBeNull();
+    ).toBe('/stays/m1');
   });
 
   it('Phase 1261: excludes tours whose every schedule season has ended', () => {

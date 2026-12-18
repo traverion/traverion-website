@@ -32,6 +32,12 @@ import {
   TRAVERION_DEPARTURE_TIMEZONE,
   wallTimeInZoneToUtcMs,
 } from './tour-departure-cutoff';
+import { STAY_MULTI_QUOTE_ERROR } from './stay-accommodation';
+import {
+  bookableStayRoomTypes,
+  stayRoomInventoryDecision,
+  type StayRoomReservation,
+} from './stay-room-inventory';
 
 /** Calendar “today” for quote past-date gates — listing departure TZ, not browser/UTC. */
 export function experienceTodayIsoForListing(
@@ -650,6 +656,8 @@ export type StayQuoteOk = {
   guestBreakdown?: StayGuestBreakdownRow[];
   checkIn: string;
   checkOut: string;
+  /** Room type charged for a multi-room stay. Absent on a whole-property stay. */
+  optionId?: string | null;
 };
 
 export type StayQuoteResult = StayQuoteOk | BookingQuoteErr;
@@ -674,6 +682,10 @@ export function quoteStayNights(input: {
   discounts?: ListingDiscount[];
   todayIso?: string;
   nowMs?: number;
+  /** Required when the property lists several room types. */
+  roomTypeId?: string | null;
+  /** Overlapping reservations of the selected room type. Checkout also locks these in SQL. */
+  roomReservations?: readonly StayRoomReservation[] | null;
 }): StayQuoteResult {
   if (!isListingBookable(input.tour.status)) {
     return { ok: false, code: 'unpublished', error: 'This stay is not available to book.' };
@@ -685,8 +697,34 @@ export function quoteStayNights(input: {
   const today =
     input.todayIso ?? experienceTodayIsoForListing(extras.departureTimezone, input.nowMs ?? Date.now());
   const stay = extras.stay;
+  let maxGuestsRaw = stay?.maxGuests;
+  let nightlyRaw = stay?.nightlyPriceUsd;
+  let minNightsRaw = stay?.minNights;
+  let selectedRoom: ReturnType<typeof bookableStayRoomTypes>[number] | null = null;
   if (stay?.accommodationMode === 'multi') {
-    return { ok: false, code: 'inventory', error: 'This property is not available to book yet.' };
+    const rooms = bookableStayRoomTypes(
+      (stay.options ?? []).map((option) => ({
+        id: option.id,
+        name: option.name,
+        quantity: option.quantity,
+        maxGuests: option.maxGuests ?? 0,
+        nightlyPrice: option.nightlyPrice ?? 0,
+        minNights: option.minNights,
+        archived: option.archived,
+      })),
+    );
+    if (rooms.length === 0) {
+      return { ok: false, code: 'inventory', error: STAY_MULTI_QUOTE_ERROR };
+    }
+    const requested = (input.roomTypeId ?? '').trim();
+    const room = rooms.find((row) => row.id === requested) ?? null;
+    if (!room) {
+      return { ok: false, code: 'inventory', error: 'Choose a room type.' };
+    }
+    selectedRoom = room;
+    maxGuestsRaw = room.maxGuests;
+    nightlyRaw = room.nightlyPrice;
+    minNightsRaw = room.minNights ?? stay.minNights;
   }
   const checkIn = (input.checkIn ?? '').trim();
   const checkOut = (input.checkOut ?? '').trim();
@@ -708,14 +746,14 @@ export function quoteStayNights(input: {
     };
   }
   // Phase 1217: unknown maxGuests → fail closed (no invent-99; StayDetails 1216 parity).
-  if (typeof stay?.maxGuests !== 'number' || !Number.isFinite(stay.maxGuests) || stay.maxGuests < 1) {
+  if (typeof maxGuestsRaw !== 'number' || !Number.isFinite(maxGuestsRaw) || maxGuestsRaw < 1) {
     return { ok: false, code: 'party', error: 'Guest capacity is unavailable for this stay.' };
   }
-  const maxGuests = Math.floor(stay.maxGuests);
+  const maxGuests = Math.floor(maxGuestsRaw);
   let guests = Number(input.guests);
   let guestBreakdown: StayGuestBreakdownRow[] | undefined = undefined;
   if (input.party) {
-    const checked = validateStayGuestParty(input.party, stay.guestPolicy, maxGuests);
+    const checked = validateStayGuestParty(input.party, stay?.guestPolicy, maxGuests);
     if (!checked.ok) return { ok: false, code: 'party', error: checked.error };
     guests = checked.counted;
     guestBreakdown = checked.breakdown;
@@ -724,9 +762,22 @@ export function quoteStayNights(input: {
   } else if (guests > maxGuests) {
     return { ok: false, code: 'party', error: `This stay allows up to ${maxGuests} guests.` };
   }
+  if (selectedRoom) {
+    const held = stayRoomInventoryDecision({
+      room: selectedRoom,
+      checkIn,
+      checkOut,
+      guests,
+      reservations: input.roomReservations,
+    });
+    if (!held.ok) {
+      const code = held.code === 'party' ? 'party' : held.code === 'dates' ? 'bad_date' : 'inventory';
+      return { ok: false, code, error: held.error };
+    }
+  }
   const nightly =
-    stay?.nightlyPriceUsd && stay.nightlyPriceUsd > 0
-      ? stay.nightlyPriceUsd
+    typeof nightlyRaw === 'number' && nightlyRaw > 0
+      ? nightlyRaw
       : Number(input.tour.price?.startingFrom ?? 0);
   if (!(nightly > 0)) {
     return { ok: false, code: 'price', error: 'This stay does not have a nightly price yet.' };
@@ -735,7 +786,7 @@ export function quoteStayNights(input: {
     checkIn,
     nights,
     baseNightly: nightly,
-    baseMinNights: stay?.minNights && stay.minNights >= 1 ? stay.minNights : 1,
+    baseMinNights: typeof minNightsRaw === 'number' && minNightsRaw >= 1 ? minNightsRaw : 1,
     baseCleaningFee: stay?.cleaningFeeUsd ?? null,
     availabilityMode: stay?.availabilityMode,
     seasons: stay?.seasons,
@@ -830,6 +881,7 @@ export function quoteStayNights(input: {
     guestBreakdown,
     checkIn,
     checkOut,
+    optionId: selectedRoom?.id ?? null,
   };
 }
 

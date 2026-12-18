@@ -31,6 +31,7 @@ import { LISTING_SELF_BOOK_BLOCKED, LISTING_SELF_BOOK_CHECK_FAILED, viewerIsList
 import { trackListingTraffic } from '../lib/listing-traffic';
 import { scrubListingBookingSelectionFromLocation } from '../lib/listing-booking-fresh';
 import { quoteStayNights, stayQuotePriceLines, experienceTodayIsoForListing } from '../lib/booking-quote';
+import { bookableStayRoomTypes } from '../lib/stay-room-inventory';
 import { stayCheckInStillBookable } from '../lib/stay-cutoff';
 import { fetchDiscountsByListingIds, type ListingDiscount } from '../data/supabase-discounts';
 import { stayDateRangesOverlap, occupiedNightsFromStayRanges, nightsOccupiedByStay } from '../lib/stayOccupancy';
@@ -129,6 +130,10 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
   const [error, setError] = useState<string | null>(null);
   /** Phase 1731: review-only PDP when draft stay is hidden from traveler SELECT. */
   const [reviewOnlyAccess, setReviewOnlyAccess] = useState(false);
+  const [roomTypeId, setRoomTypeId] = useState(() => {
+    if (typeof window === 'undefined') return '';
+    return new URLSearchParams(window.location.search).get('room')?.trim() ?? '';
+  });
   const [checkIn, setCheckIn] = useState('');
   const [checkOut, setCheckOut] = useState('');
   const [bookingClockMs, setBookingClockMs] = useState(() => Date.now());
@@ -529,6 +534,17 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
     }
   }, [checkIn, checkInClosed, checkoutFromUrl]);
 
+  const bookableRooms = bookableStayRoomTypes(
+    (s?.options ?? []).map((option) => ({
+      id: option.id,
+      name: option.name,
+      quantity: option.quantity,
+      maxGuests: option.maxGuests ?? 0,
+      nightlyPrice: option.nightlyPrice ?? 0,
+      minNights: option.minNights,
+      archived: option.archived,
+    })),
+  );
   const stayQuote = stay
     ? quoteStayNights({
         tour: stay,
@@ -540,6 +556,7 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
         discounts: stayDiscounts,
         todayIso: experienceTodayIso,
         nowMs: bookingClockMs,
+        roomTypeId: roomTypeId || null,
       })
     : null;
   const nightly = stayQuote?.ok ? stayQuote.nightlyPrice : s?.nightlyPriceUsd && s.nightlyPriceUsd > 0 ? s.nightlyPriceUsd : stay?.price.startingFrom ?? 0;
@@ -761,11 +778,12 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
       children: party.children,
       infants: party.infants,
       paymentCancelled: false,
+      ...(roomTypeId ? { roomTypeId } : {}),
     };
     const href = buildStayCheckoutHref(stay.id, state);
     window.history.pushState({}, '', href);
     setLocationSearch(window.location.search);
-  }, [stay, stayQuote, party.adults, party.children, party.infants]);
+  }, [stay, stayQuote, party.adults, party.children, party.infants, roomTypeId]);
 
   const openStayBookingConfirm = () => {
     if (!stay || !stayQuote?.ok) {
@@ -962,8 +980,25 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
         </div>
 
         <header>
-          {s?.accommodationMode === 'multi' ? (
+          {s?.accommodationMode === 'multi' && bookableRooms.length === 0 ? (
             <p className="mb-2 text-sm text-[#475569]">Room types for this property are not open for booking yet.</p>
+          ) : null}
+          {s?.accommodationMode === 'multi' && bookableRooms.length > 0 ? (
+            <label className="mb-3 block max-w-md">
+              <span className="mb-1 block text-sm font-medium text-[#111827]">Room type</span>
+              <select
+                className="w-full rounded-lg border border-black/10 bg-white px-3 py-2 text-sm text-[#111827]"
+                value={roomTypeId}
+                onChange={(event) => setRoomTypeId(event.target.value)}
+              >
+                <option value="">Choose a room type</option>
+                {bookableRooms.map((room) => (
+                  <option key={room.id} value={room.id}>
+                    {room.name?.trim() || 'Room'} · up to {room.maxGuests} guests · {room.quantity} available
+                  </option>
+                ))}
+              </select>
+            </label>
           ) : null}
           <h1 className="tv-tour-title font-sans tracking-tight text-[#111827] break-words [overflow-wrap:anywhere]">
             {stay.title}

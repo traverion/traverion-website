@@ -33,6 +33,7 @@ import { activeStayOptions } from './stay-options';
 import { rentalPublishBlockers } from './rental-onboarding';
 import { emptyRentalDetails, normalizeRentalDetails } from './rental-details';
 import { listingPersistedPhotoCount } from './listingPhotoGrid';
+import { stayMultiRoomPublishBlocker } from './stay-room-inventory';
 
 function optionPublishIssues(
   o: ListingBookingOption,
@@ -154,11 +155,17 @@ export function getListingPublishBlockers(
   const price = listing.price?.startingFrom;
   if (isStay) {
     const stay = listing.listingExtras?.stay;
-    if (stay?.accommodationMode === 'multi') {
-      out.push(
-        'Several room types can be saved as a draft. Booking more than one accommodation is not available yet, so this property cannot be published.'
-      );
-    }
+    const multiRoomBlock = stayMultiRoomPublishBlocker({
+      accommodationMode: stay?.accommodationMode,
+      options: (stay?.options ?? []).map((option) => ({
+        id: option.id,
+        quantity: option.quantity,
+        maxGuests: option.maxGuests ?? 0,
+        nightlyPrice: option.nightlyPrice ?? 0,
+        archived: option.archived,
+      })),
+    });
+    if (multiRoomBlock) out.push(multiRoomBlock);
     const nightly = stay?.nightlyPriceUsd ?? (typeof price === 'number' ? price : 0);
     if (stay?.accommodationMode !== 'multi' && (typeof nightly !== 'number' || nightly <= 0)) {
       out.push('Set a nightly price greater than zero.');

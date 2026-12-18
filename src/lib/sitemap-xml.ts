@@ -44,25 +44,12 @@ function familyFromExtras(extras: unknown): string | null {
   return typeof raw === 'string' ? raw : null;
 }
 
-/** Multi-unit stays are not a public product. Keep them out of the sitemap. */
-function stayAccommodationMode(extras: unknown): string | null {
-  if (!extras || typeof extras !== 'object' || Array.isArray(extras)) return null;
-  const record = extras as { accommodationMode?: unknown; stay?: { accommodationMode?: unknown } };
-  const nested = record.stay?.accommodationMode;
-  const top = record.accommodationMode;
-  const mode = typeof nested === 'string' ? nested : top;
-  return typeof mode === 'string' ? mode : null;
-}
-
-/** Tour or stay path for a published traveler-catalog listing; null if not indexable. */
+/** Tour, stay, or rental path for a published traveler-catalog listing; null if not indexable. */
 export function sitemapPathForListing(row: SitemapListingRow, todayIso?: string): string | null {
   if ((row.status ?? '').trim().toLowerCase() !== 'published') return null;
   if (row.is_holiday_package) return null;
   const family = familyFromExtras(row.listing_extras) ?? 'tour';
-  if (family === 'stay') {
-    if (stayAccommodationMode(row.listing_extras) === 'multi') return null;
-    return `/stays/${row.id}`;
-  }
+  if (family === 'stay') return `/stays/${row.id}`;
   if (family === 'rental') return `/rentals/${row.id}`;
   if (family === 'tour') {
     // Phase 1261: do not index tours whose every season has already ended.

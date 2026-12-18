@@ -841,6 +841,8 @@ serve(async (req) => {
         rentalOpsStatus: 'awaiting_pickup',
         cancellationPreset: cancellationPreset || null,
         cancellationLabel: cancellationCopy[cancellationPreset] ?? null,
+        departureTimezone:
+          typeof listingExtrasObj.departureTimezone === 'string' ? listingExtrasObj.departureTimezone : null,
         depositAmountMinor,
         depositDisclosure: rentalQuote.depositDisclosure,
         priceBreakdown: {

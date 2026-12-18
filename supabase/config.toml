@@ -5,6 +5,9 @@
 [functions.admin-supplier-verification]
 verify_jwt = false
 
+[functions.admin-stripe-reconcile]
+verify_jwt = false
+
 [functions.notify-staff-verification-queue]
 verify_jwt = false
 

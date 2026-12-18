@@ -13,6 +13,8 @@ export type StayCheckoutState = {
   children: number;
   infants: number;
   paymentCancelled: boolean;
+  /** Selected room type for a multi-room stay. Omitted for a whole-property stay. */
+  roomTypeId?: string;
 };
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -42,7 +44,16 @@ export function parseStayCheckoutSearch(
   const children = clampGuests(params.get('children'), 0);
   const infants = clampGuests(params.get('infants'), 0);
   const paymentCancelled = (params.get(STAY_CHECKOUT_PAYMENT) ?? '').trim().toLowerCase() === 'cancelled';
-  return { checkIn, checkOut, adults, children, infants, paymentCancelled };
+  const roomTypeId = (params.get('room') ?? '').trim();
+  return {
+    checkIn,
+    checkOut,
+    adults,
+    children,
+    infants,
+    paymentCancelled,
+    ...(roomTypeId ? { roomTypeId } : {}),
+  };
 }
 
 export function applyStayCheckoutSearch(params: URLSearchParams, state: StayCheckoutState): URLSearchParams {
@@ -59,6 +70,9 @@ export function applyStayCheckoutSearch(params: URLSearchParams, state: StayChec
   next.delete('checkout');
   if (state.paymentCancelled) next.set(STAY_CHECKOUT_PAYMENT, 'cancelled');
   else next.delete(STAY_CHECKOUT_PAYMENT);
+  const roomTypeId = (state.roomTypeId ?? '').trim();
+  if (roomTypeId) next.set('room', roomTypeId);
+  else next.delete('room');
   return next;
 }
 

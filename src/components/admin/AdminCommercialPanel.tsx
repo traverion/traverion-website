@@ -7,6 +7,7 @@ import { COMMERCIAL_PLANS, formatBpsAsPercent, fromMinorUnits } from '../../lib/
 import NoticeCallout from '../NoticeCallout';
 import EmptyState from '../EmptyState';
 import ConfirmDialog from '../feedback/ConfirmDialog';
+import AdminStripeDiscrepancySection from './AdminStripeDiscrepancySection';
 
 type TermsRow = {
   id: string;
@@ -704,6 +705,8 @@ export default function AdminCommercialPanel() {
           ) : null}
         </div>
       ) : null}
+
+      <AdminStripeDiscrepancySection />
 
       <div className="tv-card p-4 sm:p-5">
         <div className="flex items-start gap-3 mb-3">

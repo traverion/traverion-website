@@ -1,4 +1,4 @@
-/** Draft accommodation shape. Multi-unit stays are not bookable until inventory can reserve each unit type. */
+/** Draft accommodation shape. Multi-room stays book one room type at a time. */
 
 export type StayAccommodationMode = 'single' | 'multi';
 

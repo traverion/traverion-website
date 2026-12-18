@@ -291,6 +291,12 @@ describe('publishBlockerListingWizardStep', () => {
     ).toBe(4);
     expect(
       publishBlockerListingWizardStep(
+        'Publishing several room types requires each listed room to have a price, guest capacity, and at least one bookable unit.',
+        true
+      )
+    ).toBe(4);
+    expect(
+      publishBlockerListingWizardStep(
         'Add the check-in address guests need after they book (street / building / entry).',
         true
       )
@@ -334,6 +340,58 @@ describe('stay exterior camera publish gate', () => {
       },
     },
   } as TourPackage;
+
+  it('requires a complete room type before a multi-room stay can be published', () => {
+    const incomplete = {
+      ...baseStay,
+      listingExtras: {
+        ...baseStay.listingExtras,
+        stay: {
+          ...baseStay.listingExtras!.stay!,
+          accommodationMode: 'multi' as const,
+          options: [],
+        },
+      },
+    } as TourPackage;
+    expect(getListingPublishBlockers(incomplete).some((b) => /each listed room/i.test(b))).toBe(true);
+
+    const ready = {
+      ...baseStay,
+      listingExtras: {
+        ...baseStay.listingExtras,
+        stay: {
+          ...baseStay.listingExtras!.stay!,
+          cameraLocation: 'Outside the main entrance',
+          accommodationMode: 'multi' as const,
+          options: [
+            {
+              id: 'double',
+              name: 'Double',
+              description: '',
+              propertyType: 'Room',
+              maxGuests: 2,
+              bedrooms: 1,
+              bathrooms: 1,
+              bedMix: {},
+              sleepingAreas: [],
+              cutoffMinutes: null,
+              beds: 1,
+              quantity: 2,
+              nightlyPrice: 90,
+              cleaningFee: null,
+              minNights: 1,
+              availabilityMode: 'open' as const,
+              schedules: [],
+              archived: false,
+            },
+          ],
+        },
+      },
+    } as TourPackage;
+    const blockers = getListingPublishBlockers(ready);
+    expect(blockers.some((b) => /each listed room/i.test(b))).toBe(false);
+    expect(blockers.some((b) => /not available yet/i.test(b))).toBe(false);
+  });
 
   it('blocks publish when an exterior camera is on without a location', () => {
     const blockers = getListingPublishBlockers(baseStay);

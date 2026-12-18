@@ -20,6 +20,12 @@ import { normalizeStaySeasons, quoteStayLodging, stayNightDates } from './stay-s
 import { resolveStayLodgingWithOffers } from './stay-offer-pricing.ts';
 import { validateStayGuestParty, type StayGuestParty } from './stay-guest-party.ts';
 import { priceStayAddOns, stayChargeLines, type StayExtraSelection } from './stay-price.ts';
+import {
+  bookableStayRoomTypes,
+  stayRoomInventoryDecision,
+  type StayRoomReservation,
+  type StayRoomType,
+} from './stay-room-inventory.ts';
 
 /** Calendar “today” for quote past-date gates — listing departure TZ, not UTC. */
 function experienceTodayIsoForListing(departureTimezone: unknown, nowMs: number = Date.now()): string {
@@ -295,6 +301,31 @@ function nightsBetween(checkIn: string, checkOut: string): number | null {
   return n >= 1 ? n : null;
 }
 
+function parseStayRoomOptions(raw: unknown): StayRoomType[] {
+  if (!Array.isArray(raw)) return [];
+  const out: StayRoomType[] = [];
+  for (const row of raw) {
+    if (!row || typeof row !== 'object') continue;
+    const rec = row as Record<string, unknown>;
+    const id = typeof rec.id === 'string' ? rec.id.trim() : '';
+    if (!id) continue;
+    const quantity = Number(rec.quantity);
+    const maxGuests = Number(rec.maxGuests);
+    const nightlyPrice = Number(rec.nightlyPrice);
+    const minNights = Number(rec.minNights);
+    out.push({
+      id,
+      name: typeof rec.name === 'string' ? rec.name : undefined,
+      quantity: Number.isFinite(quantity) ? Math.floor(quantity) : 0,
+      maxGuests: Number.isFinite(maxGuests) ? Math.floor(maxGuests) : 0,
+      nightlyPrice: Number.isFinite(nightlyPrice) ? nightlyPrice : 0,
+      minNights: Number.isFinite(minNights) && minNights >= 1 ? Math.floor(minNights) : undefined,
+      archived: rec.archived === true,
+    });
+  }
+  return out;
+}
+
 function quoteStayListing(input: {
   listing: ListingQuoteRow;
   checkIn: string;
@@ -306,14 +337,30 @@ function quoteStayListing(input: {
   today: string;
   nowMs?: number;
   timeZone?: string;
+  roomTypeId?: string | null;
+  roomReservations?: readonly StayRoomReservation[] | null;
 }): QuoteOk | QuoteErr {
   const extras =
     input.listing.listing_extras && typeof input.listing.listing_extras === 'object'
       ? (input.listing.listing_extras as { stay?: Record<string, unknown> })
       : null;
   const stay = extras?.stay ?? {};
+  let maxGuestsSource: unknown = stay.maxGuests;
+  let nightlySource: unknown = stay.nightlyPriceUsd;
+  let minNightsSource: unknown = stay.minNights;
+  let selectedRoom: StayRoomType | null = null;
   if (stay.accommodationMode === 'multi') {
-    return { ok: false, error: 'This property is not available to book yet.' };
+    const rooms = bookableStayRoomTypes(parseStayRoomOptions(stay.options));
+    if (rooms.length === 0) {
+      return { ok: false, error: 'This property is not available to book yet.' };
+    }
+    const requested = (input.roomTypeId ?? '').trim();
+    const room = rooms.find((row) => row.id === requested) ?? null;
+    if (!room) return { ok: false, error: 'Choose a room type.' };
+    selectedRoom = room;
+    maxGuestsSource = room.maxGuests;
+    nightlySource = room.nightlyPrice;
+    minNightsSource = room.minNights ?? stay.minNights;
   }
   if (!ISO_DATE.test(input.checkIn) || !ISO_DATE.test(input.checkOut)) {
     return { ok: false, error: 'Choose valid check-in and check-out dates.' };
@@ -329,10 +376,10 @@ function quoteStayListing(input: {
     };
   }
   // Phase 1217: unknown maxGuests → fail closed (no invent-99; StayDetails 1216 parity).
-  if (typeof stay.maxGuests !== 'number' || !Number.isFinite(stay.maxGuests) || stay.maxGuests < 1) {
+  if (typeof maxGuestsSource !== 'number' || !Number.isFinite(maxGuestsSource) || maxGuestsSource < 1) {
     return { ok: false, error: 'Guest capacity is unavailable for this stay.' };
   }
-  const maxGuests = Math.floor(stay.maxGuests);
+  const maxGuests = Math.floor(maxGuestsSource);
   let guests = Number(input.guests);
   let guestBreakdown: QuoteOk['guestBreakdown'] = undefined;
   if (input.party) {
@@ -345,16 +392,26 @@ function quoteStayListing(input: {
   } else if (guests > maxGuests) {
     return { ok: false, error: `This stay allows up to ${maxGuests} guests.` };
   }
+  if (selectedRoom) {
+    const held = stayRoomInventoryDecision({
+      room: selectedRoom,
+      checkIn: input.checkIn,
+      checkOut: input.checkOut,
+      guests,
+      reservations: input.roomReservations,
+    });
+    if (!held.ok) return { ok: false, error: held.error };
+  }
   const nightly =
-    typeof stay.nightlyPriceUsd === 'number' && stay.nightlyPriceUsd > 0
-      ? stay.nightlyPriceUsd
+    typeof nightlySource === 'number' && nightlySource > 0
+      ? nightlySource
       : Number(input.listing.price_starting_from ?? 0);
   if (!(nightly > 0)) return { ok: false, error: 'This stay does not have a nightly price yet.' };
   const lodging = quoteStayLodging({
     checkIn: input.checkIn,
     nights,
     baseNightly: nightly,
-    baseMinNights: typeof stay.minNights === 'number' && stay.minNights >= 1 ? stay.minNights : 1,
+    baseMinNights: typeof minNightsSource === 'number' && minNightsSource >= 1 ? minNightsSource : 1,
     // Parity with src/lib/booking-quote.ts quoteStayNights — listing cleaning when season omits it.
     baseCleaningFee: typeof stay.cleaningFeeUsd === 'number' ? stay.cleaningFeeUsd : null,
     availabilityMode: stay.availabilityMode === 'scheduled' ? 'scheduled' : 'open',
@@ -443,7 +500,7 @@ function quoteStayListing(input: {
     totalAmount: money(resolved.lodging + cleaningFee + addOns.extraGuestFee + extraSum - resolved.discount),
     cleaningFee,
     lodgingAmount: resolved.lodging,
-    optionId: null,
+    optionId: selectedRoom?.id ?? null,
     optionLabel: `${nights} night${nights === 1 ? '' : 's'}`,
     nights,
     guests,
@@ -1108,6 +1165,8 @@ export function quoteListingBooking(input: {
   checkoutDate?: string | null;
   stayParty?: StayGuestParty | null;
   stayExtras?: StayExtraSelection[] | null;
+  /** Occupying reservations for the selected stay room type. */
+  stayRoomReservations?: readonly StayRoomReservation[] | null;
   participantMix?: Record<string, number> | null;
   startTime?: string | null;
   nowMs?: number;
@@ -1161,6 +1220,8 @@ export function quoteListingBooking(input: {
       today,
       nowMs,
       timeZone: departureTimezone,
+      roomTypeId: input.bookingOptionId,
+      roomReservations: input.stayRoomReservations,
     });
   }
   if (!ISO_DATE.test(date)) return { ok: false, error: 'Choose a valid date.' };
