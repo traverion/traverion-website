@@ -3,9 +3,16 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   balanceDecision,
+  balanceFailureIsZeroProof,
   closePlan,
   closureConfirmed,
+  closureEventFacts,
+  historicalZeroBalanceEvidence,
+  manualClosureAttestation,
   publicStripeFailure,
+  reconcileClosedDecision,
+  resetPreflightOk,
+  resetRecoveryDecision,
   resetRequestDecision,
   resetSafetyDecision,
   supplierAccountMatches,
@@ -122,6 +129,148 @@ describe('supplier account reset decisions', () => {
     expect(resetFn).not.toContain('enqueueTransactionalEmail');
     expect(resetFn).toContain("app_metadata?.role !== 'admin'");
     expect(resetFn).not.toMatch(/POST',\s*'\/v2\/core\/accounts'/);
+  });
+
+  const closureAt = '2026-12-17T18:32:58.000Z';
+  const eventId = 'evt_65Vx7RQ444PMbgy977u16UOvmNK3DGH74TFmUOX16ngRHE';
+  const matchingEvent = {
+    id: eventId,
+    type: 'v2.core.account.closed',
+    livemode: true,
+    created: closureAt,
+    relatedAccountId: accountId,
+    balances: null,
+  };
+
+  it('does not treat a closed account or an inaccessible balance as zero', () => {
+    expect(balanceFailureIsZeroProof('account_invalid', true)).toBe(false);
+    expect(balanceFailureIsZeroProof(null, true)).toBe(false);
+    expect(resetPreflightOk({ safetyOk: true, planBlocked: false, balanceOk: false })).toBe(false);
+    expect(balanceDecision(null).ok).toBe(false);
+    expect(closureEventFacts({ id: eventId, type: 'v2.core.account.closed', closed: true }).balances).toBeNull();
+  });
+
+  it('accepts only explicit zero balances tied to the closure event and account', () => {
+    expect(historicalZeroBalanceEvidence({
+      expectedAccountId: accountId,
+      expectedEventId: eventId,
+      event: matchingEvent,
+      probes: [{
+        source: 'v1_balance',
+        accountId,
+        retrievedAt: new Date().toISOString(),
+        requestId: 'req_now',
+        errorCode: 'account_invalid',
+        balance: null,
+      }],
+    })).toMatchObject({ sufficient: false, missing: ['explicit_zero_available_and_pending'] });
+    expect(historicalZeroBalanceEvidence({
+      expectedAccountId: accountId,
+      expectedEventId: eventId,
+      event: {
+        ...matchingEvent,
+        balances: { available: [{ amount: 0 }], pending: [{ amount: 0 }] },
+      },
+      probes: [],
+    })).toMatchObject({ sufficient: true, acceptedSource: 'closure_event' });
+    expect(historicalZeroBalanceEvidence({
+      expectedAccountId: accountId,
+      expectedEventId: eventId,
+      event: matchingEvent,
+      probes: [{
+        source: 'stored_balance',
+        accountId,
+        retrievedAt: '2026-12-17T18:32:00.000Z',
+        requestId: 'req_before_close',
+        errorCode: null,
+        balance: { available: [{ amount: 0 }], pending: [{ amount: 0 }] },
+      }],
+    })).toMatchObject({ sufficient: true, acceptedSource: 'stored_balance' });
+    expect(historicalZeroBalanceEvidence({
+      expectedAccountId: accountId,
+      expectedEventId: eventId,
+      event: { ...matchingEvent, relatedAccountId: 'acct_other' },
+      probes: [],
+    }).sufficient).toBe(false);
+    expect(historicalZeroBalanceEvidence({
+      expectedAccountId: accountId,
+      expectedEventId: eventId,
+      event: {
+        ...matchingEvent,
+        balances: { available: [{ amount: 20 }], pending: [{ amount: 0 }] },
+      },
+      probes: [],
+    }).missing).toContain('available_balance_not_zero');
+  });
+
+  it('keeps a closed-account reconcile idempotent and archives only after evidence', () => {
+    expect(reconcileClosedDecision({
+      accountId,
+      expectedAccountId: accountId,
+      closed: true,
+      livemode: true,
+      alreadyReconciled: false,
+    }).action).toBe('apply');
+    expect(reconcileClosedDecision({
+      accountId,
+      expectedAccountId: accountId,
+      closed: true,
+      livemode: true,
+      alreadyReconciled: true,
+    }).action).toBe('already_applied');
+    expect(reconcileClosedDecision({
+      accountId,
+      expectedAccountId: accountId,
+      closed: false,
+      livemode: true,
+      alreadyReconciled: false,
+    })).toMatchObject({ action: 'block', blocker: 'stripe_account_not_closed' });
+    expect(resetRecoveryDecision({
+      archived: false,
+      stripeClosed: true,
+      evidenceSufficient: false,
+      safetyOk: true,
+      safetyBlocker: null,
+      openRuns: 0,
+    })).toMatchObject({ action: 'wait_for_evidence' });
+    expect(resetRecoveryDecision({
+      archived: false,
+      stripeClosed: true,
+      evidenceSufficient: true,
+      safetyOk: true,
+      safetyBlocker: null,
+      openRuns: 0,
+    }).action).toBe('archive');
+    expect(resetRecoveryDecision({
+      archived: false,
+      stripeClosed: true,
+      evidenceSufficient: true,
+      safetyOk: true,
+      safetyBlocker: null,
+      openRuns: 1,
+    })).toMatchObject({ action: 'stop', blocker: 'reset_in_progress' });
+    expect(resetRecoveryDecision({
+      archived: true,
+      stripeClosed: true,
+      evidenceSufficient: false,
+      safetyOk: true,
+      safetyBlocker: null,
+      openRuns: 0,
+    }).action).toBe('complete');
+    expect(manualClosureAttestation({
+      administrator: false,
+      supportReference: 'CASE-123456',
+      accountId,
+      expectedAccountId: accountId,
+      zeroAvailableConfirmed: true,
+      zeroPendingConfirmed: true,
+    }).ok).toBe(false);
+    expect(resetRequestDecision({
+      supplierId,
+      stripeAccountId: accountId,
+      reason: 'Reconcile the closed payout account',
+      action: 'reconcile_closed',
+    })).toMatchObject({ blocker: 'reconcile_confirmation_required' });
   });
 
   it('refuses to create a replacement account for a closed or archived supplier', () => {

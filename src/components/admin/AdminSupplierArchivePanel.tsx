@@ -441,7 +441,7 @@ export default function AdminSupplierArchivePanel({ initialView = 'active' }: { 
                 >
                   <p className="text-sm font-medium text-ink">Close the Stripe account and archive</p>
                   <p className="text-[12px] leading-snug text-ink-faint">
-                    Type the connected account id. The reset stops if the account, balance, or financial records do not match.
+                    Type the connected account id. An open account is closed only after a zero balance is recorded. An already closed account is archived only when Stripe evidence shows zero available and pending balances at closure.
                   </p>
                   <label className="block text-sm">
                     <span className="text-ink-muted">Stripe account id</span>

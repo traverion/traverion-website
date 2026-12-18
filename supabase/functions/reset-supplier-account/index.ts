@@ -13,12 +13,20 @@ import { closedConnectPatch } from '../_shared/accounts-v2-webhook.ts';
 import { resolveStripeMoneySecretFromEnv } from '../_shared/resolve-stripe-money-secret.ts';
 import {
   balanceDecision,
+  balanceFailureIsZeroProof,
   closePlan,
   closureConfirmed,
+  closureEventFacts,
+  historicalZeroBalanceEvidence,
+  manualClosureAttestation,
   publicStripeFailure,
+  reconcileClosedDecision,
+  resetPreflightOk,
+  resetRecoveryDecision,
   resetRequestDecision,
   resetSafetyDecision,
   supplierAccountMatches,
+  type BalanceProbe,
   type BalanceSnapshot,
   type ResetSafety,
 } from '../_shared/supplier-account-reset.ts';
@@ -69,7 +77,7 @@ async function stripeCall(
   accountHeader: string | null,
   body?: unknown,
   idempotencyKey?: string
-): Promise<{ ok: boolean; status: number; payload: Record<string, unknown> }> {
+): Promise<{ ok: boolean; status: number; requestId: string | null; payload: Record<string, unknown> }> {
   const headers: Record<string, string> = { Authorization: `Bearer ${secret}` };
   if (path.startsWith('/v2/')) headers['Stripe-Version'] = ACCOUNTS_V2_STRIPE_VERSION;
   if (accountHeader) headers['Stripe-Account'] = accountHeader;
@@ -81,7 +89,12 @@ async function stripeCall(
     body: body ? JSON.stringify(body) : undefined,
   });
   const payload = (await response.json().catch(() => ({}))) as Record<string, unknown>;
-  return { ok: response.ok, status: response.status, payload };
+  return {
+    ok: response.ok,
+    status: response.status,
+    requestId: response.headers.get('request-id') ?? response.headers.get('stripe-request-id'),
+    payload,
+  };
 }
 
 function numericPaths(value: unknown, prefix = ''): Record<string, number> {
@@ -93,6 +106,21 @@ function numericPaths(value: unknown, prefix = ''): Record<string, number> {
     else if (child && typeof child === 'object') Object.assign(out, numericPaths(child, path));
   }
   return out;
+}
+
+function asAttestation(value: unknown): {
+  supportReference: string;
+  accountId: string;
+  zeroAvailableConfirmed: boolean;
+  zeroPendingConfirmed: boolean;
+} {
+  const record = value && typeof value === 'object' ? value as Record<string, unknown> : {};
+  return {
+    supportReference: typeof record.supportReference === 'string' ? record.supportReference : '',
+    accountId: typeof record.accountId === 'string' ? record.accountId : '',
+    zeroAvailableConfirmed: record.zeroAvailableConfirmed === true,
+    zeroPendingConfirmed: record.zeroPendingConfirmed === true,
+  };
 }
 
 function v2Path(accountId: string): string {
@@ -187,8 +215,182 @@ serve(async (req) => {
         stripeCode: publicStripeFailure(balanceResponse.payload).code,
       };
 
+  async function closureEvidence() {
+    const eventResponse = decision.eventId
+      ? await stripeCall(stripeMoney.secret, 'GET', `/v2/core/events/${decision.eventId}`, null)
+      : null;
+    const facts = closureEventFacts(eventResponse?.ok ? eventResponse.payload : null);
+    const transactions = await stripeCall(
+      stripeMoney.secret,
+      'GET',
+      '/v1/balance_transactions?limit=10',
+      decision.stripeAccountId
+    );
+    const reports = await stripeCall(stripeMoney.secret, 'GET', '/v1/reporting/report_runs?limit=10', null);
+    const probes: BalanceProbe[] = [
+      {
+        source: 'v1_balance',
+        accountId: decision.stripeAccountId,
+        retrievedAt: new Date().toISOString(),
+        requestId: balanceResponse.requestId,
+        errorCode: balanceResponse.ok ? null : publicStripeFailure(balanceResponse.payload).code,
+        balance: balanceResponse.ok ? balanceResponse.payload as BalanceSnapshot : null,
+      },
+      {
+        source: 'v1_balance_transactions',
+        accountId: decision.stripeAccountId,
+        retrievedAt: new Date().toISOString(),
+        requestId: transactions.requestId,
+        errorCode: transactions.ok ? null : publicStripeFailure(transactions.payload).code,
+        balance: null,
+      },
+    ];
+    const evidence = historicalZeroBalanceEvidence({
+      expectedAccountId: decision.stripeAccountId,
+      expectedEventId: decision.eventId ?? '',
+      event: facts,
+      probes,
+    });
+    return {
+      facts,
+      evidence,
+      balanceProvesZero: balanceFailureIsZeroProof(
+        balanceResponse.ok ? null : publicStripeFailure(balanceResponse.payload).code,
+        retrieved.payload.closed === true
+      ),
+      transactionCount: Array.isArray(transactions.payload.data) ? transactions.payload.data.length : null,
+      reportStatus: reports.status,
+      reportError: reports.ok ? null : publicStripeFailure(reports.payload).code,
+      reportCount: Array.isArray(reports.payload.data) ? reports.payload.data.length : null,
+      eventRequestId: eventResponse?.requestId ?? null,
+      probes: probes.map((probe) => ({
+        source: probe.source,
+        errorCode: probe.errorCode,
+        requestId: probe.requestId,
+        explicitZero: balanceDecision(probe.balance).ok,
+      })),
+    };
+  }
+
+  if (decision.action === 'inspect_evidence') {
+    const inspected = await closureEvidence();
+    return json({
+      ok: true,
+      executed: false,
+      readOnly: true,
+      supplierId: decision.supplierId,
+      stripeAccountId: decision.stripeAccountId,
+      stripeClosed: retrieved.payload.closed === true,
+      balanceFailureIsZeroProof: inspected.balanceProvesZero,
+      event: {
+        id: inspected.facts.id,
+        type: inspected.facts.type,
+        livemode: inspected.facts.livemode,
+        created: inspected.facts.created,
+        relatedAccountId: inspected.facts.relatedAccountId,
+        explicitBalancePresent: Boolean(inspected.facts.balances),
+      },
+      evidence: inspected.evidence,
+      transactionCount: inspected.transactionCount,
+      reportStatus: inspected.reportStatus,
+      reportError: inspected.reportError,
+      reportCount: inspected.reportCount,
+      eventRequestId: inspected.eventRequestId,
+      probes: inspected.probes,
+      safety,
+      gates: gatesBefore,
+    });
+  }
+
+  if (decision.action === 'reconcile_closed') {
+    const reconcile = reconcileClosedDecision({
+      accountId: typeof retrieved.payload.id === 'string' ? retrieved.payload.id : null,
+      expectedAccountId: decision.stripeAccountId,
+      closed: retrieved.payload.closed === true,
+      livemode: typeof retrieved.payload.livemode === 'boolean' ? retrieved.payload.livemode : null,
+      alreadyReconciled: profile?.connect_disabled_reason === 'account_closed',
+    });
+    if (reconcile.action === 'block') return json({ ok: false, blocker: reconcile.blocker, executed: false }, 409);
+    const nowIso = new Date().toISOString();
+    const { data: patched, error: patchErr } = await admin
+      .from('supplier_profiles')
+      .update(closedConnectPatch(nowIso))
+      .eq('id', decision.supplierId)
+      .eq('stripe_connected_account_id', decision.stripeAccountId)
+      .select('id, stripe_connected_account_id, verification_status, connect_disabled_reason, connect_onboarding_status, connect_payouts_enabled, connect_charges_enabled, payout_rail')
+      .maybeSingle();
+    if (patchErr || !patched || patched.stripe_connected_account_id !== decision.stripeAccountId) {
+      return json({ ok: false, blocker: 'payout_reconcile_failed', executed: false }, 409);
+    }
+    if (patched.verification_status !== profile?.verification_status) {
+      return json({ ok: false, blocker: 'verification_history_changed', executed: false }, 409);
+    }
+    const reconcileKey = `v2-closed:${decision.stripeAccountId}`;
+    const { data: priorAudit, error: priorErr } = await admin
+      .from('supplier_payout_reconciliation_events')
+      .select('id')
+      .eq('supplier_id', decision.supplierId)
+      .eq('event_type', 'v2.core.account.closed')
+      .filter('payload->>reconcile_key', 'eq', reconcileKey)
+      .limit(1);
+    if (priorErr) return json({ ok: false, blocker: 'audit_failed', executed: false }, 500);
+    let linkedEvent: string | null = null;
+    if (decision.eventId) {
+      const eventResponse = await stripeCall(stripeMoney.secret, 'GET', `/v2/core/events/${decision.eventId}`, null);
+      const facts = closureEventFacts(eventResponse.ok ? eventResponse.payload : null);
+      if (
+        facts.id === decision.eventId
+        && facts.type === 'v2.core.account.closed'
+        && facts.relatedAccountId === decision.stripeAccountId
+        && facts.livemode === true
+      ) linkedEvent = decision.eventId;
+    }
+    if (!priorAudit?.length) {
+      const { error: auditErr } = await admin.from('supplier_payout_reconciliation_events').insert({
+        supplier_id: decision.supplierId,
+        event_type: 'v2.core.account.closed',
+        severity: 'warn',
+        payload: {
+          account_id: decision.stripeAccountId,
+          connect_disabled_reason: 'account_closed',
+          connect_payouts_enabled: false,
+          reconcile_key: reconcileKey,
+          stripe_event_id: linkedEvent,
+          verification_status: patched.verification_status,
+          source: 'live_v2_account',
+        },
+      });
+      if (auditErr) return json({ ok: false, blocker: 'audit_failed', executed: false }, 500);
+    }
+    const gatesAfter = await gateSnapshot(admin);
+    if (JSON.stringify(gatesBefore) !== JSON.stringify(gatesAfter)) {
+      return json({ ok: false, blocker: 'gates_changed', executed: false }, 409);
+    }
+    return json({
+      ok: true,
+      reconciled: true,
+      alreadyReconciled: reconcile.action === 'already_applied',
+      archived: Boolean(profile?.archived_at),
+      executed: false,
+      supplierId: decision.supplierId,
+      stripeAccountId: patched.stripe_connected_account_id,
+      connectDisabledReason: patched.connect_disabled_reason,
+      connectOnboardingStatus: patched.connect_onboarding_status,
+      connectPayoutsEnabled: patched.connect_payouts_enabled,
+      connectChargesEnabled: patched.connect_charges_enabled,
+      payoutRail: patched.payout_rail,
+      verificationStatus: patched.verification_status,
+      closureEventLinked: linkedEvent,
+      gates: gatesAfter,
+    });
+  }
+
   const preflight = {
-    ok: match.ok && safetyDecision.ok && plan.action !== 'block' && balance.ok,
+    ok: resetPreflightOk({
+      safetyOk: safetyDecision.ok,
+      planBlocked: plan.action === 'block',
+      balanceOk: balance.ok,
+    }),
     supplierId: decision.supplierId,
     stripeAccountId: decision.stripeAccountId,
     stripeClosed: retrieved.payload.closed === true,
@@ -201,7 +403,8 @@ serve(async (req) => {
     stripeAccountFields: Object.keys(retrieved.payload).sort(),
     stripeNumericFields: numericPaths(retrieved.payload),
   };
-  if (!preflight.ok || decision.action === 'preflight') {
+  const closedWithoutLiveBalance = decision.action === 'execute' && plan.action === 'skip';
+  if (decision.action === 'preflight' || plan.action === 'block' || (!preflight.ok && !closedWithoutLiveBalance)) {
     const blocker = !safetyDecision.ok
       ? safetyDecision.blocker
       : plan.action === 'block'
@@ -231,9 +434,78 @@ serve(async (req) => {
       stripe_closed: retrieved.payload.closed === true,
       available_minor: balance.ok ? balance.availableMinor : null,
       pending_minor: balance.ok ? balance.pendingMinor : null,
+      stripe_request_id: balanceResponse.requestId,
     });
+    if (plan.action === 'skip') {
+      const inspected = await closureEvidence();
+      const attestation = asAttestation(body.manualAttestation);
+      const manual = manualClosureAttestation({
+        administrator: actorId !== null,
+        supportReference: attestation.supportReference,
+        accountId: attestation.accountId || decision.stripeAccountId,
+        expectedAccountId: decision.stripeAccountId,
+        zeroAvailableConfirmed: attestation.zeroAvailableConfirmed,
+        zeroPendingConfirmed: attestation.zeroPendingConfirmed,
+      });
+      const since = new Date(Date.now() - 2 * 60 * 1000).toISOString();
+      const { data: recent } = await admin
+        .from('supplier_account_reset_events')
+        .select('run_id, phase')
+        .eq('supplier_id', decision.supplierId)
+        .gte('created_at', since);
+      const phasesByRun = new Map<string, Set<string>>();
+      for (const row of recent ?? []) {
+        const phases = phasesByRun.get(String(row.run_id)) ?? new Set<string>();
+        phases.add(String(row.phase));
+        phasesByRun.set(String(row.run_id), phases);
+      }
+      let openRuns = 0;
+      for (const [id, phases] of phasesByRun) {
+        if (id === runId) continue;
+        if (phases.has('execute_started') && !phases.has('completed') && !phases.has('blocked')) openRuns += 1;
+      }
+      const recovery = resetRecoveryDecision({
+        archived: Boolean(profile?.archived_at),
+        stripeClosed: true,
+        evidenceSufficient: inspected.evidence.sufficient || manual.ok === true,
+        safetyOk: safetyDecision.ok,
+        safetyBlocker: safetyDecision.ok ? null : safetyDecision.blocker,
+        openRuns,
+      });
+      if (recovery.action === 'complete') {
+        return json({ ok: true, executed: false, archived: true, alreadyComplete: true, runId });
+      }
+      if (recovery.action !== 'archive') {
+        await audit('blocked', { missing: inspected.evidence.missing, manual: manual.ok === true ? [] : manual.missing });
+        return json({
+          ok: false,
+          executed: false,
+          blocker: recovery.blocker,
+          missing: inspected.evidence.missing,
+          manual: manual.ok === true ? [] : manual.missing,
+          evidence: inspected.evidence,
+        }, 409);
+      }
+    }
     let closedAccount = retrieved.payload;
     if (plan.action === 'close') {
+      if (!balance.ok) {
+        await audit('blocked', { blocker: 'balance_unconfirmed' });
+        return json({ ok: false, blocker: 'balance_unconfirmed', executed: false }, 409);
+      }
+      await audit('balance_evidence', {
+        available_minor: balance.availableMinor,
+        pending_minor: balance.pendingMinor,
+        stripe_request_id: balanceResponse.requestId,
+        retrieved_at: new Date().toISOString(),
+      });
+      const { data: safetyAgain, error: safetyAgainErr } = await admin.rpc('supplier_reset_safety', {
+        p_supplier_id: decision.supplierId,
+      });
+      if (safetyAgainErr || !safetyAgain || resetSafetyDecision(safetyAgain as ResetSafety).ok !== true) {
+        await audit('blocked', { blocker: 'financial_safety_unconfirmed' });
+        return json({ ok: false, blocker: 'financial_safety_unconfirmed', executed: false }, 409);
+      }
       const closed = await stripeCall(
         stripeMoney.secret,
         'POST',
@@ -286,6 +558,13 @@ serve(async (req) => {
       stripe_account_retained: patched.stripe_connected_account_id,
     });
 
+    const { data: safetyBeforeArchive, error: safetyBeforeArchiveErr } = await admin.rpc('supplier_reset_safety', {
+      p_supplier_id: decision.supplierId,
+    });
+    if (safetyBeforeArchiveErr || !safetyBeforeArchive || resetSafetyDecision(safetyBeforeArchive as ResetSafety).ok !== true) {
+      await audit('blocked', { blocker: 'financial_safety_unconfirmed' });
+      return json({ ok: false, blocker: 'financial_safety_unconfirmed', executed: false, recoverable: true }, 409);
+    }
     const { data: priorAuth } = await admin.auth.admin.getUserById(decision.supplierId);
     const priorEmail = priorAuth.user?.email ?? null;
     let archiveResult: Record<string, unknown> | null = null;

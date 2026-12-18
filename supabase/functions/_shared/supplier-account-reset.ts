@@ -12,6 +12,10 @@ export type ResetRequest = {
   stripeAccountId?: unknown;
   reason?: unknown;
   confirmReset?: unknown;
+  action?: unknown;
+  eventId?: unknown;
+  confirmReconcile?: unknown;
+  manualAttestation?: unknown;
 };
 
 export type ResetSafety = {
@@ -34,21 +38,49 @@ export type BalanceSnapshot = {
   connect_reserved?: { amount?: number | null }[] | null;
 };
 
+const EVENT_ID = /^evt_[A-Za-z0-9]+$/;
+
 export function resetRequestDecision(body: ResetRequest):
-  | { action: 'preflight' | 'execute'; supplierId: string; stripeAccountId: string; reason: string }
+  | {
+    action: 'preflight' | 'execute' | 'reconcile_closed' | 'inspect_evidence';
+    supplierId: string;
+    stripeAccountId: string;
+    reason: string;
+    eventId: string | null;
+  }
   | { action: 'block'; blocker: string } {
   const supplierId = typeof body.supplierId === 'string' ? body.supplierId.trim() : '';
   const stripeAccountId = typeof body.stripeAccountId === 'string' ? body.stripeAccountId.trim() : '';
   const reason = typeof body.reason === 'string' ? body.reason.trim() : '';
+  const requested = typeof body.action === 'string' ? body.action.trim() : '';
+  const eventId = typeof body.eventId === 'string' && EVENT_ID.test(body.eventId.trim()) ? body.eventId.trim() : null;
   if (!SUPPLIER_ID.test(supplierId)) return { action: 'block', blocker: 'supplier_id_required' };
   if (!ACCOUNT_ID.test(stripeAccountId)) return { action: 'block', blocker: 'stripe_account_id_required' };
+  if (requested === 'inspect_evidence') {
+    if (!eventId) return { action: 'block', blocker: 'closure_event_id_required' };
+    return { action: 'inspect_evidence', supplierId, stripeAccountId, reason, eventId };
+  }
   if (reason.length < 8) return { action: 'block', blocker: 'reset_reason_required' };
+  if (requested === 'reconcile_closed') {
+    if (body.confirmReconcile !== true) return { action: 'block', blocker: 'reconcile_confirmation_required' };
+    return { action: 'reconcile_closed', supplierId, stripeAccountId, reason, eventId };
+  }
   return {
     action: body.confirmReset === true ? 'execute' : 'preflight',
     supplierId,
     stripeAccountId,
     reason,
+    eventId,
   };
+}
+
+/** A closed flag or a failed balance read is not a zero-balance proof. */
+export function balanceFailureIsZeroProof(_code: string | null, _closed: boolean): boolean {
+  return false;
+}
+
+export function resetPreflightOk(input: { safetyOk: boolean; planBlocked: boolean; balanceOk: boolean }): boolean {
+  return input.safetyOk && !input.planBlocked && input.balanceOk;
 }
 
 export function supplierAccountMatches(input: {
@@ -146,6 +178,175 @@ export function closePlan(account: {
 
 export function closureConfirmed(account: { id?: string | null; closed?: boolean | null }, expectedAccountId: string): boolean {
   return (account.id ?? '').trim() === expectedAccountId && account.closed === true;
+}
+
+export type ClosureEventFacts = {
+  id: string | null;
+  type: string | null;
+  livemode: boolean | null;
+  created: string | null;
+  relatedAccountId: string | null;
+  balances: BalanceSnapshot | null;
+};
+
+export type BalanceProbe = {
+  source: string;
+  accountId: string | null;
+  retrievedAt: string | null;
+  requestId: string | null;
+  errorCode: string | null;
+  balance: BalanceSnapshot | null;
+};
+
+function asRecord(value: unknown): Record<string, unknown> | null {
+  return value && typeof value === 'object' && !Array.isArray(value) ? value as Record<string, unknown> : null;
+}
+
+function balanceSnapshotFrom(value: unknown): BalanceSnapshot | null {
+  const record = asRecord(value);
+  if (!record) return null;
+  if (!Array.isArray(record.available) || !Array.isArray(record.pending)) return null;
+  return {
+    available: record.available as BalanceSnapshot['available'],
+    pending: record.pending as BalanceSnapshot['pending'],
+    instant_available: Array.isArray(record.instant_available)
+      ? record.instant_available as BalanceSnapshot['instant_available']
+      : null,
+    connect_reserved: Array.isArray(record.connect_reserved)
+      ? record.connect_reserved as BalanceSnapshot['connect_reserved']
+      : null,
+  };
+}
+
+function findBalance(value: unknown, depth = 0): BalanceSnapshot | null {
+  if (depth > 6) return null;
+  const direct = balanceSnapshotFrom(value);
+  if (direct) return direct;
+  const record = asRecord(value);
+  if (!record) return null;
+  for (const child of Object.values(record)) {
+    const found = findBalance(child, depth + 1);
+    if (found) return found;
+  }
+  return null;
+}
+
+function relatedAccountId(payload: Record<string, unknown>): string | null {
+  const related = asRecord(payload.related_object);
+  const relatedId = typeof related?.id === 'string' ? related.id.trim() : '';
+  if (relatedId.startsWith('acct_')) return relatedId;
+  const account = typeof payload.account === 'string' ? payload.account.trim() : '';
+  if (account.startsWith('acct_')) return account;
+  const data = asRecord(payload.data);
+  const object = asRecord(data?.object);
+  const objectId = typeof object?.id === 'string' ? object.id.trim() : '';
+  return objectId.startsWith('acct_') ? objectId : null;
+}
+
+export function closureEventFacts(payload: unknown): ClosureEventFacts {
+  const record = asRecord(payload) ?? {};
+  const created = record.created;
+  return {
+    id: typeof record.id === 'string' ? record.id : null,
+    type: typeof record.type === 'string' ? record.type : null,
+    livemode: typeof record.livemode === 'boolean' ? record.livemode : null,
+    created: typeof created === 'string'
+      ? created
+      : typeof created === 'number' && created > 0
+        ? new Date(created * 1000).toISOString()
+        : null,
+    relatedAccountId: relatedAccountId(record),
+    balances: findBalance(record),
+  };
+}
+
+function coversClosure(retrievedAt: string | null, closureAt: string | null): boolean {
+  if (!retrievedAt || !closureAt) return false;
+  const retrieved = Date.parse(retrievedAt);
+  const closure = Date.parse(closureAt);
+  return Number.isFinite(retrieved) && Number.isFinite(closure) && retrieved <= closure;
+}
+
+export function historicalZeroBalanceEvidence(input: {
+  expectedAccountId: string;
+  expectedEventId: string;
+  event: ClosureEventFacts;
+  probes: BalanceProbe[];
+}): { sufficient: boolean; missing: string[]; acceptedSource: string | null } {
+  const missing: string[] = [];
+  if (input.event.id !== input.expectedEventId) missing.push('closure_event_mismatch');
+  if (input.event.type !== 'v2.core.account.closed') missing.push('closure_event_type');
+  if (input.event.relatedAccountId !== input.expectedAccountId) missing.push('closure_event_account');
+  if (input.event.livemode !== true) missing.push('closure_event_livemode');
+  if (!input.event.created) missing.push('closure_event_timestamp');
+  if (input.event.balances) {
+    const embedded = balanceDecision(input.event.balances);
+    if (!embedded.ok) {
+      missing.push(embedded.blocker);
+      return { sufficient: false, missing, acceptedSource: null };
+    }
+    return { sufficient: missing.length === 0, missing, acceptedSource: missing.length === 0 ? 'closure_event' : null };
+  }
+  const accepted = input.probes.find((probe) => (
+    probe.accountId === input.expectedAccountId
+    && Boolean(probe.requestId)
+    && coversClosure(probe.retrievedAt, input.event.created)
+    && balanceDecision(probe.balance).ok
+  ));
+  if (!accepted) missing.push('explicit_zero_available_and_pending');
+  return {
+    sufficient: missing.length === 0,
+    missing,
+    acceptedSource: accepted ? accepted.source : null,
+  };
+}
+
+export function manualClosureAttestation(input: {
+  administrator: boolean;
+  supportReference: string;
+  accountId: string;
+  expectedAccountId: string;
+  zeroAvailableConfirmed: boolean;
+  zeroPendingConfirmed: boolean;
+}): { ok: true } | { ok: false; missing: string[] } {
+  const missing: string[] = [];
+  if (!input.administrator) missing.push('administrator_approval');
+  if (input.supportReference.trim().length < 6) missing.push('stripe_support_reference');
+  if (input.accountId !== input.expectedAccountId) missing.push('attestation_account');
+  if (input.zeroAvailableConfirmed !== true) missing.push('stripe_confirmed_zero_available');
+  if (input.zeroPendingConfirmed !== true) missing.push('stripe_confirmed_zero_pending');
+  return missing.length === 0 ? { ok: true } : { ok: false, missing };
+}
+
+export function reconcileClosedDecision(input: {
+  accountId: string | null;
+  expectedAccountId: string;
+  closed: boolean | null;
+  livemode: boolean | null;
+  alreadyReconciled: boolean;
+}): { action: 'apply' | 'already_applied' } | { action: 'block'; blocker: string } {
+  if ((input.accountId ?? '').trim() !== input.expectedAccountId) {
+    return { action: 'block', blocker: 'stripe_account_mismatch' };
+  }
+  if (input.livemode === false) return { action: 'block', blocker: 'stripe_account_not_live' };
+  if (input.closed !== true) return { action: 'block', blocker: 'stripe_account_not_closed' };
+  return { action: input.alreadyReconciled ? 'already_applied' : 'apply' };
+}
+
+export function resetRecoveryDecision(input: {
+  archived: boolean;
+  stripeClosed: boolean;
+  evidenceSufficient: boolean;
+  safetyOk: boolean;
+  safetyBlocker: string | null;
+  openRuns: number;
+}): { action: 'complete' | 'archive' | 'close_then_archive' | 'wait_for_evidence' | 'stop'; blocker: string | null } {
+  if (input.openRuns > 0) return { action: 'stop', blocker: 'reset_in_progress' };
+  if (input.archived) return { action: 'complete', blocker: null };
+  if (!input.safetyOk) return { action: 'stop', blocker: input.safetyBlocker ?? 'financial_safety_unconfirmed' };
+  if (!input.stripeClosed) return { action: 'close_then_archive', blocker: null };
+  if (!input.evidenceSufficient) return { action: 'wait_for_evidence', blocker: 'explicit_zero_available_and_pending' };
+  return { action: 'archive', blocker: null };
 }
 
 export function publicStripeFailure(payload: unknown): { code: string; message: string } {
