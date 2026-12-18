@@ -19,6 +19,10 @@ describe('contact phone', () => {
   it('validates a national number and stores it in international format', () => {
     const saved = internationalPhone('FI', '040 123 4567');
     expect(saved).toEqual({ ok: true, e164: '+358401234567', display: '+358 40 1234567' });
+    expect(internationalPhone('FI', '40 123 4567')).toMatchObject({ ok: true, e164: '+358401234567' });
+    expect(internationalPhone('FI', '050 123 4567')).toMatchObject({ ok: true, e164: '+358501234567' });
+    expect(internationalPhone('FI', '50 123 4567')).toMatchObject({ ok: true, e164: '+358501234567' });
+    expect(internationalPhone('FI', '+358 (0)40 1234567')).toMatchObject({ ok: true, e164: '+358401234567' });
     expect(internationalPhone('FI', '')).toMatchObject({ ok: false });
     expect(internationalPhone('FI', '123')).toMatchObject({ ok: false });
     expect(internationalPhone('DE', '+358401234567')).toMatchObject({ ok: false });

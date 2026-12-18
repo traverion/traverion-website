@@ -63,7 +63,7 @@ const KNOWN_HUMAN: Array<{ test: RegExp; copy: string }> = [
   },
   {
     test: /supplier_profiles_contact_phone_norm_unique|contact_phone.*unique|duplicate key.*contact_phone/i,
-    copy: 'That phone number is already used on another partner account. Use a different number.',
+    copy: 'This phone number is already in use. Please enter another number.',
   },
   {
     test: /not enough capacity|no capacity left/i,

@@ -10694,6 +10694,21 @@ details:not([open]) > :not(summary) {
   line-height: 1.35;
 }
 
+.supplier-onboarding-field__status {
+  margin: 0.35rem 0 0;
+  color: #71717a;
+  font-size: 0.8125rem;
+  line-height: 1.35;
+}
+
+.supplier-onboarding-field__retry {
+  margin-top: 0.35rem;
+  color: #073b83;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  text-decoration: underline;
+}
+
 .supplier-onboarding-field {
   scroll-margin: 6.5rem;
 }

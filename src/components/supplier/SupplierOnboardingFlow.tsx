@@ -53,6 +53,17 @@ import {
   phoneCountryOptions,
   splitStoredPhone,
 } from '../../lib/contact-phone';
+import { isSupplierContactPhoneAvailable } from '../../data/supabase-phone-availability';
+import {
+  PHONE_ALREADY_IN_USE,
+  PHONE_CHECK_FAILED,
+  contactPhoneContinueReady,
+  isDuplicatePhoneConstraint,
+  phoneFieldMessage,
+  shouldApplyPhoneCheck,
+  shouldApplyPhoneSave,
+  type PhoneCheckState,
+} from '../../lib/supplier-phone-availability';
 import {
   onboardingBusinessReviewDraft,
   onboardingReviewBlocker,
@@ -205,12 +216,6 @@ function ReviewDocument({ path }: { path: string }) {
       {error ? <p className="supplier-onboarding-field__error">{error}</p> : null}
     </div>
   );
-}
-
-function phoneSaveError(error: string | undefined, leaving = false): string {
-  if (/contact_phone_norm_unique/i.test(error ?? '')) return 'That phone number is already in use.';
-  if (leaving) return error || 'The phone number could not be saved. It is still on this page.';
-  return error || 'The phone number could not be saved.';
 }
 
 function presentationLocked(profile: SupplierProfileRow | null | undefined) {
@@ -385,12 +390,19 @@ export default function SupplierOnboardingFlow({
   const [companyCountry, setCompanyCountry] = useState(profile?.address_country ?? '');
   const phoneDirty = useRef(false);
   const dialTouched = useRef(false);
+  const phoneEpoch = useRef(0);
   const [phoneCountry, setPhoneCountry] = useState(
     () => splitStoredPhone(profile?.contact_phone, profile?.address_country).country
   );
   const [phoneNational, setPhoneNational] = useState(
     () => splitStoredPhone(profile?.contact_phone, profile?.address_country).national
   );
+  const phoneCountryRef = useRef(phoneCountry);
+  const phoneNationalRef = useRef(phoneNational);
+  phoneCountryRef.current = phoneCountry;
+  phoneNationalRef.current = phoneNational;
+  const [phoneCheck, setPhoneCheck] = useState<PhoneCheckState>({ phase: 'idle' });
+  const [phoneRetry, setPhoneRetry] = useState(0);
   useEffect(() => {
     const business = companyCountry || profile?.address_country;
     const split = splitStoredPhone(profile?.contact_phone, business);
@@ -403,10 +415,81 @@ export default function SupplierOnboardingFlow({
     }
     if (!dialTouched.current) setPhoneCountry(defaultPhoneCountry(business));
   }, [profile?.contact_phone, companyCountry, profile?.address_country]);
+
+  useEffect(() => {
+    if (!error) {
+      setErrorRetry(null);
+      return;
+    }
+    if (error === PHONE_ALREADY_IN_USE || error === PHONE_CHECK_FAILED) {
+      setErrorRetry(null);
+      return;
+    }
+    setErrorRetry('draft');
+  }, [error]);
+
+  useEffect(() => {
+    if (screen !== 'contact') return;
+    const epoch = phoneEpoch.current;
+    const country = phoneCountry;
+    const national = phoneNational;
+    const composed = internationalPhone(country, national);
+    const publishCheck = (next: PhoneCheckState) => {
+      setPhoneCheck((current) => {
+        const currentKey = `${current.phase}:${'e164' in current ? current.e164 : ''}:${'message' in current ? current.message : ''}`;
+        const nextKey = `${next.phase}:${'e164' in next ? next.e164 : ''}:${'message' in next ? next.message : ''}`;
+        return currentKey === nextKey ? current : next;
+      });
+    };
+    if (!national.trim()) {
+      publishCheck({ phase: 'idle' });
+      return;
+    }
+    if (!composed.ok) {
+      const handle = window.setTimeout(() => {
+        if (phoneEpoch.current !== epoch) return;
+        publishCheck({ phase: 'invalid', message: composed.error });
+      }, 500);
+      return () => window.clearTimeout(handle);
+    }
+    const saved = (profile?.contact_phone ?? '').trim();
+    if (saved === composed.e164) {
+      publishCheck({ phase: 'available', e164: composed.e164 });
+      return;
+    }
+    const handle = window.setTimeout(() => {
+      if (phoneEpoch.current !== epoch) return;
+      publishCheck({ phase: 'checking', e164: composed.e164 });
+      void isSupplierContactPhoneAvailable(composed.e164, userId, country).then((result) => {
+        const latest = internationalPhone(phoneCountryRef.current, phoneNationalRef.current);
+        if (
+          !shouldApplyPhoneCheck({
+            startedEpoch: epoch,
+            currentEpoch: phoneEpoch.current,
+            requestedE164: composed.e164,
+            currentE164: latest.ok ? latest.e164 : null,
+          })
+        ) {
+          return;
+        }
+        if (result.error) {
+          publishCheck({ phase: 'failed', e164: composed.e164 });
+          return;
+        }
+        publishCheck(
+          result.available
+            ? { phase: 'available', e164: composed.e164 }
+            : { phase: 'taken', e164: composed.e164 }
+        );
+      });
+    }, 500);
+    return () => window.clearTimeout(handle);
+  }, [screen, phoneCountry, phoneNational, profile?.contact_phone, userId, phoneRetry]);
   const [screen, setScreen] = useState<SupplierOnboardingScreenId | null>(null);
   const [journey, setJourney] = useState<SupplierOnboardingScreenId[]>([]);
   const [motion, setMotion] = useState<'forward' | 'back'>('forward');
   const [error, setError] = useState<string | null>(null);
+  const [errorRetry, setErrorRetry] = useState<'draft' | null>(null);
   const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
   const [busy, setBusy] = useState(false);
   const [busyTarget, setBusyTarget] = useState<'primary' | 'back' | 'exit' | 'retry' | 'phase' | null>(null);
@@ -660,12 +743,30 @@ export default function SupplierOnboardingFlow({
     if (companyCountry.trim() && businessCountryName(companyCountry) !== businessCountryName(profile.address_country ?? '')) {
       patch.address_country = companyCountry.trim();
     }
+    const epochAtStart = phoneEpoch.current;
     const composed = internationalPhone(phoneCountry, phoneNational);
-    if (phoneDirty.current && composed.ok && composed.e164 !== (profile.contact_phone ?? '').trim()) {
+    const savedPhone = (profile.contact_phone ?? '').trim();
+    const phoneConfirmed =
+      composed.ok &&
+      composed.e164 !== savedPhone &&
+      phoneCheck.phase === 'available' &&
+      phoneCheck.e164 === composed.e164;
+    if (phoneDirty.current && phoneConfirmed) {
       patch.contact_phone = composed.e164;
     }
     if (Object.keys(patch).length === 0) return;
     const saved = await updateSupplierCompanyProfile(userId, patch);
+    const latestPhone = internationalPhone(phoneCountryRef.current, phoneNationalRef.current);
+    if (
+      !shouldApplyPhoneSave({
+        startedEpoch: epochAtStart,
+        currentEpoch: phoneEpoch.current,
+        attemptedE164: patch.contact_phone ?? null,
+        currentE164: latestPhone.ok ? latestPhone.e164 : null,
+      })
+    ) {
+      return;
+    }
     if (!saved.success) return;
     const nextProfile = { ...profile, ...patch };
     onProfile(nextProfile);
@@ -683,8 +784,15 @@ export default function SupplierOnboardingFlow({
       !same(companyPostal, nextProfile.address_postal_code) ||
       registrationPending;
     if (!stillTyping) companyEdited.current = false;
-    const currentPhone = internationalPhone(phoneCountry, phoneNational);
-    if (patch.contact_phone && currentPhone.ok && currentPhone.e164 === patch.contact_phone) phoneDirty.current = false;
+    const currentPhone = internationalPhone(phoneCountryRef.current, phoneNationalRef.current);
+    if (
+      patch.contact_phone &&
+      phoneEpoch.current === epochAtStart &&
+      currentPhone.ok &&
+      currentPhone.e164 === patch.contact_phone
+    ) {
+      phoneDirty.current = false;
+    }
   };
 
   useEffect(() => {
@@ -747,7 +855,7 @@ export default function SupplierOnboardingFlow({
     };
     // Company fields autosave while the partner is still on the step.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [userId, companyLegal, companyReg, companyStreet, companyPostal, companyCity, companyCountry, phoneCountry, phoneNational]);
+  }, [userId, companyLegal, companyReg, companyStreet, companyPostal, companyCity, companyCountry, phoneCountry, phoneNational, phoneCheck.phase, 'e164' in phoneCheck ? phoneCheck.e164 : '']);
 
   useEffect(() => {
     const onPop = () => {
@@ -930,6 +1038,7 @@ export default function SupplierOnboardingFlow({
   };
 
   const clearFieldError = (id: string) => {
+    setError(null);
     setFieldErrors((current) => {
       if (!current[id]) return current;
       const next = { ...current };
@@ -1100,26 +1209,67 @@ export default function SupplierOnboardingFlow({
   };
 
   const saveContactPhone = async (): Promise<boolean> => {
+    const epochAtStart = phoneEpoch.current;
     const composed = internationalPhone(phoneCountry, phoneNational);
     if (!composed.ok) {
+      setPhoneCheck({ phase: 'invalid', message: composed.error });
       revealFieldErrors({ 'contact-phone': composed.error });
       return false;
     }
     if ((profile?.contact_phone ?? '').trim() === composed.e164) {
       setFieldErrors({});
+      setPhoneCheck({ phase: 'available', e164: composed.e164 });
+      setError(null);
       return true;
     }
+    if (phoneCheck.phase === 'taken' && phoneCheck.e164 === composed.e164) return false;
     setFieldErrors({});
-    setBusy(true);
     setError(null);
+    let available = phoneCheck.phase === 'available' && phoneCheck.e164 === composed.e164;
+    if (!available) {
+      setPhoneCheck({ phase: 'checking', e164: composed.e164 });
+      const checked = await isSupplierContactPhoneAvailable(composed.e164, userId, phoneCountry);
+      const duringCheck = internationalPhone(phoneCountryRef.current, phoneNationalRef.current);
+      if (
+        !shouldApplyPhoneCheck({
+          startedEpoch: epochAtStart,
+          currentEpoch: phoneEpoch.current,
+          requestedE164: composed.e164,
+          currentE164: duringCheck.ok ? duringCheck.e164 : null,
+        })
+      ) {
+        return false;
+      }
+      if (checked.error || !checked.available) {
+        setPhoneCheck(checked.error ? { phase: 'failed', e164: composed.e164 } : { phase: 'taken', e164: composed.e164 });
+        return false;
+      }
+      setPhoneCheck({ phase: 'available', e164: composed.e164 });
+    }
+    setBusy(true);
     let saved: { success: boolean; error?: string };
     try {
       saved = await updateSupplierCompanyProfile(userId, { contact_phone: composed.e164 });
     } finally {
       setBusy(false);
     }
+    const latest = internationalPhone(phoneCountryRef.current, phoneNationalRef.current);
+    if (
+      !shouldApplyPhoneSave({
+        startedEpoch: epochAtStart,
+        currentEpoch: phoneEpoch.current,
+        attemptedE164: composed.e164,
+        currentE164: latest.ok ? latest.e164 : null,
+      })
+    ) {
+      return false;
+    }
     if (!saved.success) {
-      setError(phoneSaveError(saved.error));
+      setPhoneCheck(
+        isDuplicatePhoneConstraint(saved.error)
+          ? { phase: 'taken', e164: composed.e164 }
+          : { phase: 'failed', e164: composed.e164 }
+      );
       return false;
     }
     if (profile) onProfile({ ...profile, contact_phone: composed.e164 });
@@ -1169,18 +1319,54 @@ export default function SupplierOnboardingFlow({
       }
     }
     if (screen === 'contact') {
+      const epochAtStart = phoneEpoch.current;
       const composed = internationalPhone(phoneCountry, phoneNational);
       if (phoneNational.trim() && !composed.ok) {
-        setError(composed.error);
+        setPhoneCheck({ phase: 'invalid', message: composed.error });
         return;
       }
       if (composed.ok && composed.e164 !== (profile?.contact_phone ?? '').trim()) {
+        const confirmed = phoneCheck.phase === 'available' && phoneCheck.e164 === composed.e164;
+        if (!confirmed) {
+          const checked = await isSupplierContactPhoneAvailable(composed.e164, userId, phoneCountry);
+          const duringCheck = internationalPhone(phoneCountryRef.current, phoneNationalRef.current);
+          if (
+            !shouldApplyPhoneCheck({
+              startedEpoch: epochAtStart,
+              currentEpoch: phoneEpoch.current,
+              requestedE164: composed.e164,
+              currentE164: duringCheck.ok ? duringCheck.e164 : null,
+            })
+          ) {
+            return;
+          }
+          if (checked.error || !checked.available) {
+            setPhoneCheck(checked.error ? { phase: 'failed', e164: composed.e164 } : { phase: 'taken', e164: composed.e164 });
+            return;
+          }
+        }
         const phoneSaved = await updateSupplierCompanyProfile(userId, { contact_phone: composed.e164 });
+        const latest = internationalPhone(phoneCountryRef.current, phoneNationalRef.current);
+        if (
+          !shouldApplyPhoneSave({
+            startedEpoch: epochAtStart,
+            currentEpoch: phoneEpoch.current,
+            attemptedE164: composed.e164,
+            currentE164: latest.ok ? latest.e164 : null,
+          })
+        ) {
+          return;
+        }
         if (!phoneSaved.success) {
-          setError(phoneSaveError(phoneSaved.error, true));
+          setPhoneCheck(
+            isDuplicatePhoneConstraint(phoneSaved.error)
+              ? { phase: 'taken', e164: composed.e164 }
+              : { phase: 'failed', e164: composed.e164 }
+          );
           return;
         }
         if (profile) onProfile({ ...profile, contact_phone: composed.e164 });
+        phoneDirty.current = false;
       }
     }
     const draftSaved = await persistDraft('quiet');
@@ -2153,6 +2339,15 @@ export default function SupplierOnboardingFlow({
     : screen === 'status'
       ? verification.actionLabel ?? 'Done'
       : 'Continue';
+  const composedPhone = internationalPhone(phoneCountry, phoneNational);
+  const phoneMessage = phoneFieldMessage(phoneCheck);
+  const beginPhoneEdit = () => {
+    phoneEpoch.current += 1;
+    phoneDirty.current = true;
+    setError(null);
+    clearFieldError('contact-phone');
+    setPhoneCheck({ phase: 'editing' });
+  };
   const mandatoryReady = screenReady({
     screen,
     companyLocked,
@@ -2181,7 +2376,13 @@ export default function SupplierOnboardingFlow({
     bankSaved: Boolean(draft.bankSavedAt),
     payoutLocked: isVerifiedPayoutAccount(profile),
     country: businessCountryCode(companyCountry || profile?.address_country || ''),
-    phoneReady: internationalPhone(phoneCountry, phoneNational).ok,
+    phoneReady: contactPhoneContinueReady({
+      formatOk: composedPhone.ok,
+      e164: composedPhone.ok ? composedPhone.e164 : null,
+      savedE164: (profile?.contact_phone ?? '').trim(),
+      phase: phoneCheck.phase,
+      checkedE164: 'e164' in phoneCheck ? phoneCheck.e164 : null,
+    }),
     draftReview,
     reviewBlocked: Boolean(submissionBlocker),
     identityReady:
@@ -2308,7 +2509,7 @@ export default function SupplierOnboardingFlow({
           {screen === 'company' && (companyPresentation.mode === 'form' || companyPresentation.mode === 'draft') ? (
             <div className="supplier-onboarding-grid">
               <OnboardingField id="company-legal" label="Registered legal business name" error={fieldErrors['company-legal']} className="supplier-onboarding-grid__wide">
-                <input className="tv-input" value={companyLegal} aria-invalid={Boolean(fieldErrors['company-legal']) || undefined} onChange={(event) => { companyEdited.current = true; clearFieldError('company-legal'); setCompanyLegal(event.target.value); }} autoComplete="organization" />
+                <input className="tv-input" value={companyLegal} aria-invalid={Boolean(fieldErrors['company-legal']) || undefined} onChange={(event) => { companyEdited.current = true; clearFieldError('company-legal'); setError(null); setCompanyLegal(event.target.value); }} autoComplete="organization" />
               </OnboardingField>
               <OnboardingField
                 id="company-reg"
@@ -2316,7 +2517,7 @@ export default function SupplierOnboardingFlow({
                 help={BUSINESS_REGISTRATION_HELP}
                 error={fieldErrors['company-reg']}
               >
-                <input className="tv-input" value={companyReg} placeholder={businessRegistrationPlaceholder(companyCountry || profile?.address_country)} aria-invalid={Boolean(fieldErrors['company-reg']) || undefined} onChange={(event) => { companyEdited.current = true; clearFieldError('company-reg'); setCompanyReg(event.target.value); }} inputMode="text" />
+                <input className="tv-input" value={companyReg} placeholder={businessRegistrationPlaceholder(companyCountry || profile?.address_country)} aria-invalid={Boolean(fieldErrors['company-reg']) || undefined} onChange={(event) => { companyEdited.current = true; clearFieldError('company-reg'); setError(null); setCompanyReg(event.target.value); }} inputMode="text" />
               </OnboardingField>
             </div>
           ) : null}
@@ -2331,6 +2532,7 @@ export default function SupplierOnboardingFlow({
               errors={fieldErrors}
               onChange={(next) => {
                 companyEdited.current = true;
+                setError(null);
                 if (next.street !== companyStreet) clearFieldError('address-street');
                 if (next.postal !== companyPostal) clearFieldError('address-postal');
                 if (next.city !== companyCity) clearFieldError('address-city');
@@ -2375,9 +2577,9 @@ export default function SupplierOnboardingFlow({
                   options={phoneCountryOptions()}
                   aria-label="Country code"
                   onChange={(next) => {
+                    if (next === phoneCountry) return;
                     dialTouched.current = true;
-                    phoneDirty.current = true;
-                    clearFieldError('contact-phone');
+                    beginPhoneEdit();
                     setPhoneCountry(next as typeof phoneCountry);
                   }}
                 />
@@ -2386,18 +2588,31 @@ export default function SupplierOnboardingFlow({
                 id="contact-phone"
                 label="Phone number"
                 help="Saved in international format."
-                error={fieldErrors['contact-phone']}
+                error={phoneMessage || fieldErrors['contact-phone']}
+                status={
+                  phoneCheck.phase === 'checking' ? (
+                    <p className="supplier-onboarding-field__status" role="status">Checking availability…</p>
+                  ) : phoneCheck.phase === 'failed' ? (
+                    <button
+                      type="button"
+                      className="supplier-onboarding-field__retry"
+                      onClick={() => setPhoneRetry((current) => current + 1)}
+                    >
+                      Try again
+                    </button>
+                  ) : null
+                }
               >
                 <input
                   className="tv-input"
                   value={phoneNational}
                   inputMode="tel"
                   autoComplete="tel-national"
-                  aria-invalid={Boolean(fieldErrors['contact-phone']) || undefined}
+                  aria-invalid={Boolean(phoneMessage || fieldErrors['contact-phone']) || undefined}
+                  aria-describedby={phoneMessage ? 'contact-phone-error' : undefined}
                   placeholder="Enter your phone number"
                   onChange={(event) => {
-                    phoneDirty.current = true;
-                    clearFieldError('contact-phone');
+                    beginPhoneEdit();
                     setPhoneNational(event.target.value);
                   }}
                 />
@@ -2895,6 +3110,7 @@ export default function SupplierOnboardingFlow({
           {error ? (
             <p className="supplier-onboarding-error" role="alert">
               <span>{error}</span>
+              {errorRetry === 'draft' ? (
               <button
                 type="button"
                 disabled={controlsLocked}
@@ -2907,6 +3123,7 @@ export default function SupplierOnboardingFlow({
               >
                 <ButtonBusy busy={busyTarget === 'retry'}>Try again</ButtonBusy>
               </button>
+              ) : null}
             </p>
           ) : null}
           </div>
@@ -3069,13 +3286,15 @@ function OnboardingField({
   label,
   help,
   error,
+  status,
   className,
   children,
 }: {
   id?: string;
   label: string;
   help?: string;
-  error?: string;
+  error?: string | null;
+  status?: ReactNode;
   className?: string;
   children: ReactNode;
 }) {
@@ -3089,7 +3308,8 @@ function OnboardingField({
         {help ? <FieldHelp label={`About ${label}`} text={help} /> : null}
       </div>
       {children}
-      {error ? <p className="supplier-onboarding-field__error">{error}</p> : null}
+      {error ? <p id={id ? `${id}-error` : undefined} className="supplier-onboarding-field__error">{error}</p> : null}
+      {status}
     </div>
   );
 }
