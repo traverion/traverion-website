@@ -114,6 +114,8 @@ describe('stay onboarding screens', () => {
       expect(stayScreenIndex(id)).toBe(index);
     });
     expect(stayScreenIndexFromStorage('unknown-screen', null)).toBe(0);
+    expect(stayScreenIndexFromStorage('preview', null)).toBe(stayScreenIndex('publish'));
+    expect(stayScreenIndexFromStorage('publish', null)).toBe(stayScreenIndex('publish'));
     expect(stayScreenIndexForPublishLine('Need a cover photo')).toBe(stayScreenIndex('photos'));
   });
 

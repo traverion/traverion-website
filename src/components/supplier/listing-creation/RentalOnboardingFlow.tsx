@@ -1,5 +1,10 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ListingBookingContactStage } from './ListingBookingContactStage';
+import { ListingPreviewPublishStage } from './ListingPreviewPublishStage';
+import { RentalTravelerPreview } from './ListingTravelerPreview';
+import { rentalPreviewStageRows } from '../../../lib/listing-preview-readiness';
+import { listingPublishTruth } from '../../../lib/listing-creation-review';
+import { PARTNER_APP_BASE } from '../../../lib/partnerPortalPaths';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
@@ -19,7 +24,6 @@ import {
   Mountain,
   MountainSnow,
   Package,
-  Pencil,
   Plane,
   Plus,
   Shirt,
@@ -38,7 +42,6 @@ import {
   resolveRentalScreenId,
   rentalPublishBlockers,
   rentalScreenIndex,
-  rentalScreenIndexForPublishLine,
   rentalStageBlocker,
   type RentalOnboardingCheck,
   type RentalOnboardingScreenId,
@@ -48,7 +51,6 @@ import {
   applyRentalCategoryChange,
   rentalCategoryConfig,
   rentalHighlightSuggestions,
-  rentalItemTypeLabel,
   rentalRestrictionSuggestions,
   rentalRulesSuggestions,
   type RentalCategoryConfig,
@@ -68,21 +70,13 @@ import {
   clearRentalDepositAmounts,
   createDefaultRentalVariant,
   defaultRentalOperatingDays,
-  effectiveVariantDurationLimits,
   effectiveVariantDurationMode,
   effectiveVariantPricing,
-  groupRentalOperatingHours,
   newRentalVariantId,
-  rentalCustomerSkillSuitability,
-  rentalHasDepositInfo,
-  rentalHasInsuranceInfo,
   rentalSkillConflictsDifficulty,
-  rentalLowestDayPriceMinor,
-  rentalLowestHourPriceMinor,
   rentalOptionNameReady,
   rentalOptionRatesReady,
   rentalVariantComplete,
-  rentalVariantMetaLine,
   upsertRentalVariant,
 } from '../../../lib/rental-details';
 import {
@@ -90,7 +84,6 @@ import {
   clampListingTitleInput,
   MAX_LISTING_DESCRIPTION_LENGTH,
   MAX_LISTING_TITLE_LENGTH,
-  MIN_LISTING_DESCRIPTION_LENGTH,
   MIN_LISTING_TITLE_LENGTH,
   MIN_SHORT_DESCRIPTION_LENGTH,
   fullDescriptionContinueMessage,
@@ -125,17 +118,11 @@ import { verifiedDestination, type VerifiedDestination } from '../../../lib/dest
 import RentalOptionEditor, {
   RentalIntegerInput,
   RentalMoneyInput,
-  formatRentalMinor,
   formatRentalOptionRates,
 } from './RentalOptionEditor';
 import { StayChoice, StayField, StayHelp } from './StayCreatorUi';
 import RentalCollectionPoint from './RentalCollectionPoint';
 import RentalCollectionMap from './RentalCollectionMap';
-import {
-  rentalPickupHandoverLabel,
-  rentalReturnHandoverLabel,
-  rentalReturnPoint,
-} from '../../../lib/rental-presentation';
 
 export type RentalFormSlice = {
   title: string;
@@ -180,6 +167,12 @@ type Props = {
   onPhotosBusyChange?: (busy: boolean) => void;
   /** Whether the listing is already live — readiness copy adapts. */
   listingPublished?: boolean;
+  publishOutcome?: 'published' | 'saved' | null;
+  onBackToListings?: () => void;
+  canPostNewListing?: boolean;
+  publishAccountBlockedReason?: string | null;
+  publishIssues?: string[];
+  liveListingHref?: string | null;
   bookingContactPhoneE164?: string;
   businessPhone?: string | null;
   onBookingContactChange?: (e164: string) => void;
@@ -303,19 +296,6 @@ function fullOperatingDays(rental: RentalDetails): RentalOperatingDay[] {
   );
 }
 
-function hoursLines(rental: RentalDetails): string[] {
-  return groupRentalOperatingHours(fullOperatingDays(rental));
-}
-
-function itemTypeText(rental: RentalDetails): string {
-  if (rental.itemType === 'custom') return (rental.customItemType ?? '').trim();
-  return rentalItemTypeLabel(rental.category, rental.itemType);
-}
-
-function variantAttributeText(variant: RentalVariant, cfg: RentalCategoryConfig | null): string {
-  return rentalVariantMetaLine(variant, cfg?.variantAttributeKeys ?? []);
-}
-
 function variantSpecLine(variant: RentalVariant, cfg: RentalCategoryConfig | null): string {
   const keys = cfg?.variantAttributeKeys ?? [];
   const parts: string[] = [];
@@ -329,13 +309,6 @@ function variantSpecLine(variant: RentalVariant, cfg: RentalCategoryConfig | nul
 
 function galleryUrlsOf(values: Values): string[] {
   return values.photoSlots.filter((url) => url.startsWith('http'));
-}
-
-/** Lowest applicable option rate, matching the public starting price. */
-function startingPrice(rental: RentalDetails): { minor: number; unit: 'hour' | 'day' } | null {
-  const hourly = rental.durationMode === 'hourly';
-  const minor = hourly ? rentalLowestHourPriceMinor(rental) : rentalLowestDayPriceMinor(rental);
-  return minor == null ? null : { minor, unit: hourly ? 'hour' : 'day' };
 }
 
 function cloneVariant(variant: RentalVariant): RentalVariant {
@@ -378,32 +351,6 @@ function MissingCategory({ ctx }: { ctx: Ctx }) {
       <button type="button" className="min-h-11 text-sm font-semibold text-finland" onClick={() => ctx.goTo('basics-category')}>
         Choose category
       </button>
-    </section>
-  );
-}
-
-function PreviewEdit({ onClick, label = 'Edit' }: { onClick: () => void; label?: string }) {
-  return (
-    <button
-      type="button"
-      className="stay-preview-edit inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md px-1.5 text-sm font-medium text-finland hover:bg-[#073b83]/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#073b83]"
-      aria-label={label}
-      onClick={onClick}
-    >
-      <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-      <span>Edit</span>
-    </button>
-  );
-}
-
-function PreviewSection({ title, onEdit, children }: { title: string; onEdit: () => void; children: ReactNode }) {
-  return (
-    <section className="stay-preview-section">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <h5 className="font-display text-base font-semibold text-ink sm:text-lg">{title}</h5>
-        <PreviewEdit onClick={onEdit} label={`Edit ${title}`} />
-      </div>
-      {children}
     </section>
   );
 }
@@ -2323,484 +2270,46 @@ function DepositStage({ ctx }: { ctx: Ctx }) {
 /* Preview & publish                                                   */
 /* ------------------------------------------------------------------ */
 
-function RentalPreviewGallery({ photos, title }: { photos: string[]; title: string }) {
-  const n = photos.length;
-  const alt = title.trim() ? `${title.trim()} photo` : 'Rental photo';
-  if (n === 0) {
-    return (
-      <div className="rental-preview-gallery rental-preview-gallery--empty flex min-h-[10rem] items-center justify-center rounded-xl bg-[#F4F6F8] text-sm text-ink-muted">
-        Add photos to preview the gallery
-      </div>
-    );
-  }
-  if (n === 1) {
-    return (
-      <div className="rental-preview-gallery rental-preview-gallery--solo overflow-hidden rounded-xl bg-[#F4F6F8]">
-        <img src={photos[0]} alt={alt} className="h-full w-full object-cover" />
-      </div>
-    );
-  }
-  if (n === 2) {
-    return (
-      <div className="rental-preview-gallery rental-preview-gallery--duo overflow-hidden rounded-xl">
-        {photos.slice(0, 2).map((url, i) => (
-          <div key={url} className="rental-preview-gallery-cell bg-[#F4F6F8]">
-            <img src={url} alt={`${alt} ${i + 1}`} />
-          </div>
-        ))}
-      </div>
-    );
-  }
-  if (n === 3) {
-    return (
-      <div className="rental-preview-gallery rental-preview-gallery--trio overflow-hidden rounded-xl">
-        <div className="rental-preview-gallery-main bg-[#F4F6F8]">
-          <img src={photos[0]} alt={`${alt} 1`} />
-        </div>
-        <div className="rental-preview-gallery-side">
-          {photos.slice(1, 3).map((url, i) => (
-            <div key={url} className="rental-preview-gallery-cell bg-[#F4F6F8]">
-              <img src={url} alt={`${alt} ${i + 2}`} />
-            </div>
-          ))}
-        </div>
-      </div>
-    );
-  }
-  const side = photos.slice(1, 5);
-  return (
-    <div className="rental-preview-gallery rental-preview-gallery--multi overflow-hidden rounded-xl">
-      <div className="rental-preview-gallery-main bg-[#F4F6F8]">
-        <img src={photos[0]} alt={`${alt} 1`} />
-      </div>
-      <div className="rental-preview-gallery-side rental-preview-gallery-side--grid">
-        {side.map((url, i) => (
-          <div key={url} className="rental-preview-gallery-cell relative bg-[#F4F6F8]">
-            <img src={url} alt={`${alt} ${i + 2}`} />
-            {i === side.length - 1 && n > 5 ? (
-              <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-sm font-semibold text-white">
-                +{n - 5} more
-              </span>
-            ) : null}
-          </div>
-        ))}
-      </div>
-    </div>
-  );
-}
-
-function optionReviewDuration(rental: RentalDetails, variant: RentalVariant): string {
-  const mode = effectiveVariantDurationMode(rental, variant);
-  const modeText = mode === 'hourly' ? 'Hourly' : mode === 'both' ? 'Hourly & daily' : 'Daily';
-  const parts: string[] = [];
-  if (mode === 'hourly' || mode === 'both') {
-    const { min, max } = effectiveVariantDurationLimits(rental, variant, 'hour');
-    parts.push(`${min}–${max} h`);
-  }
-  if (mode === 'daily' || mode === 'both') {
-    const { min, max } = effectiveVariantDurationLimits(rental, variant, 'day');
-    parts.push(`${min}–${max} days`);
-  }
-  return parts.length > 0 ? `${modeText} · ${parts.join(' · ')}` : modeText;
-}
-
 function ReviewPublishStage({ ctx, check }: { ctx: Ctx; check: RentalOnboardingCheck }) {
-  const { values, rental, cfg, currency, goTo, props } = ctx;
+  const { values, rental, currency, props } = ctx;
   const photos = galleryUrlsOf(values);
-  const variants = rental.variants ?? [];
-  const from = startingPrice(rental);
-  const highlights = values.highlights.map((l) => l.trim()).filter(Boolean);
-  const inclusions = (rental.inclusions ?? []).map((l) => l.trim()).filter(Boolean);
-  const specs = Object.entries(rental.specifications ?? {}).filter(([key, value]) => key !== 'skillLevel' && value.trim());
-  const specLabel = (key: string) => cfg?.listingSpecKeys.find((s) => s.key === key)?.label ?? key;
-  const reqs = Object.entries(rental.requirements ?? {}).filter(([, v]) => v.trim());
-  const reqLabel = (key: string) => cfg?.requirementKeys.find((r) => r.key === key)?.label ?? key;
-  const hours = hoursLines(rental);
-  const returnPoint = rentalReturnPoint(rental);
-  const cancellation = RENTAL_CANCELLATION_PRESETS.find((p) => p.id === rental.cancellationPreset);
-  const place = travelerDestinationLabel(values.city, values.country);
-  const description = values.description.trim();
-  const intro = (rental.shortIntro || values.subtitle || '').trim();
-  const showDeposit = rentalHasDepositInfo(rental);
-  const showInsurance = rentalHasInsuranceInfo(rental);
-  const depositMethod =
-    rental.depositCollectionMethod === 'cash_at_pickup'
-      ? 'Cash at pickup'
-      : rental.depositCollectionMethod === 'card_at_pickup'
-        ? 'Card at pickup (supplier-managed)'
-        : rental.depositCollectionMethod === 'other'
-          ? 'Other supplier-managed method'
-          : null;
-  const issues = rentalPublishBlockers(check);
-  const ready = issues.length === 0;
-  const published = props.listingPublished === true;
-  const categoryLine = [cfg?.title, itemTypeText(rental)].filter(Boolean).join(' · ') || 'Rental';
-
+  const issues = [...rentalPublishBlockers(check), ...(props.publishIssues ?? [])].filter(
+    (line, index, all) => all.indexOf(line) === index
+  );
+  const stages = rentalPreviewStageRows(check);
+  const listingReady = issues.length === 0 && stages.every((stage) => stage.ready);
+  const truth = listingPublishTruth({
+    listingReady,
+    accountEligible: props.canPostNewListing !== false,
+    listingMissing: issues[0] ?? stages.find((stage) => !stage.ready)?.missing ?? null,
+    accountReason: props.publishAccountBlockedReason ?? null,
+  });
   return (
-    <div className="rental-review-publish">
-      <p className="rental-review-supplier-label">Supplier preview</p>
-      <article className="rental-review-shell">
-        <section className="rental-review-gallery-block">
-          <div className="rental-review-section-head">
-            <h4 className="rental-review-section-title">Photos</h4>
-            <PreviewEdit onClick={() => goTo('photos')} label="Edit photos" />
-          </div>
-          <RentalPreviewGallery photos={photos} title={values.title} />
-        </section>
-
-        <section className="rental-review-hero">
-          <div className="rental-review-section-head">
-            <p className="rental-review-kicker">{categoryLine}</p>
-            <PreviewEdit onClick={() => goTo('title')} label="Edit title" />
-          </div>
-          <h4 className="rental-review-title">{values.title.trim() || 'Untitled rental'}</h4>
-          <p className="rental-review-place">{place || 'Location not set'}</p>
-          {from ? (
-            <p className="rental-review-price">
-              From {formatRentalMinor(from.minor, currency)}
-              <span> / {from.unit}</span>
-              <span className="rental-review-price-unit"> per unit</span>
-            </p>
-          ) : (
-            <p className="rental-review-price rental-review-price--muted">Add prices to show a starting rate.</p>
-          )}
-          {intro ? <p className="rental-review-intro">{intro}</p> : null}
-        </section>
-
-        <PreviewSection title="Rental options" onEdit={() => goTo('options')}>
-          {variants.length === 0 ? (
-            <p className="text-sm text-ink-muted">No options yet.</p>
-          ) : (
-            <ul className="rental-review-options">
-              {variants.map((variant) => {
-                const complete = rentalVariantComplete(variant, rental);
-                const attrs = variantAttributeText(variant, cfg);
-                const price = formatRentalOptionRates(
-                  effectiveVariantPricing(rental, variant),
-                  effectiveVariantDurationMode(rental, variant),
-                  currency,
-                );
-                const qty = Math.max(0, Math.floor(variant.quantity ?? 0));
-                return (
-                  <li
-                    key={variant.id}
-                    className={`rental-review-option${complete ? '' : ' rental-review-option--incomplete'}`}
-                  >
-                    <div className="rental-review-option__main">
-                      <div className="rental-review-option__top">
-                        <p className="rental-review-option__name">{variant.name.trim() || 'Untitled option'}</p>
-                        {!complete ? (
-                          <span className="rental-review-option__badge">Incomplete</span>
-                        ) : null}
-                      </div>
-                      <p className="rental-review-option__meta">{optionReviewDuration(rental, variant)}</p>
-                      <p className="rental-review-option__meta">
-                        {qty} {qty === 1 ? 'unit' : 'units'}
-                        {attrs ? ` · ${attrs}` : ''}
-                      </p>
-                      {variant.description?.trim() ? (
-                        <p className="rental-review-option__desc">{variant.description.trim()}</p>
-                      ) : null}
-                    </div>
-                    <p className="rental-review-option__price">{price}</p>
-                  </li>
-                );
-              })}
-            </ul>
-          )}
-        </PreviewSection>
-
-        {description ? (
-          <PreviewSection title="About this rental" onEdit={() => goTo('description')}>
-            <p className="rental-review-prose">{description}</p>
-          </PreviewSection>
-        ) : null}
-
-        {highlights.length > 0 ? (
-          <PreviewSection title="Highlights" onEdit={() => goTo('basics-highlights')}>
-            <ul className="rental-review-chips">
-              {highlights.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </PreviewSection>
-        ) : null}
-
-        {specs.length > 0 ? (
-          <PreviewSection title="Specifications" onEdit={() => goTo('specs')}>
-            <dl className="rental-review-specs">
-              {specs.map(([key, value]) => (
-                <div key={key} className="rental-review-specs__row">
-                  <dt>{specLabel(key)}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-            </dl>
-          </PreviewSection>
-        ) : null}
-
-        <PreviewSection title="Booking notice & preparation" onEdit={() => goTo('booking-rules')}>
-          <ul className="rental-review-list">
-            <li>
-              {(rental.bookingNoticeHours ?? 0) > 0
-                ? `Book at least ${noticeLabel(rental.bookingNoticeHours ?? 0)} ahead`
-                : 'No minimum booking notice'}
-            </li>
-            <li>
-              {Number(rental.bufferMinutes ?? 0) > 0
-                ? `${bufferLabel(Number(rental.bufferMinutes))} preparation between rentals`
-                : 'No preparation buffer between rentals'}
-            </li>
-          </ul>
-        </PreviewSection>
-
-        <PreviewSection title="Pickup & return" onEdit={() => goTo('pickup')}>
-          <div className="rental-review-logistics">
-            <div>
-              <p className="rental-review-logistics__label">Pickup</p>
-              <p>{rental.pickupAddress?.trim() || 'Not set'}</p>
-              {typeof rental.pickupLat === 'number' && typeof rental.pickupLng === 'number' ? (
-                <div className="mt-2">
-                  <RentalCollectionMap
-                    lat={rental.pickupLat}
-                    lng={rental.pickupLng}
-                    label="Pickup location map"
-                    compact
-                  />
-                </div>
-              ) : null}
-              {rental.pickupInstructions?.trim() ? (
-                <p className="rental-review-muted">{rental.pickupInstructions.trim()}</p>
-              ) : null}
-              {rentalPickupHandoverLabel(rental) ? (
-                <p className="mt-1.5">
-                  <span className="font-semibold">Handover:</span> {rentalPickupHandoverLabel(rental)}
-                </p>
-              ) : null}
-              {rental.collectionNotes?.trim() ? (
-                <p className="rental-review-muted">{rental.collectionNotes.trim()}</p>
-              ) : null}
-            </div>
-            <div>
-              <p className="rental-review-logistics__label">Return</p>
-              <p>
-                {returnPoint.sameAsPickup
-                  ? returnPoint.address
-                    ? `Same as pickup · ${returnPoint.address}`
-                    : 'Same as pickup location'
-                  : returnPoint.address || 'Not set'}
-              </p>
-              {!returnPoint.sameAsPickup && returnPoint.lat != null && returnPoint.lng != null ? (
-                <div className="mt-2">
-                  <RentalCollectionMap
-                    lat={returnPoint.lat}
-                    lng={returnPoint.lng}
-                    label="Return location map"
-                    compact
-                  />
-                </div>
-              ) : null}
-              {rental.returnSameAsPickup === false && rental.returnInstructions?.trim() ? (
-                <p className="rental-review-muted">{rental.returnInstructions.trim()}</p>
-              ) : null}
-              {rentalReturnHandoverLabel(rental) ? (
-                <p className="mt-1.5">
-                  <span className="font-semibold">Handover:</span> {rentalReturnHandoverLabel(rental)}
-                </p>
-              ) : null}
-              {rental.returnCollectionNotes?.trim() ? (
-                <p className="rental-review-muted">{rental.returnCollectionNotes.trim()}</p>
-              ) : null}
-            </div>
-            {hours.length > 0 ? (
-              <div>
-                <p className="rental-review-logistics__label">Opening hours</p>
-                <ul className="rental-review-list">
-                  {hours.map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-                <PreviewEdit onClick={() => goTo('hours')} label="Edit hours" />
-              </div>
-            ) : null}
-          </div>
-        </PreviewSection>
-
-        {inclusions.length > 0 ? (
-          <PreviewSection title="What's included" onEdit={() => goTo('inclusions')}>
-            <ul className="rental-review-included">
-              {inclusions.map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </PreviewSection>
-        ) : null}
-
-        {reqs.length > 0 || rental.idRequired != null ? (
-          <PreviewSection title="Guest requirements" onEdit={() => goTo('requirements')}>
-            <dl className="rental-review-specs">
-              {reqs.map(([key, value]) => (
-                <div key={key} className="rental-review-specs__row">
-                  <dt>{reqLabel(key)}</dt>
-                  <dd>{value}</dd>
-                </div>
-              ))}
-              {rental.idRequired != null ? (
-                <div className="rental-review-specs__row">
-                  <dt>ID at pickup</dt>
-                  <dd>{rental.idRequired ? 'Required' : 'Not required'}</dd>
-                </div>
-              ) : null}
-            </dl>
-          </PreviewSection>
-        ) : null}
-
-        {rental.accessibilityStatus === 'details_provided' || rental.accessibilityStatus === 'not_applicable' ? (
-          <PreviewSection title="Accessibility" onEdit={() => goTo('accessibility')}>
-            <div className="rental-review-stack">
-              {rental.accessibilityStatus === 'not_applicable' ? <p>Not applicable for this rental.</p> : null}
-              {(rental.accessibilityFeatures ?? []).length > 0 ? (
-                <ul className="rental-review-list">
-                  {(rental.accessibilityFeatures ?? []).map((line) => (
-                    <li key={line}>{line}</li>
-                  ))}
-                </ul>
-              ) : null}
-              {rental.accessibilityNotes?.trim() ? <p>{rental.accessibilityNotes.trim()}</p> : null}
-            </div>
-          </PreviewSection>
-        ) : null}
-
-        {rental.difficulty ||
-        rental.suitableFor?.trim() ||
-        rental.notSuitableFor?.trim() ||
-        (rental.skillSuitability ?? '').trim() ? (
-          <PreviewSection title="Suitability" onEdit={() => goTo('suitability')}>
-            <div className="rental-review-stack">
-              {rental.difficulty === 'easy' ? <p>Easy</p> : null}
-              {rental.difficulty === 'moderate' ? <p>Moderate</p> : null}
-              {rental.difficulty === 'challenging' ? <p>Challenging</p> : null}
-              {rental.difficulty === 'not_applicable' ? <p>Difficulty is not used for this rental.</p> : null}
-              {rentalCustomerSkillSuitability(rental) ? (
-                <p>Skill suitability: {rentalCustomerSkillSuitability(rental)}</p>
-              ) : null}
-              {rentalSkillConflictsDifficulty(rental.difficulty, rental.skillSuitability) ? (
-                <p className="rental-review-muted">
-                  Saved skill line “{rental.skillSuitability?.trim()}” conflicts with the level, so customers will not
-                  see it.
-                </p>
-              ) : null}
-              {rental.suitableFor?.trim() ? <p>Suitable for: {rental.suitableFor.trim()}</p> : null}
-              {rental.notSuitableFor?.trim() ? <p>Not suitable for: {rental.notSuitableFor.trim()}</p> : null}
-            </div>
-          </PreviewSection>
-        ) : null}
-
-        {(rental.restrictions ?? []).length > 0 ? (
-          <PreviewSection title="Restrictions" onEdit={() => goTo('restrictions')}>
-            <ul className="rental-review-list">
-              {(rental.restrictions ?? []).map((line) => (
-                <li key={line}>{line}</li>
-              ))}
-            </ul>
-          </PreviewSection>
-        ) : null}
-
-        {rental.rentalRules?.trim() ? (
-          <PreviewSection title="Rental rules" onEdit={() => goTo('rules')}>
-            <p className="rental-review-prose">{rental.rentalRules.trim()}</p>
-          </PreviewSection>
-        ) : null}
-
-        {cancellation ? (
-          <PreviewSection title="Cancellation policy" onEdit={() => goTo('cancellation')}>
-            <p className="text-sm text-ink">
-              <span className="font-semibold">{cancellation.title}.</span> {cancellation.body}
-            </p>
-            <p className="rental-review-muted mt-1">{RENTAL_CANCELLATION_REFUND_NOTE}</p>
-          </PreviewSection>
-        ) : null}
-
-        {showDeposit || showInsurance ? (
-          <PreviewSection title="Deposit & insurance" onEdit={() => goTo('deposit-info')}>
-            <div className="rental-review-stack">
-              {showDeposit ? (
-                <div className="space-y-1">
-                  <p className="font-semibold">Security deposit</p>
-                  {rental.depositRequired === false ? <p>No deposit required</p> : null}
-                  {rental.depositRequired === true ? (
-                    <>
-                      {rental.depositAmountMinor != null && rental.depositAmountMinor > 0 ? (
-                        <p>{formatRentalMinor(rental.depositAmountMinor, rental.depositCurrency || currency)}</p>
-                      ) : null}
-                      {depositMethod ? <p>{depositMethod}</p> : null}
-                      {rental.depositReturnNotes?.trim() ? <p>{rental.depositReturnNotes.trim()}</p> : null}
-                    </>
-                  ) : null}
-                  {rental.depositDisclosure?.trim() ? <p>{rental.depositDisclosure.trim()}</p> : null}
-                </div>
-              ) : null}
-              {showInsurance ? (
-                <div className="space-y-1">
-                  <p className="font-semibold">Insurance</p>
-                  {rental.insuranceIncluded === true ? <p>Included</p> : null}
-                  {rental.insuranceIncluded === false ? <p>Not included</p> : null}
-                  {(rental.insuranceCoverageNotes || rental.insuranceDisclosure)?.trim() ? (
-                    <p>{(rental.insuranceCoverageNotes || rental.insuranceDisclosure || '').trim()}</p>
-                  ) : null}
-                  {rental.insuranceExclusions?.trim() ? (
-                    <p>
-                      <span className="text-ink-muted">Exclusions:</span> {rental.insuranceExclusions.trim()}
-                    </p>
-                  ) : null}
-                  {rental.insuranceExcessNotes?.trim() ? (
-                    <p>
-                      <span className="text-ink-muted">Excess:</span> {rental.insuranceExcessNotes.trim()}
-                    </p>
-                  ) : null}
-                </div>
-              ) : null}
-              <p className="rental-review-muted">Deposits are handled by the supplier, not Traverion.</p>
-            </div>
-          </PreviewSection>
-        ) : null}
-      </article>
-
-      <section
-        className={`rental-review-ready${ready ? ' rental-review-ready--ok' : ' rental-review-ready--warn'}`}
-        aria-label="Listing readiness"
-      >
-        <div className="rental-review-ready__status" role="status">
-          <p className="rental-review-ready__title">
-            {published ? 'Published listing' : ready ? 'Ready to publish' : 'Not ready to publish'}
-          </p>
-          <p className="rental-review-ready__body">
-            {published
-              ? 'Save changes from the footer to update the live listing.'
-              : ready
-                ? 'Everything required is complete.'
-                : `${issues.length} item${issues.length === 1 ? '' : 's'} still need${issues.length === 1 ? 's' : ''} attention.`}
-          </p>
-        </div>
-
-        {!ready && issues.length > 0 ? (
-          <ul className="rental-review-ready__issues">
-            {issues.map((line) => (
-              <li key={line}>
-                <span>{line}</span>
-                <button
-                  type="button"
-                  className="rental-review-ready__fix"
-                  onClick={() => props.onEditStage(rentalScreenIndexForPublishLine(line))}
-                >
-                  Fix
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-      </section>
-    </div>
+    <ListingPreviewPublishStage
+      preview={(viewport) => (
+        <RentalTravelerPreview
+          title={values.title}
+          subtitle={values.subtitle}
+          description={values.description}
+          highlights={values.highlights}
+          city={values.city}
+          country={values.country}
+          photos={photos}
+          rental={rental}
+          currency={currency}
+          viewport={viewport}
+        />
+      )}
+      stages={stages}
+      truth={truth}
+      publishBlockers={issues}
+      listingPublished={props.listingPublished === true}
+      publishOutcome={props.publishOutcome ?? null}
+      settingsHref={`${PARTNER_APP_BASE}/business-profile`}
+      liveListingHref={props.liveListingHref ?? null}
+      onEditStage={(stageId) => ctx.goTo(stageId)}
+      onBackToListings={props.onBackToListings}
+    />
   );
 }
 

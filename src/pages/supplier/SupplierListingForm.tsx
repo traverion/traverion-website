@@ -22,6 +22,8 @@ import {
 import ListingImageFields from '../../components/supplier/ListingImageFields';
 import ListingInformationStage from '../../components/supplier/listing-creation/ListingInformationStage';
 import { ListingPreviewPublishStage } from '../../components/supplier/listing-creation/ListingPreviewPublishStage';
+import { TourTravelerPreview } from '../../components/supplier/listing-creation/ListingTravelerPreview';
+import { tourPreviewStageRows } from '../../lib/listing-preview-readiness';
 import {
   normalizeAccessibilityFeatureIds,
   normalizeNotSuitableForIds,
@@ -242,7 +244,7 @@ import {
   shortDescriptionContinueMessage,
 } from '../../lib/listingQualityScore';
 import { DEFAULT_CURRENCY, formatMoney, normalizeCurrency } from '../../lib/money';
-import { formatStayAmenityLabel, stayAmenityDisplayList } from '../../lib/stay-amenities';
+import { stayAmenityDisplayList } from '../../lib/stay-amenities';
 import TraverionLocationSelector from '../../components/supplier/TraverionLocationSelector';
 import {
   activeStayOptions,
@@ -260,14 +262,14 @@ import {
   type StayAccommodationMode,
   type StayUnitDraft,
 } from '../../lib/stay-accommodation';
-import { normalizeStayRestrictions, stayRestrictionLines } from '../../lib/stay-restrictions';
+import { normalizeStayRestrictions } from '../../lib/stay-restrictions';
 import { normalizeStaySafetyConsiderations } from '../../lib/stay-safety';
 import { normalizeStaySeasons, type StaySeasonWindow } from '../../lib/stay-season-quote';
 import { normalizeStayBedMix, staySleepCapacity, type StayBedMix } from '../../lib/stay-beds';
 import { normalizeStayGuestPolicy } from '../../lib/stay-guest-party';
 import { STAY_ARRIVAL_METHODS, stayArrivalMethodHint } from '../../lib/stay-arrival';
 import { fetchSupplierProfile } from '../../data/supabase-supplier-profile';
-import { STAY_ONBOARDING_SCREENS, stayScreenIndexForPublishLine, stayScreenIndexFromStorage, stayStageBlocker } from '../../lib/stay-onboarding';
+import { STAY_ONBOARDING_SCREENS, stayFinalPreviewIndex, stayScreenIndex, stayScreenIndexForPublishLine, stayScreenIndexFromStorage, stayStageBlocker } from '../../lib/stay-onboarding';
 import {
   TOUR_ONBOARDING_SCREENS,
   tourOnboardingScreenStorageKey,
@@ -276,14 +278,12 @@ import {
   tourScreenIndexForFocusSection,
   tourScreenIndexForPublishLine,
   tourStageBlocker,
-  tourStageForLegacyWizardStep,
   type TourOnboardingCheck,
 } from '../../lib/tour-onboarding';
 import { parseLegacyStayAddress, stayAddressKey, stayPinMatchesAddress } from '../../lib/stay-address';
 import StayAmenityPicker from '../../components/supplier/listing-creation/StayAmenityPicker';
 import StayOptionsStep from '../../components/supplier/listing-creation/StayOptionsStep';
 import StayBedroomPhotos from '../../components/supplier/listing-creation/StayBedroomPhotos';
-import StayExampleQuote from '../../components/supplier/listing-creation/StayExampleQuote';
 import {
   RENTAL_ONBOARDING_SCREENS,
   rentalPublishBlockers,
@@ -1703,6 +1703,7 @@ export default function SupplierListingForm({
   const [form, setForm] = useState<ListingFormState>(emptyForm);
   const [submitting, setSubmitting] = useState(false);
   const [publishBlockers, setPublishBlockers] = useState<string[] | null>(null);
+  const [publishOutcome, setPublishOutcome] = useState<'published' | 'saved' | null>(null);
   const isStayForm = form.inventoryFamily === 'stay' || createFamily === 'stay';
   const isRentalForm = form.inventoryFamily === 'rental' || createFamily === 'rental';
   const isTourForm = !isStayForm && !isRentalForm;
@@ -3194,6 +3195,19 @@ export default function SupplierListingForm({
           ? beginMilestone('Publishing your listing...', 'Saving it for travelers.')
           : 0;
         try {
+          if (enteringPublished && onSaveDraft) {
+            const draftSaved = await onSaveDraft(
+              normalizeListingForDraftSave(
+                buildListingFromForm({ ...savedSnapshot, status: 'draft' }, editingId ?? undefined)
+              )
+            );
+            if (!draftSaved) {
+              const msg = 'Could not save the latest draft before publishing. Please try again.';
+              failMilestone(milestoneId, msg);
+              setSubmitError(msg);
+              return false;
+            }
+          }
           const result = await onSave(listing);
           if (!result.success) {
             const msg = userFacingError(result.error, 'Could not save your listing. Please try again.');
@@ -3223,6 +3237,8 @@ export default function SupplierListingForm({
               message: 'This listing is live for travelers.',
               page: 'partner',
             });
+            setPublishOutcome('published');
+            clearListingDraftBackup(editingId);
           } else {
             partnerToast.success(
               !editingId
@@ -3231,6 +3247,7 @@ export default function SupplierListingForm({
                   ? 'Listing updated'
                   : 'Listing saved'
             );
+            if (effectiveStatus === 'published') setPublishOutcome('saved');
           }
           if (opts?.closeOnSuccess) {
             clearListingDraftBackup(editingId);
@@ -3247,6 +3264,7 @@ export default function SupplierListingForm({
     [
       editingId,
       onSave,
+      onSaveDraft,
       stepIdx,
       lastStepSubmitArmed,
       steps.length,
@@ -4455,7 +4473,8 @@ export default function SupplierListingForm({
   const onCreationLastStep = isRentalForm
     ? rentalStage >= RENTAL_ONBOARDING_SCREENS.length - 1
     : isStayForm
-      ? stayStage >= STAY_ONBOARDING_SCREENS.length - 1
+      ? stayStage >= STAY_ONBOARDING_SCREENS.length - 1 ||
+        STAY_ONBOARDING_SCREENS[stayStage]?.id === 'preview'
       : isTourForm
         ? tourStage >= TOUR_ONBOARDING_SCREENS.length - 1
         : stepIdx >= steps.length - 1;
@@ -4606,6 +4625,16 @@ export default function SupplierListingForm({
           overlay={null}
           scrollRef={stepContainerRef}
           focused={isFocusedCreator}
+          wide={
+            isTourForm
+              ? tourScreenId === 'preview'
+              : isStayForm
+                ? STAY_ONBOARDING_SCREENS[stayStage]?.id === 'preview' ||
+                  STAY_ONBOARDING_SCREENS[stayStage]?.id === 'publish'
+                : isRentalForm
+                  ? RENTAL_ONBOARDING_SCREENS[rentalStage]?.id === 'preview'
+                  : false
+          }
           banners={
             <>
               {optionLockHint ? (
@@ -4725,7 +4754,14 @@ export default function SupplierListingForm({
                       return;
                     }
                     if (isStayForm) {
-                      rememberStayStage(Math.max(0, stayStage - 1), 'back');
+                      const previous = Math.max(0, stayStage - 1);
+                      rememberStayStage(
+                        STAY_ONBOARDING_SCREENS[stayStage]?.id === 'publish' &&
+                          STAY_ONBOARDING_SCREENS[previous]?.id === 'preview'
+                          ? stayScreenIndex('safety')
+                          : previous,
+                        'back'
+                      );
                       return;
                     }
                     if (isTourForm) {
@@ -4823,7 +4859,13 @@ export default function SupplierListingForm({
                           setStayStageAttempted(true);
                           return;
                         }
-                        rememberStayStage(stayStage + 1, 'forward');
+                        const nextStayStage = stayStage + 1;
+                        rememberStayStage(
+                          STAY_ONBOARDING_SCREENS[nextStayStage]?.id === 'preview'
+                            ? stayFinalPreviewIndex()
+                            : nextStayStage,
+                          'forward'
+                        );
                         return;
                       }
                       if (isTourForm) {
@@ -4868,13 +4910,21 @@ export default function SupplierListingForm({
                   >
                     Continue
                   </button>
+                ) : publishOutcome ? (
+                  <button
+                    type="button"
+                    onClick={() => finishCloseEditor({ animated: true })}
+                    className={isFocusedCreator ? 'stay-nav-btn stay-nav-btn--end touch-manipulation tv-btn-primary !min-h-11' : 'touch-manipulation tv-btn-primary !min-h-12 w-full sm:!min-h-11 sm:w-auto'}
+                  >
+                    Back to Listings
+                  </button>
                 ) : form.status === 'published' ? (
                   <button
                     type="button"
                     onClick={() =>
                       void runSubmit('published', {
                         bypassLastStepArm: true,
-                        closeOnSuccess: true,
+                        closeOnSuccess: false,
                       })
                     }
                     disabled={submitting || draftCloseBusy || shellExiting}
@@ -4915,7 +4965,7 @@ export default function SupplierListingForm({
                       };
                       formRef.current = nextForm;
                       setForm(nextForm);
-                      void runSubmit('published', { closeOnSuccess: true, bypassLastStepArm: true });
+                      void runSubmit('published', { closeOnSuccess: false, bypassLastStepArm: true });
                     }}
                     disabled={submitting || draftCloseBusy || shellExiting || rentalPhotosBusy}
                     title={
@@ -4934,7 +4984,7 @@ export default function SupplierListingForm({
                 ) : (
                   <button
                     type="button"
-                    onClick={() => void runSubmit('published', { closeOnSuccess: true })}
+                    onClick={() => void runSubmit('published', { closeOnSuccess: false })}
                     disabled={submitting || draftCloseBusy || shellExiting || !lastStepSubmitArmed}
                     title={publishButtonTitle}
                     className={isFocusedCreator ? 'stay-nav-btn stay-nav-btn--end touch-manipulation tv-btn-primary !min-h-11 disabled:opacity-50' : 'touch-manipulation tv-btn-primary !min-h-12 w-full sm:!min-h-11 sm:w-auto disabled:opacity-50'}
@@ -5048,6 +5098,14 @@ export default function SupplierListingForm({
                 uploadsEnabled={isSupabaseConfigured() && !!user?.id}
                 onPhotosBusyChange={setRentalPhotosBusy}
                 listingPublished={form.status === 'published'}
+                publishOutcome={publishOutcome}
+                onBackToListings={() => finishCloseEditor({ animated: true })}
+                canPostNewListing={canPostNewListing}
+                publishAccountBlockedReason={publishAccountBlockedReason}
+                publishIssues={publishBlockersPreview}
+                liveListingHref={
+                  form.status === 'published' && editingId ? publicListingProductUrl(editingId, 'rental') : null
+                }
                 bookingContactPhoneE164={form.bookingContactPhoneE164}
                 businessPhone={businessPhone}
                 onBookingContactChange={(bookingContactPhoneE164) =>
@@ -5075,6 +5133,13 @@ export default function SupplierListingForm({
               uploadsEnabled={isSupabaseConfigured() && !!user?.id}
               publishIssues={publishBlockersPreview}
               listingPublished={form.status === 'published'}
+              publishOutcome={publishOutcome}
+              onBackToListings={() => finishCloseEditor({ animated: true })}
+              canPostNewListing={canPostNewListing}
+              publishAccountBlockedReason={publishAccountBlockedReason}
+              liveListingHref={
+                form.status === 'published' && editingId ? publicListingProductUrl(editingId, 'stay') : null
+              }
               locationConfirmed={stayLocationConfirmed}
               onConfirmLocation={(confirmed) => {
                 setStayLocationConfirmed(confirmed);
@@ -6408,128 +6473,26 @@ export default function SupplierListingForm({
               listingMissing: publishBlockersPreview[0] ?? null,
               accountReason: publishAccountBlockedReason,
             });
-            const previewPhotos = orderedPhotoUrls(normalizePhotoSlots(form.photoSlots));
-            const previewOpts = materializedBookingOptions(form.bookingOptions);
-            const previewFrom = isStayForm
-              ? Number.parseFloat(form.stayNightly)
-              : headlineStartingAmountFromBookingOptions(previewOpts);
-            const previewPlace = [form.city.trim(), form.country.trim()].filter(Boolean).join(', ');
-            const languageLabel =
-              LANGUAGE_OPTIONS.find((row) => row.code === form.experienceLanguage)?.label ??
-              (form.experienceLanguage.trim().length === 2
-                ? form.experienceLanguage.toUpperCase()
-                : form.experienceLanguage);
-            const chargeConfigured = previewOpts.filter(
-              (o) => o.chargeModel === 'per_person' || o.chargeModel === 'flat_group'
-            );
-            const allGroup =
-              chargeConfigured.length > 0 &&
-              chargeConfigured.every(
-                (o) =>
-                  o.chargeModel === 'flat_group' ||
-                  (o.isPrivate === true && o.privatePricing === 'flat_group')
-              );
-            const priceUnit = allGroup ? '/ group' : chargeConfigured.length > 0 ? '/ person' : '';
-            const startingPriceLabel =
-              typeof previewFrom === 'number' && Number.isFinite(previewFrom) && previewFrom > 0
-                ? isStayForm
-                  ? `${formatMoney(previewFrom, listingCurrency)} / night`
-                  : `From ${formatMoney(previewFrom, listingCurrency)}${priceUnit ? ` ${priceUnit}` : ''}`
-                : null;
+            const previewListing = buildListingFromForm(form, editingId ?? undefined);
             return (
               <ListingPreviewPublishStage
-                isStay={isStayForm}
-                title={form.title}
-                subtitle={form.subtitle}
-                description={form.description}
-                place={previewPlace}
-                experienceKind={form.experienceKind}
-                languageLabel={languageLabel}
-                photos={previewPhotos}
-                startingPriceLabel={startingPriceLabel}
-                highlights={(form.highlights ?? []).map((h) => h.trim()).filter(Boolean)}
-                includes={(form.includes ?? []).map((h) => h.trim()).filter(Boolean)}
-                excludes={(form.excludes ?? []).map((h) => h.trim()).filter(Boolean)}
-                options={previewOpts.map((opt) => ({
-                  option: opt,
-                  readiness: tourOptionReadiness(opt, optionValidationMessages(opt)),
-                }))}
-                formatAmount={(n) => formatMoney(n, listingCurrency)}
-                knowBeforeYouGo={form.knowBeforeYouGo ?? ''}
-                whatToBring={form.whatToBring ?? ''}
-                additionalLanguages={form.additionalLanguages ?? []}
-                stayFacts={
-                  isStayForm
-                    ? {
-                        propertyType: form.stayPropertyType.trim(),
-                        space: [
-                          form.stayMaxGuests.trim() ? `Up to ${form.stayMaxGuests} guests` : '',
-                          form.stayBedrooms.trim() ? `${form.stayBedrooms} bedrooms` : '',
-                          form.stayBeds.trim() ? `${form.stayBeds} beds` : '',
-                          form.stayBathrooms.trim() ? `${form.stayBathrooms} bathrooms` : '',
-                        ]
-                          .filter(Boolean)
-                          .join(' · '),
-                        amenities: stayAmenityTokens(form.stayAmenities)
-                          .map((item) => formatStayAmenityLabel(item))
-                          .filter(Boolean),
-                        checkIn: form.stayCheckIn.trim(),
-                        checkOut: form.stayCheckOut.trim(),
-                        minNights: form.stayMinNights.trim(),
-                        houseRules: [
-                          ...stayRestrictionLines(
-                            normalizeStayRestrictions({
-                              pets: form.stayPets,
-                              smoking: form.staySmoking,
-                              parties: form.stayParties,
-                              children: form.stayChildren,
-                              quietHours:
-                                form.stayQuietStart && form.stayQuietEnd
-                                  ? { start: form.stayQuietStart, end: form.stayQuietEnd }
-                                  : undefined,
-                            })
-                          ),
-                          form.stayHouseRules.trim(),
-                        ]
-                          .filter(Boolean)
-                          .join('\n'),
-                      }
-                    : null
-                }
-                stayExample={
-                  isStayForm ? (
-                    <StayExampleQuote
-                      currency={listingCurrency}
-                      nightly={Number.parseFloat(form.stayNightly) || 0}
-                      cleaningFee={Number.parseFloat(form.stayCleaningFee) || 0}
-                      minNights={Number.parseInt(form.stayMinNights, 10) || 1}
-                      maxGuests={Number.parseInt(form.stayMaxGuests, 10) || null}
-                      guestPolicy={activeStayOptions(form.stayOptions)[0]?.guestPolicy}
-                      availabilityMode={form.stayAvailabilityMode}
-                      seasons={form.staySeasons}
-                    />
-                  ) : null
-                }
-                reviewRows={reviewRows}
+                preview={(viewport) => <TourTravelerPreview listing={previewListing} viewport={viewport} />}
+                stages={tourPreviewStageRows(tourOnboardingCheck)}
                 truth={truth}
+                publishBlockers={publishBlockersPreview}
+                listingPublished={form.status === 'published'}
+                publishOutcome={publishOutcome}
                 settingsHref={`${PARTNER_APP_BASE}/business-profile`}
                 liveListingHref={
                   form.status === 'published' && editingId
-                    ? publicListingProductUrl(
-                        editingId,
-                        isRentalForm ? 'rental' : isStayForm ? 'stay' : 'tour'
-                      )
+                    ? publicListingProductUrl(editingId, 'tour')
                     : null
                 }
-                isPublished={form.status === 'published'}
-                onEditStep={(step) => {
-                  if (isTourForm) {
-                    setTourReturnStage(tourStage);
-                    rememberTourStage(tourStageForLegacyWizardStep(step), 'back');
-                    return;
-                  }
-                  setStepIdxPersisted(step);
+                onEditStage={(stageId) => {
+                  setTourReturnStage(tourStage);
+                  rememberTourStage(tourScreenIndex(stageId), 'back');
                 }}
+                onBackToListings={() => finishCloseEditor({ animated: true })}
               />
             );
           })()}

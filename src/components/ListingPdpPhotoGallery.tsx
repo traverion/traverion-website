@@ -7,6 +7,8 @@ type Props = {
   title: string;
   /** Empty-state copy when no URLs (defaults to generic listing wording). */
   emptyLabel?: string;
+  /** Force mosaic or stacked gallery. Traveler pages keep the responsive default. */
+  layout?: 'responsive' | 'desktop' | 'mobile';
 };
 
 /**
@@ -17,6 +19,7 @@ export default function ListingPdpPhotoGallery({
   photos,
   title,
   emptyLabel = 'No photos yet for this listing',
+  layout = 'responsive',
 }: Props) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
@@ -61,16 +64,49 @@ export default function ListingPdpPhotoGallery({
     setOpen(true);
   };
   const multi = working.length > 1;
+  const photoCount = working.length;
+  const desktopGrid =
+    photoCount === 2
+      ? 'grid-cols-2 h-[21rem] gap-2'
+      : photoCount === 3
+        ? 'grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid-rows-2 h-[21rem] gap-2'
+        : photoCount === 4
+          ? 'grid-cols-[minmax(0,2fr)_minmax(0,1fr)] grid-rows-3 h-[21rem] gap-2'
+          : 'grid-cols-4 grid-rows-2 h-[21rem] gap-2';
+  const responsiveGrid =
+    photoCount === 2
+      ? 'lg:grid-cols-2 lg:h-[21rem] lg:gap-2'
+      : photoCount === 3
+        ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-2 lg:h-[21rem] lg:gap-2'
+        : photoCount === 4
+          ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-3 lg:h-[21rem] lg:gap-2'
+          : 'lg:grid-cols-4 lg:grid-rows-2 lg:h-[21rem] lg:gap-2';
+  const desktopHero =
+    photoCount >= 5 ? 'col-span-2 row-span-2 aspect-auto' : 'row-span-full aspect-auto';
+  const responsiveHero =
+    photoCount >= 5
+      ? 'lg:col-span-2 lg:row-span-2 aspect-[4/3] lg:aspect-auto'
+      : 'aspect-[4/3] lg:row-span-full lg:aspect-auto';
 
   return (
     <>
       <div>
-        <div className={`grid grid-cols-1 gap-2 ${multi ? 'lg:grid-cols-4 lg:grid-rows-2 lg:h-[21rem] lg:gap-2' : ''}`}>
+        <div
+          className={`grid grid-cols-1 gap-2 ${
+            multi ? (layout === 'mobile' ? '' : layout === 'desktop' ? desktopGrid : responsiveGrid) : ''
+          }`}
+        >
           <button
             type="button"
             onClick={() => openAt(0)}
             className={`relative overflow-hidden rounded-xl bg-ink/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0758CB] ${
-              multi ? 'lg:col-span-2 lg:row-span-2 aspect-[4/3] lg:aspect-auto' : 'aspect-[16/10] max-h-[28rem]'
+              multi
+                ? layout === 'mobile'
+                  ? 'aspect-[4/3]'
+                  : layout === 'desktop'
+                    ? desktopHero
+                    : responsiveHero
+                : 'aspect-[16/10] max-h-[28rem]'
             }`}
             aria-label={`Open gallery, photo 1 of ${working.length}`}
           >
@@ -88,7 +124,13 @@ export default function ListingPdpPhotoGallery({
               key={url}
               type="button"
               onClick={() => openAt(i + 1)}
-              className="relative hidden overflow-hidden rounded-xl bg-ink/10 aspect-[4/3] lg:block focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0758CB]"
+              className={`relative overflow-hidden rounded-xl bg-ink/10 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0758CB] ${
+                layout === 'mobile'
+                  ? 'hidden'
+                  : layout === 'desktop'
+                    ? 'block h-full min-h-0'
+                    : 'hidden aspect-[4/3] lg:block'
+              }`}
               aria-label={`Open gallery, photo ${i + 2} of ${working.length}`}
             >
               <img
@@ -107,7 +149,11 @@ export default function ListingPdpPhotoGallery({
             </button>
           ))}
           {multi ? (
-            <div className="-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 snap-x snap-mandatory lg:hidden">
+            <div
+              className={`-mx-1 flex gap-2 overflow-x-auto px-1 pb-1 snap-x snap-mandatory ${
+                layout === 'desktop' ? 'hidden' : layout === 'mobile' ? '' : 'lg:hidden'
+              }`}
+            >
               {working.map((url, photoIndex) => (
                 <button
                   key={`m-${photoIndex}`}

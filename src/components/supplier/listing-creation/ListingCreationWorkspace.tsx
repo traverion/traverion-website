@@ -28,6 +28,7 @@ export function ListingCreationWorkspace({
   footer,
   overlay,
   focused,
+  wide = false,
   children,
 }: {
   title: string;
@@ -53,6 +54,8 @@ export function ListingCreationWorkspace({
   overlay?: ReactNode;
   /** Stay onboarding: one centered screen, no step rail. */
   focused?: boolean;
+  /** Preview & Publish uses a wider traveler layout. */
+  wide?: boolean;
   children: ReactNode;
 }) {
   const headerProps = {
@@ -95,9 +98,11 @@ export function ListingCreationWorkspace({
         {banners}
         <div
           ref={scrollRef}
-          className="listing-creation-content min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-12 sm:px-6 sm:py-6 sm:pb-16 lg:px-8 [-webkit-overflow-scrolling:touch]"
+          className={`listing-creation-content min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-12 sm:px-6 sm:py-6 sm:pb-16 lg:px-8 [-webkit-overflow-scrolling:touch] ${
+            wide ? 'listing-creation-content--preview' : ''
+          }`}
         >
-          <ListingCreationColumn>{children}</ListingCreationColumn>
+          <ListingCreationColumn wide={wide}>{children}</ListingCreationColumn>
         </div>
         <div className="listing-creation-footer relative z-10 shrink-0 border-t border-[#E5E7EB] px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-3 lg:px-8">
           {footer}

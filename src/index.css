@@ -2871,6 +2871,14 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   text-align: left;
 }
 
+.listing-creation-column--wide {
+  max-width: 1160px;
+}
+
+.listing-creation-content--preview {
+  padding-bottom: 2.75rem;
+}
+
 .listing-creation-column .stay-lede,
 .listing-creation-column .stay-help,
 .listing-creation-column .rental-creator .stay-lede {
@@ -2937,6 +2945,16 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
     padding-left: 0.7rem;
     padding-right: 0.7rem;
     font-size: 0.8125rem;
+  }
+
+  .listing-creation-footer .grid-cols-3 .stay-nav-btn {
+    width: 100%;
+    min-width: 0;
+  }
+
+  .listing-creation-footer .grid-cols-3 .stay-nav-btn--end {
+    white-space: normal;
+    line-height: 1.15;
   }
 }
 
@@ -3102,6 +3120,53 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
 /* Preview & Publish: calm section rhythm inside the wide final step */
 .listing-preview-publish section + section {
   scroll-margin-top: 1rem;
+}
+
+.listing-preview-publish__layout {
+  display: grid;
+  gap: 1.25rem;
+  align-items: start;
+}
+
+@media (min-width: 1024px) {
+  .listing-preview-publish__layout {
+    grid-template-columns: minmax(0, 3fr) minmax(16.5rem, 1fr);
+    gap: 1.5rem;
+  }
+}
+
+.listing-preview-frame {
+  min-width: 0;
+  border-radius: 1rem;
+  background: #fff;
+  padding: 1rem 1rem 1.5rem;
+  box-shadow: inset 0 0 0 1px #e6eaf0;
+}
+
+.listing-preview-frame--mobile {
+  width: min(100%, 24.5rem);
+  margin-inline: auto;
+}
+
+.listing-preview-frame img {
+  object-fit: cover;
+}
+
+@media (min-width: 1024px) {
+  .listing-preview-readiness {
+    max-height: calc(100dvh - 9rem);
+    overflow: auto;
+  }
+}
+
+@media (max-width: 639px) {
+  .listing-preview-publish .listing-preview-readiness {
+    margin-top: 0.25rem;
+  }
+}
+
+.listing-traveler-preview .tv-pdp-section {
+  margin-top: 1.5rem;
 }
 
 /*

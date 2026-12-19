@@ -1,8 +1,12 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { ListingBookingContactStage } from './ListingBookingContactStage';
-import { Pencil } from 'lucide-react';
-import { STAY_ONBOARDING_SCREENS, clampStayIntroInput, quietHoursMentioned, stayScreenIndex, stayStageBlocker, type StayOnboardingCheck } from '../../../lib/stay-onboarding';
-import { STAY_SAFETY_CONSIDERATIONS, staySafetyConsiderationLines } from '../../../lib/stay-safety';
+import { ListingPreviewPublishStage } from './ListingPreviewPublishStage';
+import { StayTravelerPreview } from './ListingTravelerPreview';
+import { stayPreviewStageRows } from '../../../lib/listing-preview-readiness';
+import { listingPublishTruth } from '../../../lib/listing-creation-review';
+import { PARTNER_APP_BASE } from '../../../lib/partnerPortalPaths';
+import { STAY_ONBOARDING_SCREENS, clampStayIntroInput, quietHoursMentioned, stayScreenIndex, type StayOnboardingCheck } from '../../../lib/stay-onboarding';
+import { STAY_SAFETY_CONSIDERATIONS } from '../../../lib/stay-safety';
 import {
   clampListingDescriptionInput,
   clampListingTitleInput,
@@ -13,7 +17,7 @@ import {
 import { stayAmenityDisplayList } from '../../../lib/stay-amenities';
 import { stayHighlightAmenityHints, staySelfCheckInConflict, stayTurnoverAdvisory } from '../../../lib/stay-creator-consistency';
 import { isStandardStayPropertyType, stayPropertyTypesForMode } from '../../../lib/stay-accommodation';
-import { STAY_ARRIVAL_METHODS, stayArrivalMethodHint, stayArrivalMethodLabel, stayPublicArrivalNoteBlocker } from '../../../lib/stay-arrival';
+import { STAY_ARRIVAL_METHODS, stayArrivalMethodHint, stayPublicArrivalNoteBlocker } from '../../../lib/stay-arrival';
 import { STAY_BOOKING_METHODS, type StayBookingMethod } from '../../../lib/stay-booking-method';
 import { STAY_BED_KINDS, stayBedCount, stayBedSummary, stayMixFromAreas, staySleepCapacity, type StayBedKind, type StaySleepingArea } from '../../../lib/stay-beds';
 import { activeStayOptions, emptyStayOption, newStayOptionId, pruneStayRoomPhotosForGallery, type StayAccommodationOption } from '../../../lib/stay-options';
@@ -22,13 +26,12 @@ import { googleMapsBrowserKey } from '../../../lib/places-client';
 import type { VerifiedDestination } from '../../../lib/destination-place';
 import StayAmenityPicker from './StayAmenityPicker';
 import StayBedroomPhotos from './StayBedroomPhotos';
-import StayExampleQuote from './StayExampleQuote';
 import ListingImageFields from '../ListingImageFields';
 import { TraverionSingleDateField } from '../../calendar/TraverionSingleDateField';
 import { localYmd } from '../../../lib/local-ymd';
 import { stayCutoffAmounts, stayCutoffFromMinutes, stayCutoffSummary, stayCutoffToMinutes, type StayCutoffUnit } from '../../../lib/stay-cutoff';
 import { formatBpsAsPercent, splitGrossByCommissionBps, toMinorUnits } from '../../../lib/commercial-money';
-import { formatMoney, normalizeCurrency } from '../../../lib/money';
+import { normalizeCurrency } from '../../../lib/money';
 import { fetchSupplierActiveCommercialTerms } from '../../../data/supabase-earnings';
 import { composeStayCheckInAddress, stayAddressKey, stayPinMatchesAddress } from '../../../lib/stay-address';
 import type { StaySeasonExtra } from '../../../lib/stay-season-quote';
@@ -125,6 +128,11 @@ type Props = {
   publishIssues?: string[];
   /** True when editing a listing that is already live. */
   listingPublished?: boolean;
+  publishOutcome?: 'published' | 'saved' | null;
+  onBackToListings?: () => void;
+  canPostNewListing?: boolean;
+  publishAccountBlockedReason?: string | null;
+  liveListingHref?: string | null;
 };
 
 function primaryOption(values: Values): StayAccommodationOption {
@@ -156,14 +164,13 @@ export default function StayOnboardingFlow(props: Props) {
   }, [props.userId]);
   const stage = STAY_ONBOARDING_SCREENS[props.stage] ?? STAY_ONBOARDING_SCREENS[0];
   const id = stage.id;
+  const onFinalPreview = id === 'preview' || id === 'publish';
   const stageTitle =
     id === 'publish' && props.listingPublished ? 'Review your listing' : stage.title;
   const stageBody =
     id === 'publish' && props.listingPublished
       ? 'Your listing is live. Use Save changes below when you are done.'
-      : id === 'preview'
-        ? 'Check how the listing reads before guests book. Private arrival details stay off this preview.'
-        : stage.body;
+      : stage.body;
   const option = primaryOption(props.values);
   const areas = areasOf(option);
 
@@ -193,21 +200,33 @@ export default function StayOnboardingFlow(props: Props) {
 
   return (
     <div className={`stay-creator w-full ${props.direction === 'back' ? 'stay-stage-back' : 'stay-stage-forward'}`}>
-      <div className="flex items-center justify-between gap-3">
-        <div>
-          <p className="stay-kicker">
-            {stage.group}
-            {stage.part && !/of 1$/.test(stage.part) ? ` · ${stage.part}` : ''}
-          </p>
-          <p className="stay-help mt-1">Step {props.stage + 1} of {STAY_ONBOARDING_SCREENS.length}</p>
+      {onFinalPreview ? (
+        props.returnStage != null && props.stage !== props.returnStage ? (
+          <div className="mb-2 flex justify-end">
+            <button type="button" className="min-h-11 text-sm font-semibold text-finland" onClick={props.onReturn}>Back to preview</button>
+          </div>
+        ) : null
+      ) : (
+        <div className="flex items-center justify-between gap-3">
+          <div>
+            <p className="stay-kicker">
+              {stage.group}
+              {stage.part && !/of 1$/.test(stage.part) ? ` · ${stage.part}` : ''}
+            </p>
+            <p className="stay-help mt-1">Step {props.stage + 1} of {STAY_ONBOARDING_SCREENS.length}</p>
+          </div>
+          {props.returnStage != null && props.stage !== props.returnStage ? (
+            <button type="button" className="min-h-11 text-sm font-semibold text-finland" onClick={props.onReturn}>Back to preview</button>
+          ) : null}
         </div>
-        {props.returnStage != null && props.stage !== props.returnStage ? (
-          <button type="button" className="min-h-11 text-sm font-semibold text-finland" onClick={props.onReturn}>Back to preview</button>
-        ) : null}
-      </div>
-      <h3 className="stay-title font-display font-semibold">{stageTitle}</h3>
-      <p className="stay-lede mt-2">{stageBody}</p>
-      <div className="mt-6">
+      )}
+      {onFinalPreview ? null : (
+        <>
+          <h3 className="stay-title font-display font-semibold">{stageTitle}</h3>
+          <p className="stay-lede mt-2">{stageBody}</p>
+        </>
+      )}
+      <div className={onFinalPreview ? 'mt-0' : 'mt-6'}>
         {id === 'location' ? <LocationStage {...props} /> : null}
         {id === 'confirm' ? <ConfirmStage {...props} /> : null}
         {id === 'property-type' ? <PropertyTypeStage {...props} option={option} writeOption={writeOption} /> : null}
@@ -261,8 +280,7 @@ export default function StayOnboardingFlow(props: Props) {
         {id === 'house-rules' ? <HouseRulesStage {...props} /> : null}
         {id === 'quiet-hours' ? <QuietHoursStage {...props} /> : null}
         {id === 'safety' ? <SafetyStage {...props} /> : null}
-        {id === 'preview' ? <PreviewStage {...props} option={option} /> : null}
-        {id === 'publish' ? <PublishStage {...props} option={option} /> : null}
+        {id === 'preview' || id === 'publish' ? <StayPreviewPublishStage {...props} option={option} /> : null}
       </div>
       {props.attempted && props.blocker ? (
         <p className="stay-alert" role="alert">{props.blocker}</p>
@@ -1644,361 +1662,15 @@ function Choice({ label, value, options, onChange }: { label: string; value: str
   );
 }
 
-function PreviewEdit({ onClick, label = 'Edit' }: { onClick: () => void; label?: string }) {
-  return (
-    <button
-      type="button"
-      className="stay-preview-edit inline-flex min-h-9 shrink-0 items-center gap-1 rounded-md px-1.5 text-sm font-medium text-finland hover:bg-[#073b83]/06 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#073b83]"
-      aria-label={label}
-      onClick={onClick}
-    >
-      <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-      <span>Edit</span>
-    </button>
-  );
-}
-
-function PreviewSection({ title, onEdit, children }: { title: string; onEdit: () => void; children: React.ReactNode }) {
-  return (
-    <section className="stay-preview-section">
-      <div className="mb-2 flex items-center justify-between gap-3">
-        <h5 className="font-display text-base font-semibold text-ink sm:text-lg">{title}</h5>
-        <PreviewEdit onClick={onEdit} label={`Edit ${title}`} />
-      </div>
-      {children}
-    </section>
-  );
-}
-
-function readableRule(value: string): string {
-  if (value === 'not_allowed') return 'Not allowed';
-  if (value === 'allowed') return 'Allowed';
-  if (value === 'approval') return 'Ask first';
-  if (value === 'welcome') return 'Welcome';
-  if (value === 'not_suitable') return 'Not suitable';
-  return value;
-}
-
-function previewBedLine(area: StaySleepingArea): string {
-  const parts = area.beds.map((bed) => {
-    const label = STAY_BED_KINDS.find((kind) => kind.id === bed.kind)?.label ?? 'Bed';
-    return `${bed.count} ${label.toLowerCase()}${bed.count === 1 ? '' : 's'}`;
-  });
-  return parts.join(', ');
-}
-
-function PreviewStage({ values, currency, onEditStage, option }: Props & { option: StayAccommodationOption }) {
-  const [descriptionOpen, setDescriptionOpen] = useState(false);
-  const [amenitiesOpen, setAmenitiesOpen] = useState(false);
-  const [galleryOpen, setGalleryOpen] = useState(false);
-  const propertyType = (option.propertyType || values.stayPropertyType || '').trim() || 'Stay';
-  const typeLabel = propertyType === 'Room' ? 'Private room' : propertyType;
-  const photos = values.photoSlots.filter((url) => url.startsWith('http'));
-  const cover = photos[0];
-  const sidePhotos = photos.slice(1, 4);
-  const remainingPhotos = Math.max(0, photos.length - 4);
-  const amenities = stayAmenityDisplayList(values.stayAmenities.split(',').map((item) => item.trim()));
-  const visibleAmenities = amenitiesOpen ? amenities : amenities.slice(0, 8);
-  const highlights = values.highlights.map((line) => line.trim()).filter(Boolean);
-  const nightly = Number.parseFloat(values.stayNightly);
-  const cleaning = Number.parseFloat(values.stayCleaningFee);
-  const sleeps = staySleepCapacity(option.bedMix);
-  const beds = stayBedSummary(option.bedMix);
-  const guests = Number.parseInt(values.stayMaxGuests, 10);
-  const bedrooms = Number.parseInt(values.stayBedrooms, 10);
-  const bedroomCount = Number.isFinite(bedrooms) ? bedrooms : option.bedrooms ?? 0;
-  const description = values.description.trim();
-  const descriptionLong = description.length > 280;
-  const descriptionShown = descriptionOpen || !descriptionLong ? description : `${description.slice(0, 280).trimEnd()}…`;
-  const sleepingAreas = option.sleepingAreas.filter((area) => area.beds.some((bed) => bed.count > 0));
-  const extras = (option.schedules[0]?.extras ?? []).filter((extra) => extra.name.trim() && extra.price > 0);
-  const ruleChips = [
-    values.stayPets ? `Pets · ${readableRule(values.stayPets)}` : '',
-    values.staySmoking ? `Smoking · ${readableRule(values.staySmoking)}` : '',
-    values.stayParties ? `Parties · ${readableRule(values.stayParties)}` : '',
-    values.stayChildren ? `Children · ${readableRule(values.stayChildren)}` : '',
-    values.stayQuietStart && values.stayQuietEnd ? `Quiet hours ${values.stayQuietStart}–${values.stayQuietEnd}` : '',
-  ].filter(Boolean);
-  const safetyLines = [
-    values.stayExteriorCamera
-      ? `Exterior security camera${values.stayCameraLocation.trim() ? `: ${values.stayCameraLocation.trim()}` : ''}`
-      : '',
-    ...staySafetyConsiderationLines(values.staySafetyConsiderations),
-    values.staySafetyNote.trim(),
-  ].filter(Boolean);
-
-  return (
-    <div className="space-y-5">
-      <article className="stay-preview-shell overflow-hidden rounded-2xl bg-white ring-1 ring-[#E6EAF0]">
-        <div className="grid gap-4 p-4 sm:gap-5 sm:p-5 lg:grid-cols-[minmax(0,28rem)_minmax(0,1fr)] lg:items-start">
-          <div className="space-y-2">
-            <div className="flex items-center justify-between gap-3">
-              <h5 className="font-display text-base font-semibold text-ink">Photos</h5>
-              <div className="flex items-center gap-2">
-                {photos.length > 1 ? (
-                  <button
-                    type="button"
-                    className="min-h-9 text-sm font-medium text-finland"
-                    onClick={() => setGalleryOpen((open) => !open)}
-                  >
-                    {galleryOpen ? 'Hide photo list' : `View all ${photos.length} photos`}
-                  </button>
-                ) : null}
-                <PreviewEdit onClick={() => onEditStage(stayScreenIndex('photos'))} label="Edit photos" />
-              </div>
-            </div>
-            <div className="stay-preview-gallery">
-              <div className={`stay-preview-gallery-main ${sidePhotos.length > 0 ? '' : 'stay-preview-gallery-main--solo'}`}>
-                {cover ? (
-                  <img src={cover} alt="" className="h-full w-full object-cover" />
-                ) : (
-                  <div className="flex h-full min-h-[12rem] items-center justify-center bg-[#F4F6F8] text-sm text-ink-muted">Add a cover photo</div>
-                )}
-              </div>
-              {sidePhotos.length > 0 ? (
-                <div className="stay-preview-gallery-side">
-                  {sidePhotos.map((url, index) => {
-                    const isLast = index === sidePhotos.length - 1 && remainingPhotos > 0;
-                    return (
-                      <button
-                        key={url}
-                        type="button"
-                        className="stay-preview-gallery-thumb relative overflow-hidden rounded-lg"
-                        onClick={() => setGalleryOpen(true)}
-                        aria-label={isLast ? `Show ${remainingPhotos} more photos` : `Photo ${index + 2}`}
-                      >
-                        <img src={url} alt="" className="h-full w-full object-cover" />
-                        {isLast ? (
-                          <span className="absolute inset-0 flex items-center justify-center bg-black/45 text-sm font-semibold text-white">
-                            +{remainingPhotos}
-                          </span>
-                        ) : null}
-                      </button>
-                    );
-                  })}
-                </div>
-              ) : null}
-            </div>
-            {galleryOpen && photos.length > 1 ? (
-              <ul className="grid grid-cols-4 gap-1.5 sm:grid-cols-6">
-                {photos.map((url, index) => (
-                  <li key={`all-${url}`} className="overflow-hidden rounded-md ring-1 ring-[#E6EAF0]">
-                    <img src={url} alt="" className={`aspect-square w-full object-cover ${index === 0 ? 'ring-2 ring-inset ring-[#073b83]' : ''}`} />
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-          </div>
-
-          <div className="min-w-0 space-y-3">
-            <div className="space-y-1">
-              <div className="flex items-center justify-between gap-3">
-                <p className="stay-kicker">{typeLabel}</p>
-                <PreviewEdit onClick={() => onEditStage(stayScreenIndex('property-type'))} label="Edit property type" />
-              </div>
-              <div className="flex items-start justify-between gap-3">
-                <h4 className="font-display text-2xl font-semibold tracking-tight text-ink sm:text-[1.75rem]">
-                  {values.title || 'Untitled stay'}
-                </h4>
-                <PreviewEdit onClick={() => onEditStage(stayScreenIndex('property-name'))} label="Edit property name" />
-              </div>
-            </div>
-            <p className="text-sm text-ink-muted">{[values.city, values.country].filter(Boolean).join(', ') || 'Location not set'}</p>
-            {Number.isFinite(nightly) && nightly > 0 ? (
-              <p className="text-base font-semibold tabular-nums text-ink sm:text-lg">
-                {formatMoney(nightly, currency)} <span className="text-sm font-medium text-ink-muted">/ night</span>
-              </p>
-            ) : null}
-            <dl className="grid grid-cols-2 gap-2 border-t border-[#E6EAF0] pt-3 text-sm sm:grid-cols-4">
-              <div>
-                <dt className="stay-kicker">Guests</dt>
-                <dd className="mt-1 font-semibold text-ink">{Number.isFinite(guests) && guests > 0 ? guests : '—'}</dd>
-              </div>
-              <div>
-                <dt className="stay-kicker">Bedrooms</dt>
-                <dd className="mt-1 font-semibold text-ink">{bedroomCount}</dd>
-              </div>
-              <div>
-                <dt className="stay-kicker">Beds</dt>
-                <dd className="mt-1 font-semibold text-ink">{stayBedCount(option.bedMix) || '—'}</dd>
-              </div>
-              <div>
-                <dt className="stay-kicker">Sleeps</dt>
-                <dd className="mt-1 font-semibold text-ink">{sleeps > 0 ? sleeps : '—'}</dd>
-              </div>
-            </dl>
-            <div>
-              <div className="mb-1 flex items-center justify-between gap-3">
-                <h5 className="text-sm font-semibold text-ink">Introduction</h5>
-                <PreviewEdit onClick={() => onEditStage(stayScreenIndex('property-intro'))} label="Edit introduction" />
-              </div>
-              {values.subtitle.trim() ? (
-                <p className="text-sm leading-relaxed text-ink-muted">{values.subtitle.trim()}</p>
-              ) : (
-                <p className="text-sm text-ink-muted">Add a short introduction.</p>
-              )}
-            </div>
-          </div>
-        </div>
-
-        <div className="stay-preview-body grid gap-0 border-t border-[#E6EAF0] px-4 py-4 sm:px-5 lg:grid-cols-2 lg:gap-x-8">
-          {description ? (
-            <PreviewSection title="About this place" onEdit={() => onEditStage(stayScreenIndex('description'))}>
-              <p className="whitespace-pre-wrap text-sm leading-relaxed text-ink-muted">{descriptionShown}</p>
-              {descriptionLong ? (
-                <button type="button" className="mt-2 text-sm font-semibold text-finland" onClick={() => setDescriptionOpen((open) => !open)}>
-                  {descriptionOpen ? 'Show less' : 'Read more'}
-                </button>
-              ) : null}
-            </PreviewSection>
-          ) : (
-            <PreviewSection title="About this place" onEdit={() => onEditStage(stayScreenIndex('description'))}>
-              <p className="text-sm text-ink-muted">Add a description.</p>
-            </PreviewSection>
-          )}
-
-          {highlights.length > 0 ? (
-            <PreviewSection title="Property highlights" onEdit={() => onEditStage(stayScreenIndex('highlights'))}>
-              <ul className="flex flex-wrap gap-2">
-                {highlights.map((line) => (
-                  <li key={line} className="rounded-full bg-[#F4F6F8] px-3 py-1 text-sm text-ink">
-                    {line}
-                  </li>
-                ))}
-              </ul>
-            </PreviewSection>
-          ) : null}
-
-          {amenities.length > 0 ? (
-            <PreviewSection title="Amenities" onEdit={() => onEditStage(stayScreenIndex('amenities'))}>
-              <ul className="flex flex-wrap gap-2">
-                {visibleAmenities.map((item) => (
-                  <li key={item} className="rounded-full bg-[#F4F6F8] px-3 py-1 text-sm text-ink">
-                    {item === 'Wifi' ? 'Wi-Fi' : item}
-                  </li>
-                ))}
-              </ul>
-              {amenities.length > 8 ? (
-                <button type="button" className="mt-2 text-sm font-semibold text-finland" onClick={() => setAmenitiesOpen((open) => !open)}>
-                  {amenitiesOpen ? 'Show fewer amenities' : `Show ${amenities.length - 8} more`}
-                </button>
-              ) : null}
-            </PreviewSection>
-          ) : null}
-
-          <PreviewSection title="Sleeping arrangements" onEdit={() => onEditStage(stayScreenIndex('rooms'))}>
-            {sleepingAreas.length > 0 ? (
-              <ul className="space-y-2 text-sm text-ink">
-                {sleepingAreas.map((area) => (
-                  <li key={area.id}>
-                    <span className="font-semibold">{area.name || 'Sleeping area'}</span>
-                    <span className="text-ink-muted"> · {previewBedLine(area) || 'Beds not set'}</span>
-                  </li>
-                ))}
-              </ul>
-            ) : beds ? (
-              <p className="text-sm text-ink">
-                {beds.charAt(0).toUpperCase()}
-                {beds.slice(1)}
-                {sleeps > 0 ? ` · sleeps ${sleeps}` : ''}
-              </p>
-            ) : (
-              <p className="text-sm text-ink-muted">Add beds for guests.</p>
-            )}
-          </PreviewSection>
-
-          <PreviewSection title="Arrival" onEdit={() => onEditStage(stayScreenIndex('arrival-method'))}>
-            <p className="text-sm text-ink">{stayArrivalMethodLabel(values.stayArrivalMethod) || 'Arrival method not set'}</p>
-            {values.stayArrivalNote.trim() ? <p className="mt-1 text-sm text-ink-muted">{values.stayArrivalNote.trim()}</p> : null}
-          </PreviewSection>
-
-          {(ruleChips.length > 0 || values.stayHouseRules.trim()) ? (
-            <PreviewSection title="House rules" onEdit={() => onEditStage(stayScreenIndex('house-rules'))}>
-              {ruleChips.length > 0 ? (
-                <ul className="flex flex-wrap gap-2">
-                  {ruleChips.map((rule) => (
-                    <li key={rule} className="rounded-full bg-[#F4F6F8] px-3 py-1 text-sm text-ink">
-                      {rule}
-                    </li>
-                  ))}
-                </ul>
-              ) : null}
-              {values.stayHouseRules.trim() ? (
-                <p className="mt-2 whitespace-pre-wrap text-sm leading-relaxed text-ink-muted">{values.stayHouseRules.trim()}</p>
-              ) : null}
-            </PreviewSection>
-          ) : null}
-
-          {safetyLines.length > 0 ? (
-            <PreviewSection title="Safety" onEdit={() => onEditStage(stayScreenIndex('safety'))}>
-              <ul className="space-y-1 text-sm text-ink">
-                {safetyLines.map((line) => (
-                  <li key={line}>{line}</li>
-                ))}
-              </ul>
-            </PreviewSection>
-          ) : null}
-
-          <PreviewSection title="Fees" onEdit={() => onEditStage(stayScreenIndex('fees'))}>
-            <ul className="space-y-1 text-sm text-ink">
-              <li>
-                Cleaning ·{' '}
-                {Number.isFinite(cleaning) && cleaning > 0 ? `${formatMoney(cleaning, currency)} per stay` : 'None'}
-              </li>
-              {extras.length > 0
-                ? extras.map((extra) => (
-                    <li key={extra.id}>
-                      {extra.name.trim()} · {formatMoney(extra.price, currency)} optional
-                    </li>
-                  ))
-                : null}
-            </ul>
-          </PreviewSection>
-        </div>
-      </article>
-
-      <details className="rounded-xl ring-1 ring-[#E6EAF0]">
-        <summary className="min-h-11 cursor-pointer px-3 py-3 text-sm font-semibold text-ink">Example quote</summary>
-        <div className="px-3 pb-3">
-          <StayExampleQuote
-            currency={currency}
-            nightly={Number.parseFloat(values.stayNightly) || 0}
-            cleaningFee={Number.parseFloat(values.stayCleaningFee) || 0}
-            minNights={Number.parseInt(values.stayMinNights, 10) || 1}
-            maxGuests={Number.parseInt(values.stayMaxGuests, 10) || null}
-            guestPolicy={option.guestPolicy}
-            availabilityMode={values.stayAvailabilityMode}
-            seasons={option.schedules}
-          />
-        </div>
-      </details>
-    </div>
-  );
-}
-
-type PublishRow = { id: string; label: string; optional?: boolean };
-
-function PublishStage({
-  values,
-  onEditStage,
-  option,
-  locationConfirmed,
-  minTitle,
-  maxTitle,
-  maxSubtitle,
-  minDescription,
-  publishIssues = [],
-  listingPublished = false,
-}: Props & { option: StayAccommodationOption }) {
-  const cover = values.photoSlots.find((url) => url.startsWith('http'));
-  const areasWithBeds = option.sleepingAreas.filter((area) => area.beds.some((bed) => bed.count > 0)).length;
-  const check: StayOnboardingCheck = {
+function stayPreviewCheck(props: Props, option: StayAccommodationOption): StayOnboardingCheck {
+  const values = props.values;
+  return {
     city: values.city,
     country: values.country,
     hasPlace: Boolean(values.destinationPlaceId || (values.city && values.country)),
     street: values.stayAddressStreet,
     postal: values.stayAddressPostal,
-    locationConfirmed,
+    locationConfirmed: props.locationConfirmed,
     pinReady: stayPinMatchesAddress({
       source: values.stayPinSource,
       addressKey: values.stayPinAddressKey,
@@ -2009,11 +1681,11 @@ function PublishStage({
       lng: values.stayPinLng,
     }),
     title: values.title,
-    maxTitle,
+    maxTitle: props.maxTitle,
     subtitle: values.subtitle,
-    maxSubtitle,
+    maxSubtitle: props.maxSubtitle,
     propertyType: option.propertyType || values.stayPropertyType,
-    areasWithBeds,
+    areasWithBeds: option.sleepingAreas.filter((area) => area.beds.some((bed) => bed.count > 0)).length,
     maxGuests: Number.parseInt(values.stayMaxGuests, 10) || null,
     minNights: Number.parseInt(values.stayMinNights, 10) || null,
     maxNights: option.schedules[0]?.maxNights ?? null,
@@ -2026,165 +1698,46 @@ function PublishStage({
     address: values.stayCheckInAddress,
     rulesChosen: Boolean(values.stayPets && values.staySmoking && values.stayParties),
     descriptionLength: values.description.trim().length,
-    minDescription,
-    minTitle,
+    minDescription: props.minDescription,
+    minTitle: props.minTitle,
     exteriorCamera: values.stayExteriorCamera,
     cameraLocation: values.stayCameraLocation,
     safetyNote: values.staySafetyNote,
+    bookingContactPhoneE164: props.bookingContactPhoneE164 ?? '',
   };
-  const groups: { title: string; rows: PublishRow[] }[] = [
-    { title: 'Place', rows: [{ id: 'location', label: 'Location' }, { id: 'confirm', label: 'Map pin' }] },
-    {
-      title: 'Property',
-      rows: [
-        { id: 'property-type', label: 'Property type' },
-        { id: 'property-name', label: 'Name' },
-        { id: 'property-intro', label: 'Introduction' },
-        { id: 'description', label: 'Description' },
-        { id: 'rooms', label: 'Sleeping' },
-        { id: 'guests', label: 'Guests' },
-      ],
-    },
-    {
-      title: 'Stay details',
-      rows: [
-        { id: 'booking-times', label: 'Check-in times' },
-        { id: 'stay-length', label: 'Stay length' },
-        { id: 'arrival-method', label: 'Arrival method' },
-        { id: 'arrival-notes', label: 'Arrival notes' },
-      ],
-    },
-    {
-      title: 'Pricing and availability',
-      rows: [
-        { id: 'price', label: 'Nightly price' },
-        { id: 'fees', label: 'Cleaning and extras', optional: true },
-        { id: 'availability', label: 'Availability', optional: true },
-      ],
-    },
-    { title: 'Photos', rows: [{ id: 'photos', label: 'Property photos' }, { id: 'room-photos', label: 'Room photos', optional: true }] },
-    {
-      title: 'Policies and safety',
-      rows: [
-        { id: 'cancellation', label: 'Cancellation', optional: true },
-        { id: 'house-rules', label: 'House preferences' },
-        { id: 'quiet-hours', label: 'Quiet hours', optional: true },
-        { id: 'safety', label: 'Safety' },
-      ],
-    },
-  ];
-  const requiredOpen = groups
-    .flatMap((group) => group.rows.filter((row) => !row.optional).map((row) => ({ ...row, issue: stayStageBlocker(row.id, check) })))
-    .filter((row) => row.issue);
-  const openCount = requiredOpen.length + publishIssues.length;
-  const ready = openCount === 0;
-  const statusLabel = listingPublished
-    ? ready
-      ? 'Live · ready to save'
-      : `${openCount} still need${openCount === 1 ? 's' : ''} attention`
-    : ready
-      ? 'Ready to publish'
-      : `${openCount} still need${openCount === 1 ? 's' : ''} attention`;
+}
 
+function StayPreviewPublishStage(props: Props & { option: StayAccommodationOption }) {
+  const check = stayPreviewCheck(props, props.option);
+  const stages = stayPreviewStageRows(check);
+  const publishBlockers = props.publishIssues ?? [];
+  const listingReady = publishBlockers.length === 0 && stages.every((stage) => stage.ready);
+  const truth = listingPublishTruth({
+    listingReady,
+    accountEligible: props.canPostNewListing !== false,
+    listingMissing: publishBlockers[0] ?? stages.find((stage) => !stage.ready)?.missing ?? null,
+    accountReason: props.publishAccountBlockedReason ?? null,
+  });
   return (
-    <div className="space-y-4">
-      <div className="stay-panel flex flex-col gap-3 sm:flex-row sm:items-center">
-        {cover ? (
-          <img src={cover} alt="" className="h-20 w-28 shrink-0 rounded-lg object-cover" />
-        ) : (
-          <div className="flex h-20 w-28 shrink-0 items-center justify-center rounded-lg bg-[#F4F6F8] text-xs text-ink-muted">No photo</div>
-        )}
-        <div className="min-w-0 flex-1">
-          <p className="truncate font-display text-lg font-semibold text-ink">{values.title || 'Untitled stay'}</p>
-          <p className="text-sm text-ink-muted">{[values.city, values.country].filter(Boolean).join(', ') || 'Location not set'}</p>
-          <p className={`mt-1 text-sm font-semibold ${ready ? 'text-[#073b83]' : 'text-[#9f1239]'}`}>{statusLabel}</p>
-        </div>
-      </div>
-
-      <div className="grid gap-3 lg:grid-cols-2">
-        {groups.map((group) => {
-          const rows = group.rows.map((row) => {
-            const issue = stayStageBlocker(row.id, check);
-            const status = issue ? 'Needs attention' : row.optional ? 'Optional' : 'Complete';
-            return { ...row, issue, status };
-          });
-          const attentionRows = rows.filter((row) => row.issue);
-          const attention = attentionRows.length;
-          const complete = attention === 0;
-          const ordered = complete ? rows : [...attentionRows, ...rows.filter((row) => !row.issue)];
-          const body = (
-            <ul className="overflow-hidden rounded-xl ring-1 ring-[#E6EAF0]">
-              {ordered.map((row) => (
-                <li
-                  key={row.id}
-                  className={`flex items-start justify-between gap-3 border-t border-[#E6EAF0] px-3 py-2.5 first:border-t-0 ${
-                    row.issue ? 'bg-[#FFF8F8]' : complete ? '' : 'opacity-80'
-                  }`}
-                >
-                  <div className="min-w-0">
-                    <p className={`text-sm font-semibold ${row.issue ? 'text-[#9f1239]' : 'text-ink'}`}>{row.label}</p>
-                    <p className={`text-xs ${row.issue ? 'font-medium text-[#9f1239]' : 'text-ink-muted'}`}>
-                      {row.issue ?? row.status}
-                    </p>
-                  </div>
-                  {row.issue || complete ? (
-                    <button
-                      type="button"
-                      className={`inline-flex min-h-11 shrink-0 items-center gap-1 text-sm font-semibold ${
-                        row.issue ? 'text-[#9f1239]' : 'text-finland'
-                      }`}
-                      onClick={() => onEditStage(stayScreenIndex(row.id))}
-                    >
-                      <Pencil className="h-3.5 w-3.5" strokeWidth={2} aria-hidden />
-                      Edit
-                    </button>
-                  ) : null}
-                </li>
-              ))}
-            </ul>
-          );
-          if (complete) {
-            return (
-              <details key={group.title} className="stay-publish-group space-y-2">
-                <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-1 text-sm font-semibold text-ink">
-                  <span>{group.title}</span>
-                  <span className="text-xs font-semibold uppercase tracking-wide text-[#073b83]">Complete</span>
-                </summary>
-                {body}
-              </details>
-            );
-          }
-          return (
-            <details key={group.title} open className="stay-publish-group stay-publish-group--attention space-y-2">
-              <summary className="flex min-h-11 cursor-pointer list-none items-center justify-between gap-3 rounded-xl px-1 text-sm font-semibold text-ink">
-                <span>{group.title}</span>
-                <span className="text-xs font-semibold uppercase tracking-wide text-[#9f1239]">
-                  {attention} need{attention === 1 ? 's' : ''} attention
-                </span>
-              </summary>
-              {body}
-            </details>
-          );
-        })}
-      </div>
-
-      {publishIssues.length > 0 ? (
-        <ul className="stay-alert space-y-1">
-          {publishIssues.map((issue) => (
-            <li key={issue}>{issue}</li>
-          ))}
-        </ul>
-      ) : null}
-      <StayHelp>
-        {listingPublished
-          ? ready
-            ? 'Use Save changes below to update your live listing.'
-            : 'Finish the required items above, then save. Guests still see only the city until a booking is paid.'
-          : ready
-            ? 'Use Publish property below. Nothing goes live until you do.'
-            : 'Finish the required items above before publishing. Guests still see only the city until a booking is paid.'}
-      </StayHelp>
-    </div>
+    <ListingPreviewPublishStage
+      preview={(viewport) => (
+        <StayTravelerPreview
+          values={props.values}
+          option={props.option}
+          currency={props.currency}
+          viewport={viewport}
+        />
+      )}
+      stages={stages}
+      truth={truth}
+      publishBlockers={publishBlockers}
+      listingPublished={props.listingPublished === true}
+      publishOutcome={props.publishOutcome ?? null}
+      settingsHref={`${PARTNER_APP_BASE}/business-profile`}
+      liveListingHref={props.liveListingHref ?? null}
+      onEditStage={(stageId) => props.onEditStage(stayScreenIndex(stageId))}
+      onBackToListings={props.onBackToListings}
+    />
   );
 }
 

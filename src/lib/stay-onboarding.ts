@@ -34,8 +34,8 @@ export const STAY_ONBOARDING_SCREENS = [
   { id: 'house-rules', group: 'House rules', part: '1 of 2', title: 'House preferences', body: 'These are the rules guests accept with the booking.' },
   { id: 'quiet-hours', group: 'House rules', part: '2 of 2', title: 'Quiet hours and other rules', body: 'Written rules and the times below should say the same thing.' },
   { id: 'safety', group: 'Safety', part: '1 of 1', title: 'Anything guests should know about safety?', body: 'Mention exterior cameras or hazards. Leaving this blank does not certify that none exist.' },
-  { id: 'preview', group: 'Preview', part: '1 of 2', title: 'This is what guests see', body: 'Private arrival details stay off this preview.' },
-  { id: 'publish', group: 'Preview', part: '2 of 2', title: 'Ready to publish?', body: 'Publishing runs the same checks as the live listing.' },
+  { id: 'preview', group: 'Preview', part: '1 of 1', title: 'Preview & Publish', body: 'This is how travelers will see the listing.' },
+  { id: 'publish', group: 'Preview', part: '1 of 1', title: 'Preview & Publish', body: 'This is how travelers will see the listing.' },
 ] as const;
 
 export type StayOnboardingScreenId = (typeof STAY_ONBOARDING_SCREENS)[number]['id'];
@@ -70,10 +70,18 @@ export function stayScreenIndex(id: string): number {
   return index >= 0 ? index : 0;
 }
 
+export function stayFinalPreviewIndex(): number {
+  return stayScreenIndex('publish');
+}
+
 export function stayScreenIndexFromStorage(storedId: string | null, legacyIndex: string | null): number {
+  if (storedId === 'preview' || storedId === 'publish') return stayFinalPreviewIndex();
   if (storedId && STAY_ONBOARDING_SCREENS.some((screen) => screen.id === storedId)) return stayScreenIndex(storedId);
   const legacy = Number.parseInt(legacyIndex ?? '', 10);
-  if (Number.isFinite(legacy) && V1_STAGE_IDS[legacy]) return stayScreenIndex(V1_STAGE_IDS[legacy]);
+  if (Number.isFinite(legacy) && V1_STAGE_IDS[legacy]) {
+    const legacyId = V1_STAGE_IDS[legacy];
+    return legacyId === 'preview' ? stayFinalPreviewIndex() : stayScreenIndex(legacyId);
+  }
   return 0;
 }
 
@@ -101,7 +109,8 @@ export function stayScreenIndexForPublishLine(line: string): number {
 /** @deprecated Use stayScreenIndexForPublishLine. Kept so older wizard indexes still open a valid screen. */
 export function stayStageForLegacyWizardStep(step: number): number {
   const ids: StayOnboardingScreenId[] = ['location', 'property-type', 'description', 'amenities', 'price', 'photos', 'arrival-method', 'house-rules', 'preview'];
-  return stayScreenIndex(ids[step] ?? 'location');
+  const id = ids[step] ?? 'location';
+  return id === 'preview' ? stayFinalPreviewIndex() : stayScreenIndex(id);
 }
 
 export type StayOnboardingCheck = {

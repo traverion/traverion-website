@@ -27,16 +27,15 @@ describe('rental review & publish polish', () => {
     expect(flowSrc).toContain('ReviewPublishStage');
     expect(flowSrc).not.toContain('function PublishStage');
     expect(flowSrc).not.toContain("case 'publish':");
-    expect(flowSrc).toContain('Supplier preview');
-    expect(flowSrc).toContain('rental-review-supplier-label');
-    expect(flowSrc).toContain('Ready to publish');
-    expect(flowSrc).toContain('rental-review-ready');
+    expect(flowSrc).toContain('ListingPreviewPublishStage');
+    expect(flowSrc).toContain('RentalTravelerPreview');
+    expect(flowSrc).not.toContain('Supplier preview');
+    expect(flowSrc).not.toContain('rental-review-supplier-label');
     expect(flowSrc).not.toContain('Preview only');
     expect(flowSrc).not.toContain('rental-review-ready__actions');
     expect(flowSrc).not.toContain('Travelers cannot');
     expect(flowSrc).not.toContain('not a live bookable');
     expect(flowSrc).toContain('rentalVariantComplete');
-    expect(flowSrc).toContain('Incomplete');
     expect(flowSrc).toContain('Back to review');
   });
 
