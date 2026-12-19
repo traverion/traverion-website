@@ -25,7 +25,8 @@ describe('listing information scenes', () => {
   it('maps focus sections to scenes', () => {
     expect(tourInformationSceneForFocusSection('know_before')).toBe(0);
     expect(tourInformationSceneForFocusSection('accessibility')).toBe(1);
-    expect(tourInformationSceneForFocusSection('booking_contact')).toBe(2);
+    expect(tourInformationSceneForFocusSection('additional_info')).toBe(2);
+    expect(tourInformationSceneForFocusSection('booking_contact')).toBeNull();
   });
 
   it('treats empty optional scenes as satisfied once moved past', () => {

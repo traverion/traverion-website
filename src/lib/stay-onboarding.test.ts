@@ -42,11 +42,12 @@ const ready: StayOnboardingCheck = {
   exteriorCamera: false,
   cameraLocation: '',
   safetyNote: '',
+  bookingContactPhoneE164: '+358401234567',
 };
 
 describe('stay onboarding screens', () => {
-  it('splits the property name and introduction into 27 screens', () => {
-    expect(STAY_ONBOARDING_SCREENS).toHaveLength(27);
+  it('splits the property name and introduction into 28 screens', () => {
+    expect(STAY_ONBOARDING_SCREENS).toHaveLength(28);
     expect(STAY_ONBOARDING_SCREENS.find((screen) => screen.id === 'property-type')?.part).toBe('1 of 3');
     expect(STAY_ONBOARDING_SCREENS.find((screen) => screen.id === 'property-name')?.part).toBe('2 of 3');
     expect(STAY_ONBOARDING_SCREENS.find((screen) => screen.id === 'property-intro')?.part).toBe('3 of 3');
@@ -55,7 +56,7 @@ describe('stay onboarding screens', () => {
     expect(stayScreenIndexFromStorage('property-intro', null)).toBe(stayScreenIndex('property-intro'));
     expect(stayScreenIndexFromStorage('amenities', null)).toBe(stayScreenIndex('amenities'));
     expect(stayScreenIndexFromStorage(null, '3')).toBe(stayScreenIndex('amenities'));
-    expect(new Set(STAY_ONBOARDING_SCREENS.map((screen) => screen.id)).size).toBe(27);
+    expect(new Set(STAY_ONBOARDING_SCREENS.map((screen) => screen.id)).size).toBe(28);
     expect(stayScreenIndexForPublishLine('Add a subtitle (short line under the title) so guests quickly understand the offer.')).toBe(
       stayScreenIndex('property-intro')
     );
@@ -97,6 +98,7 @@ describe('stay onboarding screens', () => {
       'fees',
       'arrival-method',
       'arrival-notes',
+      'booking-contact',
       'photos',
       'room-photos',
       'cancellation',
@@ -106,7 +108,7 @@ describe('stay onboarding screens', () => {
       'preview',
       'publish',
     ] as const;
-    expect(order).toHaveLength(27);
+    expect(order).toHaveLength(28);
     order.forEach((id, index) => {
       expect(STAY_ONBOARDING_SCREENS[index]?.id).toBe(id);
       expect(stayScreenIndex(id)).toBe(index);

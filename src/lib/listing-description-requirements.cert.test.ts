@@ -85,6 +85,7 @@ function stayCheck(overrides: Partial<StayOnboardingCheck> = {}): StayOnboarding
     exteriorCamera: false,
     cameraLocation: '',
     safetyNote: '',
+    bookingContactPhoneE164: '+358401234567',
     ...overrides,
   };
 }

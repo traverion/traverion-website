@@ -1,6 +1,5 @@
 import { useEffect, useId, useLayoutEffect, useMemo, useRef } from 'react';
 import { SearchableMultiSelect } from '../../ui/SearchableMultiSelect';
-import BookingContactPhoneField from './BookingContactPhoneField';
 import { ListingCreationSceneFrame } from './ListingCreationSceneFrame';
 import {
   ACCESSIBILITY_FEATURES_CATALOG,
@@ -47,10 +46,6 @@ type Props = {
   farthestReached: number;
   allowDirectSceneAccess?: boolean;
   onSelectScene: (index: number) => void;
-  phoneError?: string | null;
-  businessCountry?: string | null;
-  businessPhoneHint?: string | null;
-  showPhoneRequired?: boolean;
   /** Focused Tour onboarding: footer progress replaces nested scene dots. */
   hideProgress?: boolean | 'desktop' | 'all';
 };
@@ -128,10 +123,6 @@ export default function ListingInformationStage({
   farthestReached,
   allowDirectSceneAccess = false,
   onSelectScene,
-  phoneError = null,
-  businessCountry = null,
-  businessPhoneHint = null,
-  showPhoneRequired = true,
   hideProgress = false,
 }: Props) {
   const baseId = useId();
@@ -158,7 +149,6 @@ export default function ListingInformationStage({
   const accessibilityFeatureIds = form.accessibilityFeatureIds ?? [];
   const additionalInfo = form.additionalInfo ?? '';
   const additionalLanguages = form.additionalLanguages ?? [];
-  const bookingContactPhoneE164 = form.bookingContactPhoneE164 ?? '';
 
   const bringOptions = useMemo(() => {
     const preferred = new Set(suggestedWhatToBringGroups(form.experienceKind));
@@ -373,15 +363,6 @@ export default function ListingInformationStage({
                 </p>
               ))}
             </div>
-
-            <BookingContactPhoneField
-              valueE164={bookingContactPhoneE164}
-              onChangeE164={(next) => onChange({ bookingContactPhoneE164: next })}
-              businessCountry={businessCountry}
-              businessPhoneHint={businessPhoneHint}
-              error={phoneError}
-              requiredForPublish={showPhoneRequired}
-            />
           </>
         ) : null}
       </div>

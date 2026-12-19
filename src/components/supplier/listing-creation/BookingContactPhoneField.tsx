@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import {
   getCountries,
   getCountryCallingCode,
@@ -80,6 +80,23 @@ export default function BookingContactPhoneField({
     return '';
   });
 
+  // Parent state can arrive after mount: business-number prefill, or a saved listing number.
+  useEffect(() => {
+    const next = valueE164.trim();
+    if (!next) return;
+    const parsed = parsePhoneNumberFromString(next);
+    if (!parsed?.isValid()) return;
+    const shown = national.trim()
+      ? validateBookingContactPhone(
+          `+${getCountryCallingCode(country)}${national.replace(/[^\d]/g, '')}`,
+          country
+        )
+      : null;
+    if (shown?.ok && shown.e164 === parsed.format('E.164')) return;
+    if (parsed.country) setCountry(parsed.country as CountryCode);
+    setNational(parsed.formatNational());
+  }, [valueE164]);
+
   const syncFromParts = (nextCountry: CountryCode, nextNational: string) => {
     setCountry(nextCountry);
     setNational(nextNational);
@@ -114,8 +131,8 @@ export default function BookingContactPhoneField({
         <label htmlFor={id} className="block text-[13px] font-semibold text-ink">
           Booking contact number{requiredForPublish ? ' *' : ''}
         </label>
-        <p className="mt-1 text-[12px] leading-relaxed text-ink-muted">
-          Shared only with confirmed customers — not shown on the public listing.
+        <p className="mt-1 text-[12px] leading-relaxed text-ink-faint">
+          This number is only shared with guests who have a confirmed booking.
         </p>
       </div>
       <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(13rem,15.5rem)_minmax(0,1fr)] sm:items-stretch">
@@ -146,7 +163,7 @@ export default function BookingContactPhoneField({
         </p>
       ) : (
         <p id={`${id}-hint`} className="sr-only">
-          Enter a phone number with country code. Shared only with confirmed customers.
+          Enter a phone number with country code. This number is only shared with guests who have a confirmed booking.
         </p>
       )}
       {businessPhoneHint?.trim() ? (

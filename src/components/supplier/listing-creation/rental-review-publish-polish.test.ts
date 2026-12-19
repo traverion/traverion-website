@@ -18,7 +18,7 @@ const flowSrc = readFileSync(join(here, 'RentalOnboardingFlow.tsx'), 'utf8');
 
 describe('rental review & publish polish', () => {
   it('keeps one final Review & Publish screen and aliases legacy publish', () => {
-    expect(RENTAL_ONBOARDING_SCREENS).toHaveLength(23);
+    expect(RENTAL_ONBOARDING_SCREENS).toHaveLength(24);
     expect(RENTAL_ONBOARDING_SCREENS.at(-1)?.id).toBe('preview');
     expect(RENTAL_ONBOARDING_SCREENS.at(-1)?.title).toBe('Review & Publish');
     expect(RENTAL_ONBOARDING_SCREENS.some((s) => s.id === 'publish')).toBe(false);

@@ -3,6 +3,7 @@
  * Each screen writes listing fields checkout already reads.
  */
 
+import { bookingContactContinueMessage } from './listing-booking-contact-phone';
 import { stayPropertyTypeBlocker } from './stay-accommodation';
 import { shortDescriptionContinueMessage } from './listingQualityScore';
 
@@ -26,6 +27,7 @@ export const STAY_ONBOARDING_SCREENS = [
   { id: 'fees', group: 'Pricing', part: '2 of 2', title: 'Cleaning and extras', body: 'Cleaning is charged once per stay in the checkout total. Optional extras are charged only when a guest selects them.' },
   { id: 'arrival-method', group: 'Arrival', part: '1 of 2', title: 'How do guests get in?', body: 'Guests see the method. They do not see a door code here.' },
   { id: 'arrival-notes', group: 'Arrival', part: '2 of 2', title: 'What should guests know?', body: 'The public note can appear before booking. The street address is shared after payment.' },
+  { id: 'booking-contact', group: 'Booking contact', part: '1 of 1', title: 'Booking contact', body: 'Provide a phone number guests can use to contact you about their booking.' },
   { id: 'photos', group: 'Photos', part: '1 of 2', title: 'Add photos', body: 'The first photo is the cover guests see in search.' },
   { id: 'room-photos', group: 'Photos', part: '2 of 2', title: 'Photos of each room', body: 'Attach pictures to the rooms you already created.' },
   { id: 'cancellation', group: 'Cancellation', part: '1 of 1', title: 'Cancellation terms', body: 'Guests see these terms before they pay. A booking keeps the terms from that moment.' },
@@ -77,6 +79,7 @@ export function stayScreenIndexFromStorage(storedId: string | null, legacyIndex:
 
 export function stayScreenIndexForPublishLine(line: string): number {
   const text = line.toLowerCase();
+  if (/booking contact|phone number|international phone/.test(text)) return stayScreenIndex('booking-contact');
   if (/photo|image|gallery|cover|hero|placeholder/.test(text)) return stayScreenIndex('photos');
   if (/exterior camera|camera location|safety/.test(text)) return stayScreenIndex('safety');
   if (/pets|smoking|parties|house preferences/.test(text)) return stayScreenIndex('house-rules');
@@ -132,6 +135,7 @@ export type StayOnboardingCheck = {
   /** Required camera location when exteriorCamera is true. */
   cameraLocation: string;
   safetyNote: string;
+  bookingContactPhoneE164: string;
 };
 
 const CLOCK = /^\d{2}:\d{2}$/;
@@ -182,6 +186,8 @@ export function stayStageBlocker(screenId: string, draft: StayOnboardingCheck): 
       return draft.arrivalMethod ? null : 'Choose how guests arrive.';
     case 'arrival-notes':
       return draft.address.trim().length >= 8 ? null : 'Add the private arrival address booked guests receive after payment.';
+    case 'booking-contact':
+      return bookingContactContinueMessage(draft.bookingContactPhoneE164);
     case 'photos':
       if (draft.photoCount < 1) return 'Add at least one photo to continue.';
       if (draft.photoCount < 4) return 'Add at least four photos before publishing. The first photo is the cover.';

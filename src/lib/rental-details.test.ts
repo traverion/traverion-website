@@ -515,8 +515,8 @@ describe('skill suitability', () => {
 });
 
 describe('legacy rental screen aliases', () => {
-  it('maps retired 33-step and interim ids onto the 23-screen journey', () => {
-    expect(RENTAL_ONBOARDING_SCREENS).toHaveLength(23);
+  it('maps retired 33-step and interim ids onto the 24-screen journey', () => {
+    expect(RENTAL_ONBOARDING_SCREENS).toHaveLength(24);
     expect(resolveRentalScreenId('gallery')).toBe('photos');
     expect(resolveRentalScreenId('buffers')).toBe('booking-rules');
     expect(resolveRentalScreenId('availability-summary')).toBe('options');

@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { ListingBookingContactStage } from './ListingBookingContactStage';
 import { createPortal } from 'react-dom';
 import type { ReactNode } from 'react';
 import type { LucideIcon } from 'lucide-react';
@@ -179,6 +180,9 @@ type Props = {
   onPhotosBusyChange?: (busy: boolean) => void;
   /** Whether the listing is already live — readiness copy adapts. */
   listingPublished?: boolean;
+  bookingContactPhoneE164?: string;
+  businessPhone?: string | null;
+  onBookingContactChange?: (e164: string) => void;
 };
 
 type Ctx = {
@@ -2846,6 +2850,7 @@ export default function RentalOnboardingFlow(props: Props) {
     country: values.country,
     experienceLanguage: values.experienceLanguage,
     rental,
+    bookingContactPhoneE164: props.bookingContactPhoneE164,
   };
   const blocker = rentalStageBlocker(id, check);
 
@@ -2965,6 +2970,17 @@ export default function RentalOnboardingFlow(props: Props) {
       break;
     case 'deposit-info':
       body = <DepositStage ctx={ctx} />;
+      break;
+    case 'booking-contact':
+      body = (
+        <ListingBookingContactStage
+          valueE164={props.bookingContactPhoneE164 ?? ''}
+          onChangeE164={(phone) => props.onBookingContactChange?.(phone)}
+          businessCountry={values.country}
+          businessPhone={props.businessPhone}
+          error={props.attemptedContinue ? blocker : null}
+        />
+      );
       break;
     case 'preview':
       body = <ReviewPublishStage ctx={ctx} check={check} />;

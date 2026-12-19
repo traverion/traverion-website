@@ -1,5 +1,5 @@
 /**
- * Creator UI smoke (logic-level): 23-screen journey, draft resume, validations.
+ * Creator UI smoke (logic-level): 24-screen journey, draft resume, validations.
  * Complements browser smoke; does not require a running Vite session.
  */
 import { describe, expect, it } from 'vitest';
@@ -65,11 +65,11 @@ function baseCheck(overrides: Partial<RentalOnboardingCheck> = {}): RentalOnboar
   };
 }
 
-describe('rental creator 23-screen smoke', () => {
-  it('exposes exactly 23 screens with Review & Publish as the final step', () => {
-    expect(RENTAL_ONBOARDING_SCREENS).toHaveLength(23);
+describe('rental creator 24-screen smoke', () => {
+  it('exposes exactly 24 screens with Review & Publish as the final step', () => {
+    expect(RENTAL_ONBOARDING_SCREENS).toHaveLength(24);
     const ids = RENTAL_ONBOARDING_SCREENS.map((s) => s.id);
-    expect(new Set(ids).size).toBe(23);
+    expect(new Set(ids).size).toBe(24);
     expect(ids[0]).toBe('basics-category');
     expect(ids[1]).toBe('basics-item');
     expect(ids[4]).toBe('basics-description');
@@ -89,7 +89,7 @@ describe('rental creator 23-screen smoke', () => {
     expect(RENTAL_ONBOARDING_SCREENS[rentalScreenIndexFromStorage('preview')].title).toBe('Review & Publish');
   });
 
-  it('resumes interim and legacy draft screen ids onto the 23-screen journey', () => {
+  it('resumes interim and legacy draft screen ids onto the 24-screen journey', () => {
     expect(resolveRentalScreenId('basics-item')).toBe('basics-item');
     expect(resolveRentalScreenId('item-type')).toBe('basics-item');
     expect(resolveRentalScreenId('category')).toBe('basics-category');

@@ -1,5 +1,5 @@
 /**
- * Rental Creator screens — streamlined journey (23 screens).
+ * Rental Creator screens — streamlined journey (24 screens).
  * Duration mode/limits live on each rental option (not a listing screen).
  * Final Review & Publish merges the former preview + publish steps.
  * Split-out screens remap via LEGACY_RENTAL_SCREEN_ALIASES so drafts resume.
@@ -14,6 +14,7 @@ import {
   rentalOptionNameReady,
   rentalVariantComplete,
 } from './rental-details';
+import { bookingContactContinueMessage } from './listing-booking-contact-phone';
 import {
   MIN_LISTING_TITLE_LENGTH,
   fullDescriptionContinueMessage,
@@ -179,6 +180,13 @@ export const RENTAL_ONBOARDING_SCREENS = [
     body: 'Optional terms you handle yourself. Traverion does not collect deposits or manage insurance claims.',
   },
   {
+    id: 'booking-contact',
+    group: 'Booking contact',
+    part: '1 of 1',
+    title: 'Booking contact',
+    body: 'Provide a phone number guests can use to contact you about their booking.',
+  },
+  {
     id: 'preview',
     group: 'Completion',
     part: '1 of 1',
@@ -190,7 +198,7 @@ export const RENTAL_ONBOARDING_SCREENS = [
 export type RentalOnboardingScreenId = (typeof RENTAL_ONBOARDING_SCREENS)[number]['id'];
 
 /**
- * Maps retired screen ids onto the current 23-screen journey so drafts resume.
+ * Maps retired screen ids onto the current 24-screen journey so drafts resume.
  * Listing-level duration screens now land on options (duration lives per option).
  * accessibility and suitability are first-class screens (no longer aliased).
  * Former standalone publish step resumes on Review & Publish.
@@ -258,6 +266,7 @@ export type RentalOnboardingCheck = {
   country: string;
   experienceLanguage: string;
   rental: RentalDetails;
+  bookingContactPhoneE164?: string;
 };
 
 export function rentalStageBlocker(screenId: RentalOnboardingScreenId, check: RentalOnboardingCheck): string | null {
@@ -349,6 +358,8 @@ export function rentalStageBlocker(screenId: RentalOnboardingScreenId, check: Re
       return isRentalCancellationPreset(r.cancellationPreset) ? null : 'Choose a cancellation policy.';
     case 'inclusions':
     case 'rules':
+    case 'booking-contact':
+      return bookingContactContinueMessage(check.bookingContactPhoneE164);
     case 'deposit-info':
     case 'preview':
       // Review & Publish never blocks Continue — publish actions use rentalPublishBlockers.
@@ -400,6 +411,7 @@ export function rentalPublishBlockers(check: RentalOnboardingCheck): string[] {
 
 export function rentalScreenIndexForPublishLine(line: string): number {
   const text = line.toLowerCase();
+  if (/booking contact|phone number|international phone/.test(text)) return rentalScreenIndex('booking-contact');
   if (/photo|gallery|image/.test(text)) return rentalScreenIndex('photos');
   if (/item type/.test(text)) return rentalScreenIndex('basics-item');
   if (/categor/.test(text)) return rentalScreenIndex('basics-category');
@@ -472,6 +484,7 @@ export const RENTAL_COMPLETION_GROUPS: {
       'rules',
       'cancellation',
       'deposit-info',
+      'booking-contact',
     ],
   },
 ];

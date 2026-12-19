@@ -253,6 +253,7 @@ import { normalizeStaySeasons, type StaySeasonWindow } from '../../lib/stay-seas
 import { normalizeStayBedMix, staySleepCapacity, type StayBedMix } from '../../lib/stay-beds';
 import { normalizeStayGuestPolicy } from '../../lib/stay-guest-party';
 import { STAY_ARRIVAL_METHODS, stayArrivalMethodHint } from '../../lib/stay-arrival';
+import { fetchSupplierProfile } from '../../data/supabase-supplier-profile';
 import { STAY_ONBOARDING_SCREENS, stayScreenIndexForPublishLine, stayScreenIndexFromStorage, stayStageBlocker } from '../../lib/stay-onboarding';
 import {
   TOUR_ONBOARDING_SCREENS,
@@ -1712,6 +1713,7 @@ export default function SupplierListingForm({
   const [rentalPhotosBusy, setRentalPhotosBusy] = useState(false);
   const [rentalReturnStage, setRentalReturnStage] = useState<number | null>(null);
   const [rentalCommissionBps, setRentalCommissionBps] = useState<number | null>(null);
+  const [businessPhone, setBusinessPhone] = useState<string | null>(null);
   const rentalStageHydrated = useRef(false);
   const [tourStage, setTourStage] = useState(0);
   const [tourStageDir, setTourStageDir] = useState<'forward' | 'back'>('forward');
@@ -1779,6 +1781,21 @@ export default function SupplierListingForm({
       cancelled = true;
     };
   }, [isRentalForm, user?.id]);
+  useEffect(() => {
+    if (!user?.id) {
+      setBusinessPhone(null);
+      return;
+    }
+    let cancelled = false;
+    void fetchSupplierProfile(user.id).then((row) => {
+      if (cancelled) return;
+      const phone = row?.contact_phone?.trim() || '';
+      setBusinessPhone(phone || null);
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id]);
   const formRef = useRef(form);
   formRef.current = form;
   const stepIdxRef = useRef(stepIdx);
@@ -2978,12 +2995,6 @@ export default function SupplierListingForm({
       setInfoSceneIdxPersisted,
     ]
   );
-
-  const bookingContactPhoneError = useMemo(() => {
-    if (!publishBlockers?.length) return null;
-    const hit = publishBlockers.find((b) => /booking contact|phone number|international phone/i.test(b));
-    return hit ?? null;
-  }, [publishBlockers]);
 
   const publishButtonTitle = useMemo(() => {
     if (!canPostNewListing) {
@@ -4233,6 +4244,7 @@ export default function SupplierListingForm({
         exteriorCamera: form.stayExteriorCamera,
         cameraLocation: form.stayCameraLocation,
         safetyNote: form.staySafetyNote,
+        bookingContactPhoneE164: form.bookingContactPhoneE164,
       })
     : null;
 
@@ -4246,6 +4258,7 @@ export default function SupplierListingForm({
     country: form.country,
     experienceLanguage: form.experienceLanguage,
     rental: form.rental ?? emptyRentalDetails(),
+    bookingContactPhoneE164: form.bookingContactPhoneE164,
   };
   const rentalOnboardingBlocker = isRentalForm
     ? rentalStageBlocker(
@@ -4273,6 +4286,7 @@ export default function SupplierListingForm({
     photoCount: orderedPhotoUrls(normalizePhotoSlots(form.photoSlots)).length,
     photosPublishReady: listingPhotosReadyToPublish(form),
     isNewCreation: sessionOpenedAsCreateRef.current === true,
+    bookingContactPhoneE164: form.bookingContactPhoneE164,
   };
   const tourOnboardingBlocker = isTourForm
     ? tourStageBlocker(TOUR_ONBOARDING_SCREENS[tourStage]?.id ?? 'product-type', tourOnboardingCheck)
@@ -4327,7 +4341,10 @@ export default function SupplierListingForm({
         ? 0
         : screenId === 'experience' || screenId === 'included'
           ? 1
-          : screenId === 'guest-prep' || screenId === 'suitability' || screenId === 'languages-contact'
+          : screenId === 'guest-prep' ||
+              screenId === 'suitability' ||
+              screenId === 'languages-contact' ||
+              screenId === 'booking-contact'
             ? 2
             : screenId === 'options'
               ? 3
@@ -4871,6 +4888,11 @@ export default function SupplierListingForm({
                 uploadsEnabled={isSupabaseConfigured() && !!user?.id}
                 onPhotosBusyChange={setRentalPhotosBusy}
                 listingPublished={form.status === 'published'}
+                bookingContactPhoneE164={form.bookingContactPhoneE164}
+                businessPhone={businessPhone}
+                onBookingContactChange={(bookingContactPhoneE164) =>
+                  setForm((current) => ({ ...current, bookingContactPhoneE164 }))
+                }
               />
             </Suspense>
           ) : isStayForm ? (
@@ -4970,6 +4992,11 @@ export default function SupplierListingForm({
               minDescription={MIN_LISTING_DESCRIPTION_LENGTH}
               maxDescription={MAX_LISTING_DESCRIPTION_LENGTH}
               maxSubtitle={MAX_SUBTITLE_LENGTH}
+              bookingContactPhoneE164={form.bookingContactPhoneE164}
+              businessPhone={businessPhone}
+              onBookingContactChange={(bookingContactPhoneE164) =>
+                setForm((current) => ({ ...current, bookingContactPhoneE164 }))
+              }
             />
             </Suspense>
           ) : (
@@ -5045,7 +5072,11 @@ export default function SupplierListingForm({
             }}
             onInformationChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
             informationFarthestReached={infoFarthest}
-            phoneError={bookingContactPhoneError}
+            bookingContactPhoneE164={form.bookingContactPhoneE164}
+            businessPhone={businessPhone}
+            onBookingContactChange={(bookingContactPhoneE164) =>
+              setForm((current) => ({ ...current, bookingContactPhoneE164 }))
+            }
             returnStage={tourReturnStage}
             onReturnToPreview={() => {
               if (tourReturnStage == null) return;
@@ -5968,9 +5999,6 @@ export default function SupplierListingForm({
               onSelectScene={(index) =>
                 setInfoSceneIdxPersisted(index, index >= infoSceneIdx ? 'forward' : 'back')
               }
-              phoneError={bookingContactPhoneError}
-              businessCountry={form.country}
-              showPhoneRequired
             />
           )}
 

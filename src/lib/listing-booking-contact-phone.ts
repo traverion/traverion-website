@@ -1,6 +1,12 @@
 import { parsePhoneNumberFromString, type CountryCode } from 'libphonenumber-js';
 import { normalizePhoneNumber } from './phoneNormalize';
 
+/** Continue on the booking-contact screen uses the same rules as publish. */
+export function bookingContactContinueMessage(raw: string | null | undefined): string | null {
+  const result = validateBookingContactPhone(raw ?? '');
+  return result.ok ? null : result.error;
+}
+
 export function validateBookingContactPhone(
   raw: string,
   defaultCountry: CountryCode = 'FI'

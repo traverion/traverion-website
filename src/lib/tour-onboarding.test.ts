@@ -37,6 +37,7 @@ function check(over: Partial<TourOnboardingCheck> = {}): TourOnboardingCheck {
     photoCount: 4,
     photosPublishReady: true,
     isNewCreation: true,
+    bookingContactPhoneE164: '+358401234567',
     ...over,
   };
 }
@@ -52,6 +53,7 @@ describe('tour onboarding screens', () => {
       'guest-prep',
       'suitability',
       'languages-contact',
+      'booking-contact',
       'options',
       'photos',
       'preview',
@@ -104,7 +106,7 @@ describe('tour onboarding screens', () => {
       tourScreenIndex('options')
     );
     expect(tourScreenIndexForPublishLine('Add a booking contact phone number')).toBe(
-      tourScreenIndex('languages-contact')
+      tourScreenIndex('booking-contact')
     );
     expect(tourScreenIndexForPublishLine('Accessibility conflicts with not suitable')).toBe(
       tourScreenIndex('suitability')
@@ -122,8 +124,16 @@ describe('tour onboarding screens', () => {
     expect(tourScreenIndexFromStorage('included', null, null, null)).toBe(tourScreenIndex('included'));
     expect(tourScreenIndexForFocusSection('price')).toBe(tourScreenIndex('options'));
     expect(tourScreenIndexForFocusSection('booking_contact')).toBe(
+      tourScreenIndex('booking-contact')
+    );
+    expect(tourScreenIndexForFocusSection('additional_languages')).toBe(
       tourScreenIndex('languages-contact')
     );
+    expect(tourStageBlocker('booking-contact', check({ bookingContactPhoneE164: '' }))).toMatch(
+      /contact number/i
+    );
+    expect(tourStageBlocker('booking-contact', check())).toBeNull();
+    expect(tourStageBlocker('languages-contact', check({ bookingContactPhoneE164: '' }))).toBeNull();
     expect(tourOnboardingScreenStorageKey(null)).toBe('traverion-tour-onboarding-screen-v1-create');
     expect(tourOnboardingScreenStorageKey('abc')).toBe('traverion-tour-onboarding-screen-v1-abc');
   });

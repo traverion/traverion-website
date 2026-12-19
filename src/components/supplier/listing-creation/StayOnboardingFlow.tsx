@@ -1,4 +1,5 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { ListingBookingContactStage } from './ListingBookingContactStage';
 import { Pencil } from 'lucide-react';
 import { STAY_ONBOARDING_SCREENS, clampStayIntroInput, quietHoursMentioned, stayScreenIndex, stayStageBlocker, type StayOnboardingCheck } from '../../../lib/stay-onboarding';
 import { STAY_SAFETY_CONSIDERATIONS, staySafetyConsiderationLines } from '../../../lib/stay-safety';
@@ -118,6 +119,9 @@ type Props = {
   minDescription: number;
   maxDescription: number;
   maxSubtitle: number;
+  bookingContactPhoneE164?: string;
+  businessPhone?: string | null;
+  onBookingContactChange?: (e164: string) => void;
   publishIssues?: string[];
   /** True when editing a listing that is already live. */
   listingPublished?: boolean;
@@ -225,6 +229,15 @@ export default function StayOnboardingFlow(props: Props) {
         {id === 'fees' ? <FeesStage {...props} option={option} writeOption={writeOption} /> : null}
         {id === 'arrival-method' ? <ArrivalMethodStage {...props} /> : null}
         {id === 'arrival-notes' ? <ArrivalNotesStage {...props} /> : null}
+        {id === 'booking-contact' ? (
+          <ListingBookingContactStage
+            valueE164={props.bookingContactPhoneE164 ?? ''}
+            onChangeE164={(phone) => props.onBookingContactChange?.(phone)}
+            businessCountry={props.values.country}
+            businessPhone={props.businessPhone}
+            error={props.attempted ? props.blocker : null}
+          />
+        ) : null}
         {id === 'photos' ? <GalleryStage {...props} /> : null}
         {id === 'room-photos' ? (
           <StayBedroomPhotos

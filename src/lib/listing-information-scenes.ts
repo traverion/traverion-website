@@ -18,9 +18,9 @@ export const TOUR_INFORMATION_SCENES = [
   },
   {
     id: 'languages_contact',
-    label: 'Languages & contact',
-    question: 'How can travelers communicate with you?',
-    support: 'Choose your experience languages and provide a contact number for confirmed bookings.',
+    label: 'Good to know',
+    question: 'Good to know',
+    support: 'Spoken languages and any other details guests should know.',
   },
 ] as const;
 
@@ -74,9 +74,7 @@ export function tourInformationSceneHasContent(
     );
   }
   return Boolean(
-    (fields.additionalInfo ?? '').trim() ||
-      (fields.additionalLanguages?.length ?? 0) > 0 ||
-      (fields.bookingContactPhoneE164 ?? '').trim()
+    (fields.additionalInfo ?? '').trim() || (fields.additionalLanguages?.length ?? 0) > 0
   );
 }
 
@@ -133,12 +131,7 @@ export function tourInformationSceneForFocusSection(section: string | null | und
   ) {
     return 1;
   }
-  if (
-    section === 'languages' ||
-    section === 'additional_info' ||
-    section === 'booking_contact' ||
-    section === 'contact'
-  ) {
+  if (section === 'languages' || section === 'additional_info') {
     return 2;
   }
   return null;

@@ -25,11 +25,12 @@ describe('Tour onboarding end-to-end hardening contracts', () => {
       'guest-prep',
       'suitability',
       'languages-contact',
+      'booking-contact',
       'options',
       'photos',
       'preview',
     ]);
-    expect(tourScreenIndex('preview')).toBe(10);
+    expect(tourScreenIndex('preview')).toBe(11);
     expect(formSrc).toContain("tourScreenId === 'included'");
   });
 

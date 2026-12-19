@@ -13,6 +13,7 @@ import {
   type TourOnboardingScreenId,
 } from '../../../lib/tour-onboarding';
 import type { ListingCreationSceneDirection } from '../../../lib/listing-creation-scenes';
+import { ListingBookingContactStage } from './ListingBookingContactStage';
 import { TourBasicsGuidedScenes } from './TourBasicsGuidedScenes';
 import ListingInformationStage, { type ListingInformationFormSlice } from './ListingInformationStage';
 
@@ -44,7 +45,9 @@ export type TourOnboardingFlowProps = {
   information: ListingInformationFormSlice;
   onInformationChange: (patch: Partial<ListingInformationFormSlice>) => void;
   informationFarthestReached: number;
-  phoneError?: string | null;
+  bookingContactPhoneE164?: string;
+  businessPhone?: string | null;
+  onBookingContactChange?: (e164: string) => void;
   /** Set when jumping from Preview to edit a earlier screen. */
   returnStage?: number | null;
   onReturnToPreview?: () => void;
@@ -94,10 +97,31 @@ export default function TourOnboardingFlow(props: TourOnboardingFlowProps) {
         onSelectScene={() => {
           /* Footer owns navigation in focused mode. */
         }}
-        phoneError={props.phoneError}
-        businessCountry={props.basics.country}
-        showPhoneRequired
       />
+    );
+  } else if (id === 'booking-contact') {
+    body = (
+      <div className="space-y-6">
+        <header className="space-y-2">
+          <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+            {screen.group} · {screen.part}
+          </p>
+          <h3 className="font-display text-[1.45rem] font-bold leading-[1.15] tracking-tight text-ink sm:text-[1.7rem]">
+            {screen.title}
+          </h3>
+          <p className="text-[14px] leading-relaxed text-ink-muted sm:text-[15px]">{screen.body}</p>
+        </header>
+        <ListingBookingContactStage
+          valueE164={props.bookingContactPhoneE164 ?? props.information.bookingContactPhoneE164}
+          onChangeE164={(bookingContactPhoneE164) => {
+            props.onBookingContactChange?.(bookingContactPhoneE164);
+            props.onInformationChange({ bookingContactPhoneE164 });
+          }}
+          businessCountry={props.basics.country}
+          businessPhone={props.businessPhone}
+          error={props.attemptedContinue ? props.blocker : null}
+        />
+      </div>
     );
   } else if (id === 'experience' || id === 'included') {
     body = (

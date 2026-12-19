@@ -34,7 +34,7 @@ describe('rental booking rules and guest polish', () => {
   });
 
   it('splits guest requirements, accessibility, and suitability into separate screens', () => {
-    expect(RENTAL_ONBOARDING_SCREENS).toHaveLength(23);
+    expect(RENTAL_ONBOARDING_SCREENS).toHaveLength(24);
     expect(rentalScreenIndex('requirements')).toBeLessThan(rentalScreenIndex('accessibility'));
     expect(rentalScreenIndex('accessibility')).toBeLessThan(rentalScreenIndex('suitability'));
     expect(RENTAL_ONBOARDING_SCREENS[rentalScreenIndex('requirements')].title).toBe('Guest requirements');

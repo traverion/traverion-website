@@ -14,6 +14,7 @@ import {
   isTourLocationSatisfied,
   isTourProductTypeSatisfied,
 } from './listing-creation-scenes';
+import { bookingContactContinueMessage } from './listing-booking-contact-phone';
 import {
   fullDescriptionContinueMessage,
   isListingDescriptionLengthValid,
@@ -61,23 +62,30 @@ export const TOUR_ONBOARDING_SCREENS = [
   {
     id: 'guest-prep',
     group: 'Information',
-    part: '1 of 3',
+    part: '1 of 4',
     title: 'What should guests know before arriving?',
     body: 'Help travelers prepare for their experience.',
   },
   {
     id: 'suitability',
     group: 'Information',
-    part: '2 of 3',
+    part: '2 of 4',
     title: 'Who is this experience suitable for?',
     body: 'Participation restrictions and accessibility.',
   },
   {
     id: 'languages-contact',
     group: 'Information',
-    part: '3 of 3',
-    title: 'How can travelers communicate with you?',
-    body: 'Experience languages and a contact number for confirmed bookings.',
+    part: '3 of 4',
+    title: 'Good to know',
+    body: 'Spoken languages and any other details guests should know.',
+  },
+  {
+    id: 'booking-contact',
+    group: 'Information',
+    part: '4 of 4',
+    title: 'Booking contact',
+    body: 'Provide a phone number guests can use to contact you about their booking.',
   },
   {
     id: 'options',
@@ -130,6 +138,7 @@ export type TourOnboardingCheck = {
   photoCount: number;
   photosPublishReady: boolean;
   isNewCreation: boolean;
+  bookingContactPhoneE164: string;
 };
 
 export function tourScreenIndex(id: string): number {
@@ -236,8 +245,10 @@ export function tourStageBlocker(
     case 'guest-prep':
     case 'suitability':
     case 'languages-contact':
-      // Optional Information fields never block Continue (publish still gates phone).
+      // Spoken languages and additional notes stay optional. Publish still checks them.
       return null;
+    case 'booking-contact':
+      return bookingContactContinueMessage(check.bookingContactPhoneE164);
     case 'options':
       return check.optionsContinueReady
         ? null
@@ -264,7 +275,7 @@ export function tourScreenIndexForPublishLine(line: string): number {
     return tourScreenIndex('options');
   }
   if (/booking contact|phone number|international phone/.test(text)) {
-    return tourScreenIndex('languages-contact');
+    return tourScreenIndex('booking-contact');
   }
   if (/spoken language|additional language|languages & contact|communicate with you/.test(text)) {
     return tourScreenIndex('languages-contact');
@@ -300,6 +311,9 @@ export function tourScreenIndexForFocusSection(section: string | null | undefine
     return tourScreenIndex('location');
   }
   if (s === 'title' || s === 'subtitle' || s === 'identity') return tourScreenIndex('identity');
+  if (s === 'booking_contact' || s === 'phone' || s === 'booking_contact_phone') {
+    return tourScreenIndex('booking-contact');
+  }
   if (s === 'description' || s === 'highlights' || s === 'experience') {
     return tourScreenIndex('experience');
   }
@@ -318,8 +332,6 @@ export function tourScreenIndexForFocusSection(section: string | null | undefine
     return tourScreenIndex('suitability');
   }
   if (
-    s === 'booking_contact' ||
-    s === 'phone' ||
     s === 'additional_info' ||
     s === 'additional_languages' ||
     s === 'languages_contact'

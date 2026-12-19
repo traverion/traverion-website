@@ -51,7 +51,7 @@ describe('Information stage complete UI polish (source contracts)', () => {
     expect(stage).toMatch(/label="Not suitable for"[\s\S]*optional/);
     expect(stage).toMatch(/label="Accessibility features"[\s\S]*optional/);
     expect(phone).toContain('requiredForPublish');
-    expect(phone).toContain('Shared only with confirmed customers');
+    expect(phone).toContain('This number is only shared with guests who have a confirmed booking.');
     // Single privacy explanation above the field — not duplicated below when empty.
     expect(phone).not.toContain('Travelers will see this number after their booking is confirmed.');
   });
