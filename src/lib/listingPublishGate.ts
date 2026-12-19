@@ -24,7 +24,10 @@ import { priceCategoryValidationMessages } from './price-categories';
 import { experienceTodayIsoForListing } from './booking-quote';
 import { parseGroupSizeRange } from './booking-flow';
 import { optionScheduleManagementIssues } from './listing-schedule-wizard';
-import { accessibilityContradictionMessages } from './listing-information-catalogs';
+import {
+  accessibilityContradictionMessages,
+  normalizeSpokenLanguageIds,
+} from './listing-information-catalogs';
 import { listingPublicTextHasOffPlatformIssues } from './listing-off-platform-text';
 import { validateBookingContactPhone } from './listing-booking-contact-phone';
 import { stayPublicArrivalNoteBlocker } from './stay-arrival';
@@ -309,8 +312,15 @@ export function getListingPublishBlockers(
     if (!phoneCheck.ok) {
       out.push(phoneCheck.error);
     }
+    if (normalizeSpokenLanguageIds(listing.listingExtras?.additionalLanguages).length < 1) {
+      out.push('Select at least one spoken language.');
+    }
   }
   return out;
+}
+
+export function isSpokenLanguagePublishBlocker(line: string): boolean {
+  return /spoken language/i.test(line.trim());
 }
 
 /**
@@ -331,7 +341,7 @@ export function getListingLiveAttentionBlockers(
   nowMs?: number
 ): string[] {
   return getListingPublishBlockers(listing, todayIso, nowMs).filter(
-    (line) => !isListingDescriptionLengthPublishBlocker(line)
+    (line) => !isListingDescriptionLengthPublishBlocker(line) && !isSpokenLanguagePublishBlocker(line)
   );
 }
 

@@ -50,6 +50,11 @@ describe('Information stage complete UI polish (source contracts)', () => {
     expect(multi).toContain('optional?: boolean');
     expect(stage).toMatch(/label="Not suitable for"[\s\S]*optional/);
     expect(stage).toMatch(/label="Accessibility features"[\s\S]*optional/);
+    expect(stage).toContain('label="Spoken languages"');
+    expect(stage).toMatch(/label="Spoken languages"[\s\S]*required/);
+    expect(stage).toContain('placeholder="Select languages"');
+    expect(stage).not.toMatch(/label="Spoken languages"[\s\S]*optional/);
+    expect(stage).toContain('Additional important information');
     expect(phone).toContain('requiredForPublish');
     expect(phone).toContain('This number is only shared with guests who have a confirmed booking.');
     // Single privacy explanation above the field — not duplicated below when empty.

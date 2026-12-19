@@ -13,6 +13,35 @@ const SHORT = 's'.repeat(100);
 const FULL = 'd'.repeat(500);
 
 describe('Information stage publish gates', () => {
+  it('requires at least one spoken language for tour listings', () => {
+    const tour = {
+      id: 't1',
+      title: 'Guaranteed Northern Lights Tour',
+      subtitle: SHORT,
+      description: FULL,
+      city: 'Rovaniemi',
+      country: 'Finland',
+      image: 'https://cdn.example.com/hero.jpg',
+      groupSize: '1-8 People',
+      includes: ['Guide', 'Transfers'],
+      excludes: [],
+      meetingPoint: 'City center meeting point',
+      experienceStartStyle: 'fixed_meeting_place',
+      listingExtras: {
+        galleryImageUrls: ['a', 'b', 'c'],
+        bookingContactPhoneE164: '+358401234567',
+        bookingOptions: [],
+      },
+    } as TourPackage;
+    expect(getListingPublishBlockers(tour).some((b) => /spoken language/i.test(b))).toBe(true);
+    expect(
+      getListingPublishBlockers({
+        ...tour,
+        listingExtras: { ...tour.listingExtras, additionalLanguages: ['fi', 'se'] },
+      }).some((b) => /spoken language/i.test(b))
+    ).toBe(false);
+  });
+
   it('requires a valid booking contact phone for tour listings', () => {
     const tour = {
       id: 't1',

@@ -323,13 +323,19 @@ export default function ListingInformationStage({
               <SearchableMultiSelect
                 id={`${baseId}-langs`}
                 label="Spoken languages"
-                optional
+                required
                 hint="Languages available during the experience — not the same as listing language."
                 values={additionalLanguages}
                 options={SPOKEN_LANGUAGE_CATALOG}
                 onChange={(ids) => onChange({ additionalLanguages: ids })}
-                placeholder="Search languages…"
+                placeholder="Select languages"
+                aria-invalid={additionalLanguages.length === 0}
               />
+              {additionalLanguages.length === 0 ? (
+                <p className="mt-1.5 text-[12px] text-ink-muted" role="status">
+                  Select at least one spoken language.
+                </p>
+              ) : null}
             </div>
 
             <div id="supplier-listing-field-additional-info" className="space-y-2">

@@ -146,6 +146,7 @@ export type TourOnboardingCheck = {
   photosPublishReady: boolean;
   isNewCreation: boolean;
   bookingContactPhoneE164: string;
+  additionalLanguages: string[];
 };
 
 export function tourScreenIndex(id: string): number {
@@ -254,9 +255,12 @@ export function tourStageBlocker(
     }
     case 'guest-prep':
     case 'suitability':
-    case 'languages-contact':
-      // Spoken languages and additional notes stay optional. Publish still checks them.
+      // Additional notes stay optional. Publish still checks them.
       return null;
+    case 'languages-contact':
+      return check.additionalLanguages.map((id) => id.trim()).filter(Boolean).length > 0
+        ? null
+        : 'Select at least one spoken language.';
     case 'booking-contact':
       return bookingContactContinueMessage(check.bookingContactPhoneE164);
     case 'options':

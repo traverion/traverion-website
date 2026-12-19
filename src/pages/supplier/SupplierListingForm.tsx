@@ -3146,6 +3146,22 @@ export default function SupplierListingForm({
             return false;
           }
         } else if (effectiveStatus === 'published') {
+          const family = listing.listingExtras?.inventoryFamily;
+          if (family !== 'stay' && family !== 'rental') {
+            const languageBlocker = getListingPublishBlockers(listing).find((line) =>
+              /spoken language/i.test(line)
+            );
+            if (languageBlocker) {
+              setPublishBlockers([languageBlocker]);
+              setSaveFlash(null);
+              jumpToPublishBlocker(languageBlocker);
+              if (opts?.closeOnSuccess) {
+                setDraftCloseError(languageBlocker);
+                setLeaveConfirmOpen(true);
+              }
+              return false;
+            }
+          }
           setPublishBlockers(null);
         }
         setPublishBlockers(null);
@@ -4287,6 +4303,7 @@ export default function SupplierListingForm({
     photosPublishReady: listingPhotosReadyToPublish(form),
     isNewCreation: sessionOpenedAsCreateRef.current === true,
     bookingContactPhoneE164: form.bookingContactPhoneE164,
+    additionalLanguages: form.additionalLanguages,
   };
   const tourOnboardingBlocker = isTourForm
     ? tourStageBlocker(TOUR_ONBOARDING_SCREENS[tourStage]?.id ?? 'product-type', tourOnboardingCheck)
@@ -4694,7 +4711,7 @@ export default function SupplierListingForm({
                         : isStayForm
                         ? Boolean(stayOnboardingBlocker)
                         : isTourForm
-                          ? false
+                          ? tourScreenId === 'languages-contact' && Boolean(tourOnboardingBlocker)
                         : tourBasicsGuided
                         ? !canContinueBasicsScene
                         : tourInformationGuided

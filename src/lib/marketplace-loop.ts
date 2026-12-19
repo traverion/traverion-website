@@ -92,6 +92,7 @@ export function sampleNorthernLightsExperience(over: Partial<TourPackage> = {}):
         }),
       ],
       bookingContactPhoneE164: '+358401234567',
+      additionalLanguages: ['en', 'fi'],
       galleryImageUrls: [
         'https://example.com/aurora-2.jpg',
         'https://example.com/aurora-3.jpg',

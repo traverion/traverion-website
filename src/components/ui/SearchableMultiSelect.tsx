@@ -13,6 +13,8 @@ type Props = {
   hint?: string;
   /** Subtle “Optional” marker beside the label (does not change validation). */
   optional?: boolean;
+  /** Required asterisk beside the label. */
+  required?: boolean;
   values: string[];
   options: readonly SearchableMultiSelectOption[];
   onChange: (next: string[]) => void;
@@ -27,6 +29,7 @@ export function SearchableMultiSelect({
   label,
   hint,
   optional = false,
+  required = false,
   values,
   options,
   onChange,
@@ -128,8 +131,11 @@ export function SearchableMultiSelect({
         htmlFor={`${rootId}-trigger`}
         className="mb-1 flex flex-wrap items-baseline gap-x-2 gap-y-0.5 text-[13px] font-semibold text-ink"
       >
-        <span>{label}</span>
-        {optional ? (
+        <span>
+          {label}
+          {required ? ' *' : ''}
+        </span>
+        {optional && !required ? (
           <span className="text-[11px] font-medium tracking-wide text-ink-faint">Optional</span>
         ) : null}
       </label>

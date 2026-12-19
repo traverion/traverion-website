@@ -52,7 +52,7 @@ describe('Tour onboarding end-to-end hardening contracts', () => {
   });
 
   it('keeps Continue clickable so blockers can surface as hints', () => {
-    expect(formSrc).toMatch(/isTourForm\s*\n\s*\? false/);
+    expect(formSrc).toContain("tourScreenId === 'languages-contact' && Boolean(tourOnboardingBlocker)");
     expect(formSrc).toContain('setTourStageAttempted(true)');
     expect(flowSrc).toContain('data-tour-continue-blocker');
   });

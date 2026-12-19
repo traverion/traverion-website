@@ -38,6 +38,7 @@ function check(over: Partial<TourOnboardingCheck> = {}): TourOnboardingCheck {
     photosPublishReady: true,
     isNewCreation: true,
     bookingContactPhoneE164: '+358401234567',
+    additionalLanguages: ['fi'],
     ...over,
   };
 }
@@ -138,6 +139,10 @@ describe('tour onboarding screens', () => {
     );
     expect(tourStageBlocker('booking-contact', check())).toBeNull();
     expect(tourStageBlocker('languages-contact', check({ bookingContactPhoneE164: '' }))).toBeNull();
+    expect(tourStageBlocker('languages-contact', check({ additionalLanguages: [] }))).toMatch(
+      /spoken language/i
+    );
+    expect(tourStageBlocker('languages-contact', check({ additionalLanguages: ['fi', 'en'] }))).toBeNull();
     expect(tourOnboardingScreenStorageKey(null)).toBe('traverion-tour-onboarding-screen-v1-create');
     expect(tourOnboardingScreenStorageKey('abc')).toBe('traverion-tour-onboarding-screen-v1-abc');
   });

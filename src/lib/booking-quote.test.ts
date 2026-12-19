@@ -1002,6 +1002,7 @@ describe('getListingPublishBlockers', () => {
         experienceStartStyle: 'operator_pickup',
         listingExtras: {
           bookingContactPhoneE164: '+358401234567',
+          additionalLanguages: ['en'],
           bookingOptions: [
             option({
               id: 'opt-small',
