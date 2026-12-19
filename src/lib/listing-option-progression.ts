@@ -18,6 +18,9 @@ import {
   bookingOptionCapacityIssues,
   bookingOptionIdentityIssues,
   bookingOptionMeetingIssues,
+  bookingOptionMeetingLocationIssues,
+  bookingOptionMeetingStartIssues,
+  bookingOptionPickupTimingIssues,
   bookingOptionPricingIssues,
   bookingOptionPricingSceneIssues,
   bookingOptionSetupIssues,
@@ -27,6 +30,17 @@ import {
 
 /** Internal Setup screens. Both stay on the Setup sidebar item. */
 export type TourOptionSetupPart = 0 | 1;
+
+/** Internal Meeting & Pickups screens. Pickup adds a timing screen. */
+export type TourOptionMeetingPart = 0 | 1 | 2 | 3;
+
+export function lastTourOptionMeetingPart(option: ListingBookingOption): TourOptionMeetingPart {
+  return option.fulfillment === 'pickup' ? 3 : 2;
+}
+
+export function tourOptionMeetingPartCount(option: ListingBookingOption): number {
+  return lastTourOptionMeetingPart(option) + 1;
+}
 
 export const TOUR_OPTION_SCENES = [
   { id: 'setup', label: 'Setup', question: 'What are you offering?' },
@@ -96,6 +110,7 @@ export function canContinueTourOptionScene(input: {
   option: ListingBookingOption;
   ending?: OptionEndingDateState;
   setupPart?: TourOptionSetupPart;
+  meetingPart?: TourOptionMeetingPart;
 }): boolean {
   const scene = TOUR_OPTION_SCENES[clampTourOptionSceneIndex(input.sceneIndex)];
   if (scene?.id === 'setup' && input.setupPart === 0) {
@@ -103,6 +118,13 @@ export function canContinueTourOptionScene(input: {
   }
   if (scene?.id === 'setup' && input.setupPart === 1) {
     return bookingOptionStartModeIssues(input.option).length === 0;
+  }
+  if (scene?.id === 'meeting' && input.meetingPart != null) {
+    if (input.meetingPart === 0) return bookingOptionMeetingStartIssues(input.option).length === 0;
+    if (input.meetingPart === 1) return bookingOptionMeetingLocationIssues(input.option).length === 0;
+    if (input.meetingPart === 2 && input.option.fulfillment === 'pickup') {
+      return bookingOptionPickupTimingIssues(input.option).length === 0;
+    }
   }
   return isTourOptionSceneSatisfied(input.sceneIndex, input.option, input.ending);
 }
@@ -113,6 +135,7 @@ export function tourOptionSceneContinueHint(input: {
   ending?: OptionEndingDateState;
   canContinue: boolean;
   setupPart?: TourOptionSetupPart;
+  meetingPart?: TourOptionMeetingPart;
 }): string | null {
   if (input.canContinue) return null;
   const scene = TOUR_OPTION_SCENES[clampTourOptionSceneIndex(input.sceneIndex)];
@@ -123,6 +146,15 @@ export function tourOptionSceneContinueHint(input: {
     return bookingOptionStartModeIssues(input.option)[0] ?? 'Choose a start time style to continue.';
   }
   if (scene?.id === 'setup') return bookingOptionSetupIssues(input.option)[0] ?? 'Finish Setup to continue.';
+  if (scene?.id === 'meeting' && input.meetingPart === 0) {
+    return bookingOptionMeetingStartIssues(input.option)[0] ?? 'Choose how travelers meet you.';
+  }
+  if (scene?.id === 'meeting' && input.meetingPart === 1) {
+    return bookingOptionMeetingLocationIssues(input.option)[0] ?? 'Finish the pickup area to continue.';
+  }
+  if (scene?.id === 'meeting' && input.meetingPart === 2 && input.option.fulfillment === 'pickup') {
+    return bookingOptionPickupTimingIssues(input.option)[0] ?? 'Finish pickup timing to continue.';
+  }
   if (scene?.id === 'meeting') {
     return bookingOptionMeetingIssues(input.option)[0] ?? 'Finish Meeting & Pickups to continue.';
   }

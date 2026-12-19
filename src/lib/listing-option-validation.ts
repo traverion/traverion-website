@@ -81,6 +81,45 @@ export function bookingOptionSchedulePrereqIssues(option: ListingBookingOption):
   return msg;
 }
 
+export function bookingOptionPickupAreaIssues(option: ListingBookingOption): string[] {
+  const hasCenter =
+    Boolean(option.pickupPlaceId) &&
+    option.pickupCenterLat != null &&
+    option.pickupCenterLng != null &&
+    Number.isFinite(option.pickupCenterLat) &&
+    Number.isFinite(option.pickupCenterLng);
+  if (!hasCenter) return ['Choose a pickup center from search.'];
+  const radius = option.pickupRadiusKm;
+  if (radius == null || radius < 1 || radius > 150) return ['Set the pickup radius.'];
+  return [];
+}
+
+export function bookingOptionMeetingStartIssues(option: ListingBookingOption): string[] {
+  if (option.fulfillment !== 'pickup' && option.fulfillment !== 'meeting_point') {
+    return ['Choose how travelers meet you.'];
+  }
+  return [];
+}
+
+export function bookingOptionPickupTimingIssues(option: ListingBookingOption): string[] {
+  if (option.fulfillment !== 'pickup') return [];
+  if (
+    option.pickupTiming === 'before_start' &&
+    (option.pickupWindowMinutes == null || option.pickupWindowMinutes < 5)
+  ) {
+    return ['Choose how long before departure the pickup window opens.'];
+  }
+  return [];
+}
+
+export function bookingOptionMeetingLocationIssues(option: ListingBookingOption): string[] {
+  if (option.fulfillment === 'pickup') return bookingOptionPickupAreaIssues(option);
+  if (option.fulfillment === 'meeting_point' && !option.meetingPlaceId && option.pickupPlace.trim().length < 8) {
+    return ['Choose the meeting point from search.'];
+  }
+  return [];
+}
+
 export function bookingOptionMeetingIssues(option: ListingBookingOption): string[] {
   const fulfillment = option.fulfillment;
   const place = option.pickupPlace.trim();
@@ -88,14 +127,8 @@ export function bookingOptionMeetingIssues(option: ListingBookingOption): string
     return ['Choose how travelers meet you.'];
   }
   if (fulfillment === 'pickup') {
-    const hasCenter =
-      Boolean(option.pickupPlaceId) && option.pickupCenterLat != null && option.pickupCenterLng != null;
-    if (hasCenter && (option.pickupRadiusKm == null || option.pickupRadiusKm < 1)) {
-      return ['Set the pickup radius.'];
-    }
-    if (!hasCenter && place.length < 8) {
-      return ['Choose a pickup center and set the radius.'];
-    }
+    const areaIssues = bookingOptionPickupAreaIssues(option);
+    if (areaIssues.length > 0) return areaIssues;
     if (
       option.pickupTiming === 'before_start' &&
       (option.pickupWindowMinutes == null || option.pickupWindowMinutes < 5)

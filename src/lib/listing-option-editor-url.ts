@@ -33,6 +33,25 @@ export function clearOptionSetupPart(): void {
   window.sessionStorage.removeItem(OPTION_SETUP_PART_KEY);
 }
 
+const OPTION_MEETING_PART_KEY = 'traverion-option-meeting-part-v1';
+
+export function readOptionMeetingPart(): 0 | 1 | 2 | 3 {
+  if (typeof window === 'undefined') return 0;
+  const raw = window.sessionStorage.getItem(OPTION_MEETING_PART_KEY);
+  if (raw === '1' || raw === '2' || raw === '3') return Number(raw) as 1 | 2 | 3;
+  return 0;
+}
+
+export function writeOptionMeetingPart(part: 0 | 1 | 2 | 3): void {
+  if (typeof window === 'undefined') return;
+  window.sessionStorage.setItem(OPTION_MEETING_PART_KEY, String(part));
+}
+
+export function clearOptionMeetingPart(): void {
+  if (typeof window === 'undefined') return;
+  window.sessionStorage.removeItem(OPTION_MEETING_PART_KEY);
+}
+
 export function readOptionEditorUrl(
   search: string = typeof window !== 'undefined' ? window.location.search : ''
 ): OptionEditorUrlState | null {

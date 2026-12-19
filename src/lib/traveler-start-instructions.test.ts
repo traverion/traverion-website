@@ -32,6 +32,10 @@ describe('Phase 1059: pickup place vs traveler start instructions', () => {
         maxSpotsPerSlot: 8,
         weekdays: [true, true, true, true, true, true, true],
         fulfillment: 'pickup',
+        pickupPlaceId: 'place-hotel',
+        pickupCenterLat: 66.5,
+        pickupCenterLng: 25.7,
+        pickupRadiusKm: 10,
       },
       'opt-1'
     );
@@ -145,6 +149,10 @@ describe('Phase 1059: pickup place vs traveler start instructions', () => {
         maxSpotsPerSlot: 8,
         weekdays: [true, true, true, true, true, true, true],
         fulfillment: 'pickup',
+        pickupPlaceId: 'place-hotel',
+        pickupCenterLat: 66.5,
+        pickupCenterLng: 25.7,
+        pickupRadiusKm: 10,
       },
       'opt-thin'
     );

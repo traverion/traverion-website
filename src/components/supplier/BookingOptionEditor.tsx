@@ -67,6 +67,8 @@ type Props = {
   onHasEndingDateChange: (on: boolean) => void;
   onChange: (patch: Partial<ListingBookingOption>) => void;
   activeSection?: BookingOptionEditorSection;
+  /** Guided Meeting & Pickups screen. Omit to show the whole meeting section. */
+  meetingPart?: 0 | 1 | 2 | 3;
   attempted?: boolean;
   /** Listing-scoped timezone edited from Booking settings (shared across options). */
   listingDepartureTimezone?: string;
@@ -196,6 +198,7 @@ export default function BookingOptionEditor({
   onHasEndingDateChange,
   onChange,
   activeSection,
+  meetingPart,
   attempted = false,
   listingDepartureTimezone,
   onListingDepartureTimezoneChange,
@@ -287,6 +290,14 @@ export default function BookingOptionEditor({
   const showSetup = !activeSection || activeSection === 'setup';
   const showStartStyle = !activeSection || activeSection === 'start_style';
   const showMeeting = !activeSection || activeSection === 'meeting';
+  const meetingScreen = activeSection === 'meeting' ? meetingPart : undefined;
+  const showMeetingStart = showMeeting && (meetingScreen == null || meetingScreen === 0);
+  const showMeetingLocation = showMeeting && (meetingScreen == null || meetingScreen === 1);
+  const showMeetingTiming =
+    showMeeting && option.fulfillment === 'pickup' && (meetingScreen == null || meetingScreen === 2);
+  const showMeetingArrangements =
+    showMeeting &&
+    (meetingScreen == null || meetingScreen === (option.fulfillment === 'pickup' ? 3 : 2));
   // Schedule Pricing step uses SchedulePricingEditor; option Pricing keeps charge model picker.
   const showPricing =
     !activeSection || activeSection === 'pricing' || schedulePricingStep;
@@ -592,6 +603,7 @@ export default function BookingOptionEditor({
           title="How travelers start this option"
           support="Choose one. Only the fields for that start apply."
         >
+          {showMeetingStart ? (
           <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
             <ChoiceCard
               selected={option.fulfillment === 'meeting_point'}
@@ -606,10 +618,13 @@ export default function BookingOptionEditor({
               onClick={() => onChange(pickupFulfillmentPatch(option, tourDestination))}
             />
           </div>
-          {option.fulfillment || option.pickupPlace.trim() ? (
+          ) : null}
+          {showMeetingLocation || showMeetingTiming || showMeetingArrangements ? (
             <div id="supplier-listing-field-meeting" className="space-y-5">
-              <PickupAreaFields option={option} destination={tourDestination} onChange={onChange} />
-              {option.fulfillment === 'pickup' ? (
+              {showMeetingLocation ? (
+                <PickupAreaFields option={option} destination={tourDestination} onChange={onChange} />
+              ) : null}
+              {showMeetingTiming ? (
                 <div className="space-y-2">
                   <p className="text-[13px] font-semibold text-ink">Pickup timing</p>
                   <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
@@ -668,6 +683,8 @@ export default function BookingOptionEditor({
                   ) : null}
                 </div>
               ) : null}
+              {showMeetingArrangements ? (
+              <>
               <div className="space-y-2">
                 <p className="text-[13px] font-semibold text-ink">Drop-off</p>
                 <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
@@ -711,6 +728,7 @@ export default function BookingOptionEditor({
                     id="supplier-dropoff-search"
                     label="Drop-off location"
                     placeholder="Search the drop-off address"
+                    purpose="place"
                     selected={
                       option.dropoffPlaceId && option.dropoffLat != null && option.dropoffLng != null
                         ? {
@@ -802,6 +820,8 @@ export default function BookingOptionEditor({
                   aria-invalid={startInstructionsInvalid || undefined}
                 />
               </div>
+              </>
+              ) : null}
             </div>
           ) : (
             <div id="supplier-listing-field-meeting" />

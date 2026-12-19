@@ -44,6 +44,10 @@ describe('option logistics', () => {
         pickupPlace: 'Arctic city',
         travelerStartInstructions: 'Meet us 15 min before the departure time',
         fulfillment: 'pickup',
+        pickupPlaceId: 'place-legacy',
+        pickupCenterLat: 66.5,
+        pickupCenterLng: 25.7,
+        pickupRadiusKm: 12,
         minPersons: 1,
         maxPersons: 16,
         maxSpotsPerSlot: 16,
@@ -76,6 +80,7 @@ describe('option logistics', () => {
       pickupPlaceId: 'place-1',
       pickupCenterLat: 66.5,
       pickupCenterLng: 25.7,
+      pickupRadiusKm: undefined,
     };
     expect(bookingOptionMeetingIssues(centered)).toEqual(['Set the pickup radius.']);
   });

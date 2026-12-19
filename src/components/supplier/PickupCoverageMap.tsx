@@ -71,6 +71,7 @@ type Props = {
   onMapClick?: (point: GoogleLatLng) => void;
   gestureHandling?: 'greedy' | 'cooperative';
   ariaLabel?: string;
+  markerTitle?: string;
 };
 
 export default function PickupCoverageMap({
@@ -87,6 +88,7 @@ export default function PickupCoverageMap({
   onMapClick,
   gestureHandling = 'cooperative',
   ariaLabel,
+  markerTitle = 'Selected pickup',
 }: Props) {
   const nodeRef = useRef<HTMLDivElement>(null);
   const mapRef = useRef<GoogleMap | null>(null);
@@ -163,7 +165,7 @@ export default function PickupCoverageMap({
             markerRef.current = new maps.Marker({
               map: mapRef.current,
               position,
-              title: 'Selected pickup',
+              title: markerTitle,
               draggable,
             });
             markerRef.current.addListener('dragend', () => {

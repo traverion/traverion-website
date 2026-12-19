@@ -61,6 +61,10 @@ const ready = option({
   duration: '6 hours',
   optionInfo: 'Pickup included',
   pickupPlace: 'Rovaniemi city hotels',
+  pickupPlaceId: 'place-rovaniemi',
+  pickupCenterLat: 66.5,
+  pickupCenterLng: 25.7,
+  pickupRadiusKm: 15,
   fulfillment: 'pickup',
   travelerStartInstructions: 'Wait outside the hotel lobby 10 minutes early.',
   transportMode: 'minivan',
@@ -108,6 +112,36 @@ describe('new option forward gating', () => {
     expect(canVisitTourOptionScene({ targetIndex: 2, isNewOption: true, option: setupDone })).toBe(false);
   });
 
+  it('requires a verified pickup center and radius on the pickup area screen', () => {
+    const pickup = option({
+      name: 'Hotel pickup',
+      duration: '6 hours',
+      optionInfo: 'Pickup included',
+      startMode: 'fixed',
+      fulfillment: 'pickup',
+      pickupPlace: 'Rovaniemi',
+      schedules: [],
+    });
+    expect(canContinueTourOptionScene({ sceneIndex: 1, option: pickup, meetingPart: 0 })).toBe(true);
+    expect(canContinueTourOptionScene({ sceneIndex: 1, option: pickup, meetingPart: 1 })).toBe(false);
+    expect(
+      tourOptionSceneContinueHint({
+        sceneIndex: 1,
+        option: pickup,
+        canContinue: false,
+        meetingPart: 1,
+      })
+    ).toMatch(/pickup center/i);
+    const readyArea = option({
+      ...pickup,
+      pickupPlaceId: 'place-1',
+      pickupCenterLat: 66.5,
+      pickupCenterLng: 25.7,
+      pickupRadiusKm: 15,
+    });
+    expect(canContinueTourOptionScene({ sceneIndex: 1, option: readyArea, meetingPart: 1 })).toBe(true);
+  });
+
   it('lets the offering screen continue before a start time style is chosen', () => {
     const offering = option({
       name: 'Hotel pickup',
@@ -139,6 +173,10 @@ describe('new option forward gating', () => {
       duration: '6 hours',
       optionInfo: 'Pickup included',
       pickupPlace: 'Rovaniemi city hotels',
+      pickupPlaceId: 'place-rovaniemi',
+      pickupCenterLat: 66.5,
+      pickupCenterLng: 25.7,
+      pickupRadiusKm: 15,
       fulfillment: 'pickup',
       travelerStartInstructions: 'Wait outside the hotel lobby 10 minutes early.',
   transportMode: 'minivan',
@@ -159,6 +197,10 @@ describe('new option forward gating', () => {
       duration: '6 hours',
       optionInfo: 'Pickup included',
       pickupPlace: 'Rovaniemi city hotels',
+      pickupPlaceId: 'place-rovaniemi',
+      pickupCenterLat: 66.5,
+      pickupCenterLng: 25.7,
+      pickupRadiusKm: 15,
       fulfillment: 'pickup',
       travelerStartInstructions: 'Wait outside the hotel lobby 10 minutes early.',
   transportMode: 'minivan',
@@ -177,6 +219,10 @@ describe('new option forward gating', () => {
       duration: '6 hours',
       optionInfo: 'Pickup included',
       pickupPlace: 'Rovaniemi city hotels',
+      pickupPlaceId: 'place-rovaniemi',
+      pickupCenterLat: 66.5,
+      pickupCenterLng: 25.7,
+      pickupRadiusKm: 15,
       fulfillment: 'pickup',
       travelerStartInstructions: 'Wait outside the hotel lobby 10 minutes early.',
   transportMode: 'minivan',

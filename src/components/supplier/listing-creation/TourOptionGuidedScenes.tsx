@@ -25,6 +25,7 @@ export function TourOptionGuidedScenes({
   option,
   sceneIndex,
   setupPart = 0,
+  meetingPart = 0,
   direction,
   currencyLabel,
   hasEndingDate,
@@ -54,6 +55,8 @@ export function TourOptionGuidedScenes({
   sceneIndex: number;
   /** Setup only: 0 offering fields, 1 start time style. Sidebar stays on Setup. */
   setupPart?: 0 | 1;
+  /** Meeting & Pickups only. Pickup uses 0–3; meeting point uses 0–2. */
+  meetingPart?: 0 | 1 | 2 | 3;
   direction: ListingCreationSceneDirection;
   currencyLabel: string;
   hasEndingDate: boolean;
@@ -85,16 +88,43 @@ export function TourOptionGuidedScenes({
   const headingId = 'tour-option-scene-heading';
 
   const onStartStyle = scene.id === 'setup' && setupPart === 1;
-  const question = onStartStyle ? 'When does your experience start?' : scene.question;
-  const support = scene.id === 'setup' ? (onStartStyle ? 'Setup · 2 of 2' : 'Setup · 1 of 2') : SUPPORT[scene.id];
+  const pickupFlow = option.fulfillment === 'pickup';
+  const meetingTotal = pickupFlow ? 4 : 3;
+  const meetingQuestion =
+    meetingPart === 1 && pickupFlow
+      ? 'Where do you offer pickup?'
+      : meetingPart === 1
+        ? 'Where should guests meet you?'
+        : meetingPart === 2 && pickupFlow
+          ? 'When are guests picked up?'
+          : meetingPart >= 2
+            ? 'How do guests finish this option?'
+            : scene.question;
+  const meetingSupport =
+    meetingPart === 1 && pickupFlow
+      ? 'Choose a central location and define your pickup area.'
+      : `Meeting & Pickups · ${meetingPart + 1} of ${meetingTotal}`;
+  const question = onStartStyle
+    ? 'When does your experience start?'
+    : scene.id === 'meeting'
+      ? meetingQuestion
+      : scene.question;
+  const support =
+    scene.id === 'setup'
+      ? onStartStyle
+        ? 'Setup · 2 of 2'
+        : 'Setup · 1 of 2'
+      : scene.id === 'meeting'
+        ? meetingSupport
+        : SUPPORT[scene.id];
 
   useEffect(() => {
     headingRef.current?.focus();
-  }, [sceneIndex, setupPart]);
+  }, [sceneIndex, setupPart, meetingPart]);
 
   return (
     <ListingCreationSceneFrame
-      key={`${scene.id}-${setupPart}`}
+      key={`${scene.id}-${setupPart}-${meetingPart}`}
       question={question}
       support={support}
       sceneIndex={sceneIndex}
@@ -155,6 +185,7 @@ export function TourOptionGuidedScenes({
           }
           attempted={attempted}
           tourDestination={tourDestination}
+          meetingPart={scene.id === 'meeting' ? meetingPart : undefined}
         />
       )}
     </ListingCreationSceneFrame>

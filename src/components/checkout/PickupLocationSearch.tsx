@@ -22,6 +22,11 @@ type Props = {
   selected: TravelerPickupPoint | null;
   onSelect: (place: TravelerPickupPoint | null) => void;
   placeholder?: string;
+  /**
+   * Traveler checkout checks the saved pickup area.
+   * Supplier place search only needs a verified location.
+   */
+  purpose?: 'traveler' | 'place';
 };
 
 export default function PickupLocationSearch({
@@ -32,6 +37,7 @@ export default function PickupLocationSearch({
   selected,
   onSelect,
   placeholder = 'Hotel or address',
+  purpose = 'traveler',
 }: Props) {
   const configured = placesSearchConfigured();
   const listId = useId();
@@ -94,7 +100,7 @@ export default function PickupLocationSearch({
   }, [open]);
 
   const choose = async (suggestion: PlaceSuggestion) => {
-    if (!area) {
+    if (purpose === 'traveler' && !area) {
       setSearchError(PICKUP_AREA_MISSING_MESSAGE);
       onSelect(null);
       return;
@@ -114,17 +120,19 @@ export default function PickupLocationSearch({
         lat: place.lat,
         lng: place.lng,
       };
-      const decision = travelerPickupAllowed({ fulfillment: 'pickup', area, point });
-      if (!decision.ok) {
-        const distance = haversineKm(area, point);
-        const km = Number.isFinite(distance) ? Math.max(1, Math.round(distance)) : null;
-        setSearchError(
-          km != null
-            ? `This location is about ${km} km from ${area.label || 'the pickup center'}, outside the ${area.radiusKm} km area.`
-            : decision.error
-        );
-        onSelect(null);
-        return;
+      if (purpose === 'traveler' && area) {
+        const decision = travelerPickupAllowed({ fulfillment: 'pickup', area, point });
+        if (!decision.ok) {
+          const distance = haversineKm(area, point);
+          const km = Number.isFinite(distance) ? Math.max(1, Math.round(distance)) : null;
+          setSearchError(
+            km != null
+              ? `This location is about ${km} km from ${area.label || 'the pickup center'}, outside the ${area.radiusKm} km area.`
+              : decision.error
+          );
+          onSelect(null);
+          return;
+        }
       }
       onSelect(point);
       setQuery('');
@@ -145,7 +153,9 @@ export default function PickupLocationSearch({
         {selected.name && selected.formattedAddress && selected.name !== selected.formattedAddress ? (
           <p className="mt-0.5 text-sm text-ink-muted break-words">{selected.formattedAddress}</p>
         ) : null}
-        <p className="mt-1 text-xs font-medium text-emerald-800">Inside the pickup area.</p>
+        {purpose === 'traveler' ? (
+          <p className="mt-1 text-xs font-medium text-emerald-800">Inside the pickup area.</p>
+        ) : null}
         <button
           type="button"
           className="mt-2 text-sm font-semibold text-finland hover:underline"

@@ -57,6 +57,7 @@ import {
   canContinueTourOptionScene,
   canVisitTourOptionScene,
   isTourOptionSceneSatisfied,
+  lastTourOptionMeetingPart,
   tourOptionContextNavItems,
   tourOptionLockedReason,
   tourOptionSceneContinueHint,
@@ -64,11 +65,14 @@ import {
 } from '../../lib/listing-option-progression';
 import {
   OPTION_EDITOR_NEW_ID,
+  clearOptionMeetingPart,
   clearOptionSetupPart,
   optionEditorUrlId,
   readOptionEditorUrl,
+  readOptionMeetingPart,
   readOptionSetupPart,
   writeOptionEditorUrl,
+  writeOptionMeetingPart,
   writeOptionSetupPart,
 } from '../../lib/listing-option-editor-url';
 import {
@@ -1899,6 +1903,7 @@ export default function SupplierListingForm({
   const [optionModalErrors, setOptionModalErrors] = useState<string[]>([]);
   const [optionSceneIdx, setOptionSceneIdx] = useState(0);
   const [optionSetupPart, setOptionSetupPart] = useState<0 | 1>(0);
+  const [optionMeetingPart, setOptionMeetingPart] = useState<0 | 1 | 2 | 3>(0);
   const [optionSceneDirection, setOptionSceneDirection] = useState<ListingCreationSceneDirection>('forward');
   const [optionPendingDeleteId, setOptionPendingDeleteId] = useState<string | null>(null);
   const [optionLockHint, setOptionLockHint] = useState<string | null>(null);
@@ -2190,7 +2195,7 @@ export default function SupplierListingForm({
   useEffect(() => {
     document.querySelector('.listing-creation-option-body')?.scrollTo({ top: 0 });
     document.querySelector('.listing-creation-schedule-body')?.scrollTo({ top: 0 });
-  }, [optionSceneIdx, optionSetupPart, scheduleSceneIdx]);
+  }, [optionSceneIdx, optionSetupPart, optionMeetingPart, scheduleSceneIdx]);
 
   const setStepIdxPersisted = useCallback(
     (next: number | ((prev: number) => number)) => {
@@ -3374,6 +3379,8 @@ export default function SupplierListingForm({
     setOptionSceneIdx(0);
     setOptionSetupPart(0);
     clearOptionSetupPart();
+    setOptionMeetingPart(0);
+    clearOptionMeetingPart();
     setOptionSceneDirection('forward');
     setOptionLockHint(null);
     setOptionAttempted(false);
@@ -3440,6 +3447,8 @@ export default function SupplierListingForm({
     const restoredPart = historyMode === 'none' ? readOptionSetupPart() : 0;
     setOptionSetupPart(restoredPart);
     writeOptionSetupPart(restoredPart);
+    setOptionMeetingPart(0);
+    writeOptionMeetingPart(0);
     setOptionSceneDirection('forward');
     setOptionLockHint(null);
     setOptionAttempted(false);
@@ -3469,6 +3478,9 @@ export default function SupplierListingForm({
       const restoredPart = sceneIndex === 0 && historyMode === 'none' ? readOptionSetupPart() : 0;
       setOptionSetupPart(restoredPart);
       writeOptionSetupPart(restoredPart);
+      const restoredMeeting = sceneIndex === 1 && historyMode === 'none' ? readOptionMeetingPart() : 0;
+      setOptionMeetingPart(restoredMeeting);
+      writeOptionMeetingPart(restoredMeeting);
       setOptionSceneDirection('forward');
       setOptionLockHint(null);
       setOptionAttempted(false);
@@ -3552,6 +3564,7 @@ export default function SupplierListingForm({
       option: optionModalDraft,
       ending,
       setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
+      meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
     });
     if (!canContinue) {
       setOptionAttempted(true);
@@ -3561,6 +3574,7 @@ export default function SupplierListingForm({
         ending,
         canContinue: false,
         setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
+        meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
       });
       setOptionLockHint(hint);
       focusListingField(firstBookingOptionIssueFocusId(optionModalDraft, ending));
@@ -3580,12 +3594,24 @@ export default function SupplierListingForm({
       setOptionSetupPart(0);
       writeOptionSetupPart(0);
     }
+    if (optionSceneIdx === 1 && optionMeetingPart < lastTourOptionMeetingPart(optionModalDraft)) {
+      const nextPart = (optionMeetingPart + 1) as 0 | 1 | 2 | 3;
+      setOptionMeetingPart(nextPart);
+      writeOptionMeetingPart(nextPart);
+      setOptionSceneDirection('forward');
+      return;
+    }
+    if (optionSceneIdx === 1) {
+      setOptionMeetingPart(0);
+      writeOptionMeetingPart(0);
+    }
     setOptionSceneIdxPersisted(nextTourOptionScene(optionSceneIdx), 'forward');
   }, [
     optionModalDraft,
     optionEndingState,
     optionSceneIdx,
     optionSetupPart,
+    optionMeetingPart,
     persistOptionDraftToForm,
     setOptionSceneIdxPersisted,
   ]);
@@ -4174,8 +4200,10 @@ export default function SupplierListingForm({
             option: optionModalDraft,
             ending: optionEnding,
             setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
+            meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
           }),
           setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
+          meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
         })
       : null;
 
@@ -6469,7 +6497,16 @@ export default function SupplierListingForm({
               (optionSceneIdx === 0 &&
                 optionSetupPart === 1 &&
                 optionModalDraft.startMode !== 'fixed' &&
-                optionModalDraft.startMode !== 'flexible')
+                optionModalDraft.startMode !== 'flexible') ||
+              (optionSceneIdx === 1 &&
+                optionMeetingPart === 1 &&
+                optionModalDraft.fulfillment === 'pickup' &&
+                (!optionModalDraft.pickupPlaceId ||
+                  optionModalDraft.pickupCenterLat == null ||
+                  optionModalDraft.pickupCenterLng == null ||
+                  optionModalDraft.pickupRadiusKm == null ||
+                  optionModalDraft.pickupRadiusKm < 1 ||
+                  optionModalDraft.pickupRadiusKm > 150))
             }
             saveDraftDisabled={draftCloseBusy || submitting}
             navItems={tourOptionContextNavItems(optionSceneIdx, {
@@ -6484,11 +6521,15 @@ export default function SupplierListingForm({
                 setOptionSetupPart(0);
                 writeOptionSetupPart(0);
               }
+              if (index === 1) {
+                setOptionMeetingPart(0);
+                writeOptionMeetingPart(0);
+              }
               setOptionSceneIdxPersisted(index, index >= optionSceneIdx ? 'forward' : 'back');
             }}
             onBackToOptions={saveOptionAsDraft}
             onPreviousScene={
-              optionSceneIdx > 0 || optionSetupPart === 1
+              optionSceneIdx > 0 || optionSetupPart === 1 || optionMeetingPart > 0
                 ? () => {
                     if (optionSceneIdx === 0 && optionSetupPart === 1) {
                       setOptionSetupPart(0);
@@ -6498,9 +6539,23 @@ export default function SupplierListingForm({
                       setOptionLockHint(null);
                       return;
                     }
+                    if (optionSceneIdx === 1 && optionMeetingPart > 0) {
+                      const previousPart = (optionMeetingPart - 1) as 0 | 1 | 2 | 3;
+                      setOptionMeetingPart(previousPart);
+                      writeOptionMeetingPart(previousPart);
+                      setOptionSceneDirection('back');
+                      setOptionAttempted(false);
+                      setOptionLockHint(null);
+                      return;
+                    }
                     if (optionSceneIdx === 1) {
                       setOptionSetupPart(1);
                       writeOptionSetupPart(1);
+                    }
+                    if (optionSceneIdx === 2 && optionModalDraft) {
+                      const lastPart = lastTourOptionMeetingPart(optionModalDraft);
+                      setOptionMeetingPart(lastPart);
+                      writeOptionMeetingPart(lastPart);
                     }
                     setOptionSceneIdxPersisted(previousTourOptionScene(optionSceneIdx), 'back');
                   }
@@ -6533,6 +6588,7 @@ export default function SupplierListingForm({
               option={optionModalDraft}
               sceneIndex={optionSceneIdx}
               setupPart={optionSetupPart}
+              meetingPart={optionMeetingPart}
               direction={optionSceneDirection}
               currencyLabel={listingCurrency}
               hasEndingDate={optionModalHasEndingDate}
