@@ -16,11 +16,13 @@ import { formatOptionWeekdays } from './booking-quote';
 import {
   bookingOptionAvailabilitySceneIssues,
   bookingOptionCapacityIssues,
+  bookingOptionChargeModelIssues,
   bookingOptionIdentityIssues,
   bookingOptionMeetingIssues,
   bookingOptionMeetingLocationIssues,
   bookingOptionMeetingStartIssues,
   bookingOptionPickupTimingIssues,
+  bookingOptionPricingCapacityIssues,
   bookingOptionPricingIssues,
   bookingOptionPricingSceneIssues,
   bookingOptionSetupIssues,
@@ -33,6 +35,9 @@ export type TourOptionSetupPart = 0 | 1;
 
 /** Internal Meeting & Pickups screens. Pickup adds a timing screen. */
 export type TourOptionMeetingPart = 0 | 1 | 2 | 3;
+
+/** Internal Pricing screens. Both stay on the Pricing sidebar item. */
+export type TourOptionPricingPart = 0 | 1;
 
 export function lastTourOptionMeetingPart(option: ListingBookingOption): TourOptionMeetingPart {
   return option.fulfillment === 'pickup' ? 3 : 2;
@@ -76,6 +81,14 @@ export function isTourOptionBookingSettingsSatisfied(): boolean {
   return true;
 }
 
+/** Finish is allowed only when Setup, Meeting, Pricing, and Availability are ready. */
+export function isTourOptionReadyToFinish(
+  option: ListingBookingOption,
+  ending?: OptionEndingDateState
+): boolean {
+  return [0, 1, 2, 3].every((index) => isTourOptionSceneSatisfied(index, option, ending));
+}
+
 export function isTourOptionSceneSatisfied(
   sceneIndex: number,
   option: ListingBookingOption,
@@ -89,7 +102,9 @@ export function isTourOptionSceneSatisfied(
   if (scene.id === 'availability') {
     return bookingOptionAvailabilitySceneIssues(option, ending).length === 0;
   }
-  if (scene.id === 'booking_settings') return isTourOptionBookingSettingsSatisfied();
+  if (scene.id === 'booking_settings') {
+    return isTourOptionBookingSettingsSatisfied() && isTourOptionReadyToFinish(option, ending);
+  }
   return false;
 }
 
@@ -111,6 +126,7 @@ export function canContinueTourOptionScene(input: {
   ending?: OptionEndingDateState;
   setupPart?: TourOptionSetupPart;
   meetingPart?: TourOptionMeetingPart;
+  pricingPart?: TourOptionPricingPart;
 }): boolean {
   const scene = TOUR_OPTION_SCENES[clampTourOptionSceneIndex(input.sceneIndex)];
   if (scene?.id === 'setup' && input.setupPart === 0) {
@@ -126,6 +142,18 @@ export function canContinueTourOptionScene(input: {
       return bookingOptionPickupTimingIssues(input.option).length === 0;
     }
   }
+  if (scene?.id === 'pricing' && input.pricingPart === 0) {
+    return bookingOptionChargeModelIssues(input.option).length === 0;
+  }
+  if (scene?.id === 'pricing' && input.pricingPart === 1) {
+    return (
+      bookingOptionChargeModelIssues(input.option).length === 0 &&
+      bookingOptionPricingCapacityIssues(input.option).length === 0
+    );
+  }
+  if (scene?.id === 'booking_settings') {
+    return isTourOptionReadyToFinish(input.option, input.ending);
+  }
   return isTourOptionSceneSatisfied(input.sceneIndex, input.option, input.ending);
 }
 
@@ -136,6 +164,7 @@ export function tourOptionSceneContinueHint(input: {
   canContinue: boolean;
   setupPart?: TourOptionSetupPart;
   meetingPart?: TourOptionMeetingPart;
+  pricingPart?: TourOptionPricingPart;
 }): string | null {
   if (input.canContinue) return null;
   const scene = TOUR_OPTION_SCENES[clampTourOptionSceneIndex(input.sceneIndex)];
@@ -158,6 +187,16 @@ export function tourOptionSceneContinueHint(input: {
   if (scene?.id === 'meeting') {
     return bookingOptionMeetingIssues(input.option)[0] ?? 'Finish Meeting & Pickups to continue.';
   }
+  if (scene?.id === 'pricing' && input.pricingPart === 0) {
+    return bookingOptionChargeModelIssues(input.option)[0] ?? 'Choose how guests will be charged.';
+  }
+  if (scene?.id === 'pricing' && input.pricingPart === 1) {
+    return (
+      bookingOptionChargeModelIssues(input.option)[0] ??
+      bookingOptionPricingCapacityIssues(input.option)[0] ??
+      'Finish capacity to continue.'
+    );
+  }
   if (scene?.id === 'pricing') {
     return bookingOptionPricingSceneIssues(input.option)[0] ?? 'Finish Pricing to continue.';
   }
@@ -167,7 +206,20 @@ export function tourOptionSceneContinueHint(input: {
       'Add a ready schedule to continue.'
     );
   }
-  if (scene?.id === 'booking_settings') return null;
+  if (scene?.id === 'booking_settings') {
+    const firstIncomplete = [0, 1, 2, 3].find(
+      (index) => !isTourOptionSceneSatisfied(index, input.option, input.ending)
+    );
+    if (firstIncomplete == null) return null;
+    return (
+      tourOptionSceneContinueHint({
+        sceneIndex: firstIncomplete,
+        option: input.option,
+        ending: input.ending,
+        canContinue: false,
+      }) ?? 'Finish the remaining option details before completing.'
+    );
+  }
   return 'Finish the remaining option details before completing.';
 }
 

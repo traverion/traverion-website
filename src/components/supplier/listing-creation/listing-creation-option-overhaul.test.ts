@@ -125,7 +125,13 @@ describe('tour option creation overhaul (source contracts)', () => {
   it('hides charge-model picker on schedule pricing/capacity steps', () => {
     const editor = readFileSync(resolve(__dirname, '../BookingOptionEditor.tsx'), 'utf8');
     expect(editor).toContain('showChargeModelPicker');
-    expect(editor).toMatch(/showChargeModelPicker = !activeSection \|\| activeSection === 'pricing'/);
+    expect(editor).toMatch(/showChargeModelPicker =/);
+    expect(editor).toContain("pricingScreen !== 1");
+    expect(editor).toContain('Each traveler pays an individual price.');
+    expect(editor).toContain('One price covers the entire group.');
+    expect(editor).toContain('Maximum travelers per departure');
+    expect(editor).toContain('Maximum guests per group');
+    expect(editor).toContain('Maximum groups per departure');
     expect(editor).toContain('schedule_pricing');
     expect(editor).toContain('schedule_capacity');
     expect(editor).toContain('SchedulePricingEditor');
@@ -231,9 +237,9 @@ describe('tour option creation overhaul (source contracts)', () => {
     const guided = read('TourOptionGuidedScenes.tsx');
     expect(editor).toContain('flat={guided}');
     expect(editor).toMatch(/if \(flat\) \{\s*return <div className="space-y-6">\{children\}<\/div>;/);
-    expect(guided).toContain(
-      "pricing: 'Set how guests are charged and max travelers per start time. Schedules set price and booking size.'"
-    );
+    expect(guided).toContain("pricing: ''");
+    expect(guided).toContain("'Capacity'");
+    expect(guided).toContain('pricingPart');
     expect(guided).toContain('density="compact"');
     expect(guided).toContain('hideProgress');
     expect(guided).toContain('TourOptionScheduleList');

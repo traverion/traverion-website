@@ -66,13 +66,16 @@ import {
 import {
   OPTION_EDITOR_NEW_ID,
   clearOptionMeetingPart,
+  clearOptionPricingPart,
   clearOptionSetupPart,
   optionEditorUrlId,
   readOptionEditorUrl,
   readOptionMeetingPart,
+  readOptionPricingPart,
   readOptionSetupPart,
   writeOptionEditorUrl,
   writeOptionMeetingPart,
+  writeOptionPricingPart,
   writeOptionSetupPart,
 } from '../../lib/listing-option-editor-url';
 import {
@@ -80,6 +83,8 @@ import {
   bookingOptionSchedulePrereqIssues,
   firstBookingOptionIssueFocusId,
   getBookingOptionValidationMessages,
+  isWholeGroupChargeModel,
+  resolvedOptionGroupCapacity,
 } from '../../lib/listing-option-validation';
 import {
   blankOptionSchedule,
@@ -1904,6 +1909,7 @@ export default function SupplierListingForm({
   const [optionSceneIdx, setOptionSceneIdx] = useState(0);
   const [optionSetupPart, setOptionSetupPart] = useState<0 | 1>(0);
   const [optionMeetingPart, setOptionMeetingPart] = useState<0 | 1 | 2 | 3>(0);
+  const [optionPricingPart, setOptionPricingPart] = useState<0 | 1>(0);
   const [optionSceneDirection, setOptionSceneDirection] = useState<ListingCreationSceneDirection>('forward');
   const [optionPendingDeleteId, setOptionPendingDeleteId] = useState<string | null>(null);
   const [optionLockHint, setOptionLockHint] = useState<string | null>(null);
@@ -2195,7 +2201,7 @@ export default function SupplierListingForm({
   useEffect(() => {
     document.querySelector('.listing-creation-option-body')?.scrollTo({ top: 0 });
     document.querySelector('.listing-creation-schedule-body')?.scrollTo({ top: 0 });
-  }, [optionSceneIdx, optionSetupPart, optionMeetingPart, scheduleSceneIdx]);
+  }, [optionSceneIdx, optionSetupPart, optionMeetingPart, optionPricingPart, scheduleSceneIdx]);
 
   const setStepIdxPersisted = useCallback(
     (next: number | ((prev: number) => number)) => {
@@ -3381,6 +3387,8 @@ export default function SupplierListingForm({
     clearOptionSetupPart();
     setOptionMeetingPart(0);
     clearOptionMeetingPart();
+    setOptionPricingPart(0);
+    clearOptionPricingPart();
     setOptionSceneDirection('forward');
     setOptionLockHint(null);
     setOptionAttempted(false);
@@ -3425,6 +3433,10 @@ export default function SupplierListingForm({
         setOptionSetupPart(0);
         writeOptionSetupPart(0);
       }
+      if (next !== 2) {
+        setOptionPricingPart(0);
+        writeOptionPricingPart(0);
+      }
       writeOptionEditorUrl(
         {
           optionId: optionEditorUrlId(draft.id, optionSessionOpenedAsCreateRef.current),
@@ -3449,6 +3461,8 @@ export default function SupplierListingForm({
     writeOptionSetupPart(restoredPart);
     setOptionMeetingPart(0);
     writeOptionMeetingPart(0);
+    setOptionPricingPart(0);
+    writeOptionPricingPart(0);
     setOptionSceneDirection('forward');
     setOptionLockHint(null);
     setOptionAttempted(false);
@@ -3481,6 +3495,9 @@ export default function SupplierListingForm({
       const restoredMeeting = sceneIndex === 1 && historyMode === 'none' ? readOptionMeetingPart() : 0;
       setOptionMeetingPart(restoredMeeting);
       writeOptionMeetingPart(restoredMeeting);
+      const restoredPricing = sceneIndex === 2 && historyMode === 'none' ? readOptionPricingPart() : 0;
+      setOptionPricingPart(restoredPricing);
+      writeOptionPricingPart(restoredPricing);
       setOptionSceneDirection('forward');
       setOptionLockHint(null);
       setOptionAttempted(false);
@@ -3522,7 +3539,15 @@ export default function SupplierListingForm({
         optionModalDraft.id
       );
       setOptionModalDraft(next);
-      if (patch.startMode === 'fixed' || patch.startMode === 'flexible') {
+      if (
+        patch.startMode === 'fixed' ||
+        patch.startMode === 'flexible' ||
+        patch.chargeModel === 'per_person' ||
+        patch.chargeModel === 'flat_group' ||
+        patch.maxSpotsPerSlot !== undefined ||
+        patch.maxPersons !== undefined ||
+        patch.maxGroupsPerSlot !== undefined
+      ) {
         persistOptionDraftToForm(next);
       }
     },
@@ -3537,7 +3562,7 @@ export default function SupplierListingForm({
       setOptionAttempted(true);
       setOptionModalErrors(errs);
       setOptionLockHint(errs[0] ?? 'Finish the remaining option details before completing.');
-      const firstIncomplete = [0, 1, 2].find(
+      const firstIncomplete = [0, 1, 2, 3].find(
         (idx) => !isTourOptionSceneSatisfied(idx, optionModalDraft, ending)
       );
       if (firstIncomplete != null) {
@@ -3565,6 +3590,7 @@ export default function SupplierListingForm({
       ending,
       setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
       meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
+      pricingPart: optionSceneIdx === 2 ? optionPricingPart : undefined,
     });
     if (!canContinue) {
       setOptionAttempted(true);
@@ -3575,12 +3601,30 @@ export default function SupplierListingForm({
         canContinue: false,
         setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
         meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
+        pricingPart: optionSceneIdx === 2 ? optionPricingPart : undefined,
       });
       setOptionLockHint(hint);
       focusListingField(firstBookingOptionIssueFocusId(optionModalDraft, ending));
       return;
     }
-    persistOptionDraftToForm(optionModalDraft);
+    let draftToPersist = optionModalDraft;
+    if (optionSceneIdx === 2 && optionPricingPart === 1 && isWholeGroupChargeModel(optionModalDraft)) {
+      const group = resolvedOptionGroupCapacity(optionModalDraft);
+      if (group.maxPersons >= 1 && group.maxGroupsPerSlot >= 1) {
+        const needed = group.maxPersons * group.maxGroupsPerSlot;
+        draftToPersist = normalizeListingBookingOption(
+          {
+            ...(optionModalDraft as unknown as Record<string, unknown>),
+            maxPersons: group.maxPersons,
+            maxGroupsPerSlot: group.maxGroupsPerSlot,
+            maxSpotsPerSlot: Math.max(optionModalDraft.maxSpotsPerSlot, needed),
+          },
+          optionModalDraft.id
+        );
+        setOptionModalDraft(draftToPersist);
+      }
+    }
+    persistOptionDraftToForm(draftToPersist);
     setOptionLockHint(null);
     setOptionAttempted(false);
     setOptionModalErrors([]);
@@ -3605,6 +3649,16 @@ export default function SupplierListingForm({
       setOptionMeetingPart(0);
       writeOptionMeetingPart(0);
     }
+    if (optionSceneIdx === 2 && optionPricingPart === 0) {
+      setOptionPricingPart(1);
+      writeOptionPricingPart(1);
+      setOptionSceneDirection('forward');
+      return;
+    }
+    if (optionSceneIdx === 2) {
+      setOptionPricingPart(0);
+      writeOptionPricingPart(0);
+    }
     setOptionSceneIdxPersisted(nextTourOptionScene(optionSceneIdx), 'forward');
   }, [
     optionModalDraft,
@@ -3612,6 +3666,7 @@ export default function SupplierListingForm({
     optionSceneIdx,
     optionSetupPart,
     optionMeetingPart,
+    optionPricingPart,
     persistOptionDraftToForm,
     setOptionSceneIdxPersisted,
   ]);
@@ -3700,15 +3755,17 @@ export default function SupplierListingForm({
     if (prepared !== optionModalDraft) setOptionModalDraft(prepared);
     const blank = blankOptionSchedule(newListingOptionScheduleId());
     // Slot inventory comes from the option; booking min/max are set on the schedule.
-    blank.minPersons = 1;
-    blank.maxPersons = 0;
+    blank.minPersons = optionModalDraft.minPersons >= 1 ? optionModalDraft.minPersons : 1;
+    blank.maxPersons = optionModalDraft.maxPersons >= 1 ? optionModalDraft.maxPersons : 0;
     if (optionModalDraft.maxSpotsPerSlot >= 1) {
       blank.maxSpotsPerSlot = optionModalDraft.maxSpotsPerSlot;
     }
-    const wholeGroup =
-      optionModalDraft.chargeModel === 'flat_group' ||
-      Boolean(optionModalDraft.isPrivate && optionModalDraft.privatePricing === 'flat_group');
-    if (wholeGroup) blank.maxGroupsPerSlot = 1;
+    const wholeGroup = isWholeGroupChargeModel(optionModalDraft);
+    if (wholeGroup) {
+      const group = resolvedOptionGroupCapacity(optionModalDraft);
+      blank.maxGroupsPerSlot = group.maxGroupsPerSlot >= 1 ? group.maxGroupsPerSlot : 1;
+      if (group.maxPersons >= 1) blank.maxPersons = group.maxPersons;
+    }
     scheduleSessionOpenedAsCreateRef.current = true;
     scheduleOpenedStartTimeRef.current = '';
     scheduleSoldSeatAnchorRef.current = null;
@@ -4177,6 +4234,10 @@ export default function SupplierListingForm({
           setOptionSceneIdx(nextScene);
           const restoredPart = nextScene === 0 ? readOptionSetupPart() : 0;
           setOptionSetupPart(restoredPart);
+          const restoredMeeting = nextScene === 1 ? readOptionMeetingPart() : 0;
+          setOptionMeetingPart(restoredMeeting);
+          const restoredPricing = nextScene === 2 ? readOptionPricingPart() : 0;
+          setOptionPricingPart(restoredPricing);
         }
         return;
       }
@@ -4201,9 +4262,11 @@ export default function SupplierListingForm({
             ending: optionEnding,
             setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
             meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
+            pricingPart: optionSceneIdx === 2 ? optionPricingPart : undefined,
           }),
           setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
           meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
+          pricingPart: optionSceneIdx === 2 ? optionPricingPart : undefined,
         })
       : null;
 
@@ -6506,7 +6569,20 @@ export default function SupplierListingForm({
                   optionModalDraft.pickupCenterLng == null ||
                   optionModalDraft.pickupRadiusKm == null ||
                   optionModalDraft.pickupRadiusKm < 1 ||
-                  optionModalDraft.pickupRadiusKm > 150))
+                  optionModalDraft.pickupRadiusKm > 150)) ||
+              (optionSceneIdx === 2 &&
+                !canContinueTourOptionScene({
+                  sceneIndex: 2,
+                  option: optionModalDraft,
+                  ending: optionEnding,
+                  pricingPart: optionPricingPart,
+                })) ||
+              (optionSceneIdx === TOUR_OPTION_SCENE_COUNT - 1 &&
+                !canContinueTourOptionScene({
+                  sceneIndex: optionSceneIdx,
+                  option: optionModalDraft,
+                  ending: optionEnding,
+                }))
             }
             saveDraftDisabled={draftCloseBusy || submitting}
             navItems={tourOptionContextNavItems(optionSceneIdx, {
@@ -6525,11 +6601,15 @@ export default function SupplierListingForm({
                 setOptionMeetingPart(0);
                 writeOptionMeetingPart(0);
               }
+              if (index === 2) {
+                setOptionPricingPart(0);
+                writeOptionPricingPart(0);
+              }
               setOptionSceneIdxPersisted(index, index >= optionSceneIdx ? 'forward' : 'back');
             }}
             onBackToOptions={saveOptionAsDraft}
             onPreviousScene={
-              optionSceneIdx > 0 || optionSetupPart === 1 || optionMeetingPart > 0
+              optionSceneIdx > 0 || optionSetupPart === 1 || optionMeetingPart > 0 || optionPricingPart === 1
                 ? () => {
                     if (optionSceneIdx === 0 && optionSetupPart === 1) {
                       setOptionSetupPart(0);
@@ -6548,6 +6628,14 @@ export default function SupplierListingForm({
                       setOptionLockHint(null);
                       return;
                     }
+                    if (optionSceneIdx === 2 && optionPricingPart === 1) {
+                      setOptionPricingPart(0);
+                      writeOptionPricingPart(0);
+                      setOptionSceneDirection('back');
+                      setOptionAttempted(false);
+                      setOptionLockHint(null);
+                      return;
+                    }
                     if (optionSceneIdx === 1) {
                       setOptionSetupPart(1);
                       writeOptionSetupPart(1);
@@ -6556,6 +6644,10 @@ export default function SupplierListingForm({
                       const lastPart = lastTourOptionMeetingPart(optionModalDraft);
                       setOptionMeetingPart(lastPart);
                       writeOptionMeetingPart(lastPart);
+                    }
+                    if (optionSceneIdx === 3) {
+                      setOptionPricingPart(1);
+                      writeOptionPricingPart(1);
                     }
                     setOptionSceneIdxPersisted(previousTourOptionScene(optionSceneIdx), 'back');
                   }
@@ -6589,6 +6681,7 @@ export default function SupplierListingForm({
               sceneIndex={optionSceneIdx}
               setupPart={optionSetupPart}
               meetingPart={optionMeetingPart}
+              pricingPart={optionPricingPart}
               direction={optionSceneDirection}
               currencyLabel={listingCurrency}
               hasEndingDate={optionModalHasEndingDate}

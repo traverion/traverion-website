@@ -210,7 +210,75 @@ describe('new option forward gating', () => {
       schedules: [],
     });
     expect(isTourOptionSceneSatisfied(2, noCapacity)).toBe(false);
-    expect(bookingOptionPricingSceneIssues(noCapacity)[0]).toMatch(/start time/i);
+    expect(bookingOptionPricingSceneIssues(noCapacity)[0]).toMatch(/travelers per departure/i);
+  });
+
+  it('keeps charge method and capacity on separate Pricing screens', () => {
+    const untilMeeting = option({
+      name: 'Hotel pickup',
+      duration: '6 hours',
+      optionInfo: 'Pickup included',
+      pickupPlace: 'Rovaniemi city hotels',
+      pickupPlaceId: 'place-rovaniemi',
+      pickupCenterLat: 66.5,
+      pickupCenterLng: 25.7,
+      pickupRadiusKm: 15,
+      fulfillment: 'pickup',
+      travelerStartInstructions: 'Wait outside the hotel lobby 10 minutes early.',
+      transportMode: 'minivan',
+      startMode: 'fixed',
+      schedules: [],
+    });
+    expect(canContinueTourOptionScene({ sceneIndex: 2, option: untilMeeting, pricingPart: 0 })).toBe(
+      false
+    );
+    expect(
+      tourOptionSceneContinueHint({
+        sceneIndex: 2,
+        option: untilMeeting,
+        canContinue: false,
+        pricingPart: 0,
+      })
+    ).toMatch(/charged/i);
+
+    const charged = option({ ...untilMeeting, chargeModel: 'per_person', maxSpotsPerSlot: 12 });
+    expect(canContinueTourOptionScene({ sceneIndex: 2, option: charged, pricingPart: 0 })).toBe(true);
+    expect(canContinueTourOptionScene({ sceneIndex: 2, option: charged, pricingPart: 1 })).toBe(true);
+
+    const group = option({
+      ...untilMeeting,
+      chargeModel: 'flat_group',
+      maxPersons: 8,
+      maxSpotsPerSlot: 16,
+      maxGroupsPerSlot: 2,
+    });
+    expect(group.maxGroupsPerSlot).toBe(2);
+    expect(canContinueTourOptionScene({ sceneIndex: 2, option: group, pricingPart: 1 })).toBe(true);
+    expect(isTourOptionSceneSatisfied(2, group)).toBe(true);
+  });
+
+  it('blocks Finish when Meeting & Pickups is incomplete', () => {
+    const incompleteMeeting = option({
+      name: 'Hotel pickup',
+      duration: '6 hours',
+      optionInfo: 'Pickup included',
+      startMode: 'fixed',
+      chargeModel: 'per_person',
+      maxSpotsPerSlot: 12,
+      fulfillment: 'pickup',
+      schedules: [readySchedule],
+    });
+    expect(isTourOptionSceneSatisfied(1, incompleteMeeting)).toBe(false);
+    expect(canContinueTourOptionScene({ sceneIndex: 4, option: incompleteMeeting })).toBe(false);
+    expect(isTourOptionSceneSatisfied(4, incompleteMeeting)).toBe(false);
+    expect(isTourOptionSceneSatisfied(4, ready)).toBe(true);
+    expect(
+      tourOptionSceneContinueHint({
+        sceneIndex: 4,
+        option: incompleteMeeting,
+        canContinue: false,
+      })
+    ).toMatch(/pickup|meet/i);
   });
 
   it('requires a ready schedule on Availability before Finish', () => {

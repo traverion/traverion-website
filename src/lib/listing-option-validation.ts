@@ -5,7 +5,7 @@
 
 import type { ListingBookingOption } from '../types/listingExtras';
 import { getListingBookingOptionDurationIssue, TOUR_OPTION_INFO_MAX } from '../types/listingExtras';
-import { LISTING_CAPACITY_MAX } from './listing-option-schedules';
+import { LISTING_CAPACITY_MAX, maxWholeGroupsForSlot } from './listing-option-schedules';
 import { priceCategoryValidationMessages } from './price-categories';
 import { optionScheduleManagementIssues } from './listing-schedule-wizard';
 
@@ -44,26 +44,117 @@ export function bookingOptionSetupIssues(option: ListingBookingOption): string[]
 
 export function bookingOptionChargeModelIssues(option: ListingBookingOption): string[] {
   if (option.chargeModel !== 'per_person' && option.chargeModel !== 'flat_group') {
-    return ['Choose how you charge: per person or per group.'];
+    return ['Choose how guests will be charged.'];
   }
   return [];
 }
 
+export function isWholeGroupChargeModel(option: ListingBookingOption): boolean {
+  return (
+    option.chargeModel === 'flat_group' ||
+    (option.isPrivate === true && option.privatePricing === 'flat_group')
+  );
+}
+
+function firstScheduleGroupCapacity(option: ListingBookingOption): {
+  maxPersons: number;
+  maxGroupsPerSlot: number;
+} | null {
+  if (!Array.isArray(option.schedules)) return null;
+  for (const schedule of option.schedules) {
+    const size = schedule.maxPersons >= 1 ? schedule.maxPersons : 0;
+    const groups =
+      typeof schedule.maxGroupsPerSlot === 'number' && schedule.maxGroupsPerSlot >= 1
+        ? schedule.maxGroupsPerSlot
+        : 0;
+    if (size >= 1 && groups >= 1) return { maxPersons: size, maxGroupsPerSlot: groups };
+  }
+  return null;
+}
+
+/** Group size and concurrent groups already stored on the option or a schedule. */
+export function resolvedOptionGroupCapacity(option: ListingBookingOption): {
+  maxPersons: number;
+  maxGroupsPerSlot: number;
+} {
+  const schedule = firstScheduleGroupCapacity(option);
+  const maxPersons =
+    option.maxPersons >= 1 ? option.maxPersons : schedule?.maxPersons ?? 0;
+  const storedGroups =
+    typeof option.maxGroupsPerSlot === 'number' && option.maxGroupsPerSlot >= 1
+      ? option.maxGroupsPerSlot
+      : 0;
+  const maxGroupsPerSlot =
+    storedGroups >= 1
+      ? storedGroups
+      : schedule?.maxGroupsPerSlot ??
+        (maxPersons >= 1 && option.maxSpotsPerSlot >= 1
+          ? Math.max(1, maxWholeGroupsForSlot(option.maxSpotsPerSlot, maxPersons) > 0 ? 1 : 0)
+          : 0);
+  return { maxPersons, maxGroupsPerSlot };
+}
+
 /**
- * Pricing scene: charge model always; option slot capacity for schedule-based options;
- * flat amount + full capacity for legacy non-schedule options.
+ * Capacity fields for the selected charge method.
+ * Inventory stays traveler seats per departure (`maxSpotsPerSlot`).
+ * Group size is one booking; groups per departure share that departure.
  */
-export function bookingOptionPricingSceneIssues(option: ListingBookingOption): string[] {
-  const msg = [...bookingOptionChargeModelIssues(option)];
-  if (Array.isArray(option.schedules)) {
+export function bookingOptionPricingCapacityIssues(option: ListingBookingOption): string[] {
+  const msg: string[] = [];
+  if (!Array.isArray(option.schedules)) {
+    return [...bookingOptionPricingIssues(option), ...bookingOptionCapacityIssues(option)];
+  }
+  if (!isWholeGroupChargeModel(option)) {
     if (option.maxSpotsPerSlot < 1) {
-      msg.push('Set how many travelers this option can take per start time.');
+      msg.push('Set the maximum travelers per departure.');
     } else if (option.maxSpotsPerSlot > LISTING_CAPACITY_MAX) {
       msg.push(`Capacity cannot exceed ${LISTING_CAPACITY_MAX} travelers.`);
     }
     return msg;
   }
-  return [...msg, ...bookingOptionPricingIssues(option), ...bookingOptionCapacityIssues(option)];
+
+  const group = resolvedOptionGroupCapacity(option);
+  if (group.maxPersons < 1) {
+    msg.push('Set the maximum guests per group.');
+  } else if (group.maxPersons > LISTING_CAPACITY_MAX) {
+    msg.push(`Capacity cannot exceed ${LISTING_CAPACITY_MAX} travelers.`);
+  }
+  if (group.maxGroupsPerSlot < 1) {
+    msg.push('Set the maximum groups per departure.');
+  }
+  const departureTravelers =
+    option.maxSpotsPerSlot >= 1
+      ? option.maxSpotsPerSlot
+      : group.maxPersons >= 1 && group.maxGroupsPerSlot >= 1
+        ? group.maxPersons * group.maxGroupsPerSlot
+        : 0;
+  if (departureTravelers < 1 && group.maxPersons >= 1 && group.maxGroupsPerSlot >= 1) {
+    msg.push('Set the maximum guests per group and groups per departure.');
+  } else if (departureTravelers > LISTING_CAPACITY_MAX) {
+    msg.push(`Capacity cannot exceed ${LISTING_CAPACITY_MAX} travelers.`);
+  } else if (
+    group.maxPersons >= 1 &&
+    departureTravelers >= 1 &&
+    group.maxPersons > departureTravelers
+  ) {
+    msg.push('Maximum guests per group cannot exceed travelers per departure.');
+  } else if (
+    group.maxPersons >= 1 &&
+    group.maxGroupsPerSlot >= 1 &&
+    departureTravelers >= 1 &&
+    group.maxGroupsPerSlot * group.maxPersons > departureTravelers
+  ) {
+    msg.push('Those groups cannot fit in this departure’s traveler capacity.');
+  }
+  return msg;
+}
+
+/**
+ * Pricing scene: charge model always; option capacity for schedule-based options;
+ * flat amount + full capacity for legacy non-schedule options.
+ */
+export function bookingOptionPricingSceneIssues(option: ListingBookingOption): string[] {
+  return [...bookingOptionChargeModelIssues(option), ...bookingOptionPricingCapacityIssues(option)];
 }
 
 /** Schedules need charge model + slot capacity (Pricing) + start mode (Setup) first. */
@@ -73,7 +164,7 @@ export function bookingOptionSchedulePrereqIssues(option: ListingBookingOption):
     msg.push('Choose pricing (per person or per group) in Pricing before adding a schedule.');
   }
   if (option.maxSpotsPerSlot < 1) {
-    msg.push('Set travelers per start time in Pricing before adding a schedule.');
+    msg.push('Set departure capacity in Pricing before adding a schedule.');
   }
   if (option.startMode !== 'fixed' && option.startMode !== 'flexible') {
     msg.push('Choose fixed start time or flexible hours in Setup before adding a schedule.');
@@ -276,8 +367,13 @@ export function firstBookingOptionIssueFocusId(
   if (bookingOptionIdentityIssues(option).length > 0) return 'supplier-listing-field-pickup';
   if (bookingOptionStartModeIssues(option).length > 0) return 'supplier-listing-field-option-start-mode';
   if (bookingOptionMeetingIssues(option).length > 0) return 'supplier-listing-field-meeting';
-  if (bookingOptionPricingSceneIssues(option).length > 0) {
+  if (bookingOptionChargeModelIssues(option).length > 0) {
     return 'supplier-listing-field-option-charge-model';
+  }
+  if (bookingOptionPricingCapacityIssues(option).length > 0) {
+    return isWholeGroupChargeModel(option)
+      ? 'booking-option-max-guests'
+      : 'booking-option-max-spots';
   }
   if (Array.isArray(option.schedules)) {
     if (bookingOptionAvailabilitySceneIssues(option, ending).length > 0) {

@@ -798,6 +798,14 @@ export function normalizeListingBookingOption(raw: Record<string, unknown>, fall
   if (Array.isArray(raw.schedules)) {
     out.schedules = normalizeListingOptionSchedules(raw.schedules, out.id);
   }
+  if (
+    typeof raw.maxGroupsPerSlot === 'number' &&
+    Number.isFinite(raw.maxGroupsPerSlot) &&
+    raw.maxGroupsPerSlot >= 1
+  ) {
+    // Keep in sync with LISTING_CAPACITY_MAX without a circular import.
+    out.maxGroupsPerSlot = Math.min(200, Math.floor(raw.maxGroupsPerSlot));
+  }
   return out;
 }
 
