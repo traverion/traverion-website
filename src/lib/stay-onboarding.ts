@@ -15,8 +15,8 @@ export const STAY_ONBOARDING_SCREENS = [
   { id: 'property-intro', group: 'Property', part: '3 of 3', title: 'Give your place a short introduction', body: 'One or two sentences under the title. Guests see this before they book.' },
   { id: 'amenities', group: 'Amenities', part: '1 of 1', title: 'What can guests use?', body: 'Select only what is actually there.' },
   { id: 'rooms', group: 'Sleeping', part: '1 of 1', title: 'Where will guests sleep?', body: 'A bedroom count is not the same as how many people the beds sleep.' },
-  { id: 'description', group: 'Description', part: '1 of 2', title: 'Describe the stay', body: 'Write what a guest should know. Do not claim anything the property does not have.' },
-  { id: 'highlights', group: 'Description', part: '2 of 2', title: 'What makes this place specific?', body: 'Choose only highlights you can stand behind.' },
+  { id: 'description', group: 'Description', part: '1 of 2', title: 'Describe your stay', body: 'Write the full description guests read on the listing.' },
+  { id: 'highlights', group: 'Description', part: '2 of 2', title: 'What makes your stay special?', body: 'Add short highlights that help travelers understand why they should book.' },
   { id: 'booking-method', group: 'Booking', part: '1 of 3', title: 'How reservations work', body: 'Guests confirm an available stay and pay at checkout.' },
   { id: 'booking-times', group: 'Booking', part: '2 of 3', title: 'Check-in and checkout', body: 'Times use the property’s local clock.' },
   { id: 'booking-cutoff', group: 'Booking', part: '3 of 3', title: 'How much notice do you need?', body: 'Checkout stops new reservations when this notice has passed.' },
@@ -90,10 +90,11 @@ export function stayScreenIndexForPublishLine(line: string): number {
   if (/nightly|price/.test(text)) return stayScreenIndex('price');
   if (/check-in time|check-out time/.test(text)) return stayScreenIndex('booking-times');
   if (/short description|subtitle|introduction/.test(text)) return stayScreenIndex('property-intro');
+  if (/highlight/.test(text)) return stayScreenIndex('highlights');
   if (/full description/.test(text)) return stayScreenIndex('description');
   if (/at least one bed|sleeping/.test(text)) return stayScreenIndex('rooms');
   if (/guest|bedroom|bed|sleep|host/.test(text)) return stayScreenIndex('guests');
-  if (/description|highlight/.test(text)) return stayScreenIndex('description');
+  if (/description/.test(text)) return stayScreenIndex('description');
   return stayScreenIndex('property-name');
 }
 

@@ -48,14 +48,21 @@ export const TOUR_ONBOARDING_SCREENS = [
   {
     id: 'experience',
     group: 'Experience',
-    part: '1 of 2',
-    title: 'Describe the experience',
-    body: 'Full description and highlights guests see on the listing.',
+    part: '1 of 3',
+    title: 'Describe your experience',
+    body: 'Write the full description guests read on the listing.',
+  },
+  {
+    id: 'highlights',
+    group: 'Experience',
+    part: '2 of 3',
+    title: 'What makes your experience special?',
+    body: 'Add short highlights that help travelers understand why they should book.',
   },
   {
     id: 'included',
     group: 'Experience',
-    part: '2 of 2',
+    part: '3 of 3',
     title: "What's included?",
     body: 'List what the booking includes. Exclusions are optional.',
   },
@@ -225,6 +232,9 @@ export function tourStageBlocker(
       }
       return null;
     }
+    case 'highlights':
+      // Highlights stay optional. The editor still caps the list at six.
+      return null;
     case 'included': {
       const incLines = check.includes.map((s) => s.trim()).filter(Boolean);
       const excLines = check.excludes.map((s) => s.trim()).filter(Boolean);
@@ -288,7 +298,8 @@ export function tourScreenIndexForPublishLine(line: string): number {
   }
   if (/requirement/.test(text)) return tourScreenIndex('suitability');
   if (/inclu|exclu/.test(text)) return tourScreenIndex('included');
-  if (/full description|highlight/.test(text)) return tourScreenIndex('experience');
+  if (/highlight/.test(text)) return tourScreenIndex('highlights');
+  if (/full description/.test(text)) return tourScreenIndex('experience');
   if (/short description|subtitle/.test(text)) return tourScreenIndex('identity');
   if (/title/.test(text)) return tourScreenIndex('identity');
   if (/city|country|location|destination|language of this listing|listing language/.test(text)) {
@@ -314,7 +325,8 @@ export function tourScreenIndexForFocusSection(section: string | null | undefine
   if (s === 'booking_contact' || s === 'phone' || s === 'booking_contact_phone') {
     return tourScreenIndex('booking-contact');
   }
-  if (s === 'description' || s === 'highlights' || s === 'experience') {
+  if (s === 'highlights') return tourScreenIndex('highlights');
+  if (s === 'description' || s === 'experience') {
     return tourScreenIndex('experience');
   }
   if (s === 'includes' || s === 'excludes' || s === 'included') {

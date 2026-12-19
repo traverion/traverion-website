@@ -49,6 +49,7 @@ describe('tour onboarding screens', () => {
       'location',
       'identity',
       'experience',
+      'highlights',
       'included',
       'guest-prep',
       'suitability',
@@ -119,8 +120,11 @@ describe('tour onboarding screens', () => {
   it('maps focus sections and storage keys for draft restore', () => {
     expect(tourScreenIndexForFocusSection('subtitle')).toBe(tourScreenIndex('identity'));
     expect(tourScreenIndexForFocusSection('description')).toBe(tourScreenIndex('experience'));
+    expect(tourScreenIndexForFocusSection('highlights')).toBe(tourScreenIndex('highlights'));
+    expect(tourScreenIndexForPublishLine('Add a highlight')).toBe(tourScreenIndex('highlights'));
     expect(tourScreenIndexForFocusSection('includes')).toBe(tourScreenIndex('included'));
     expect(tourScreenIndexFromStorage('experience', null, null, null)).toBe(tourScreenIndex('experience'));
+    expect(tourScreenIndexFromStorage('highlights', null, null, null)).toBe(tourScreenIndex('highlights'));
     expect(tourScreenIndexFromStorage('included', null, null, null)).toBe(tourScreenIndex('included'));
     expect(tourScreenIndexForFocusSection('price')).toBe(tourScreenIndex('options'));
     expect(tourScreenIndexForFocusSection('booking_contact')).toBe(

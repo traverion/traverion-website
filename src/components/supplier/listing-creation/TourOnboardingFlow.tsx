@@ -123,7 +123,7 @@ export default function TourOnboardingFlow(props: TourOnboardingFlowProps) {
         />
       </div>
     );
-  } else if (id === 'experience' || id === 'included') {
+  } else if (id === 'experience' || id === 'highlights' || id === 'included') {
     body = (
       <div className="tour-onboarding-experience space-y-6">
         <header className="space-y-2">

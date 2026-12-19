@@ -824,8 +824,8 @@ function DescriptionStage({ ctx }: { ctx: Ctx }) {
     <div className="space-y-2">
       <StayField label="Description">
         <textarea
-          className={`tv-input w-full resize-y py-2${error ? ' ring-1 ring-red-400' : ''}`}
-          rows={8}
+          className={`tv-input min-h-[20rem] w-full resize-y py-2${error ? ' ring-1 ring-red-400' : ''}`}
+          rows={14}
           value={values.description}
           aria-invalid={Boolean(error)}
           placeholder="What the rental is, how it is used, and what the customer should expect."

@@ -17357,17 +17357,17 @@ details:not([open]) > :not(summary) {
   overflow-y: hidden;
 }
 .listing-creation-workspace textarea.tv-input.stay-description-input {
-  min-height: 220px;
-  height: 220px;
-  max-height: 520px;
+  min-height: 320px;
+  height: 320px;
+  max-height: 640px;
   resize: vertical;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 @media (min-width: 640px) {
   .listing-creation-workspace textarea.tv-input.stay-description-input {
-    min-height: 280px;
-    height: 280px;
+    min-height: 400px;
+    height: 400px;
   }
 }
 .listing-creation-workspace .lc-tile.stay-photo-tile {

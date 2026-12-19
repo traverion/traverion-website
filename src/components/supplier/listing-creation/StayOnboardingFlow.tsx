@@ -737,8 +737,8 @@ function DescriptionStage({ values, onChange, minDescription, maxDescription, at
     const field = fieldRef.current;
     if (!field) return;
     const fit = () => {
-      const min = window.matchMedia('(min-width: 640px)').matches ? 280 : 220;
-      const max = 520;
+      const min = window.matchMedia('(min-width: 640px)').matches ? 400 : 320;
+      const max = 640;
       field.style.height = 'auto';
       const needed = Math.max(min, field.scrollHeight);
       field.style.height = `${Math.min(needed, max)}px`;

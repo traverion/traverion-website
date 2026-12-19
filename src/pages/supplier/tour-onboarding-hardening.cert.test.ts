@@ -21,6 +21,7 @@ describe('Tour onboarding end-to-end hardening contracts', () => {
       'location',
       'identity',
       'experience',
+      'highlights',
       'included',
       'guest-prep',
       'suitability',
@@ -30,8 +31,15 @@ describe('Tour onboarding end-to-end hardening contracts', () => {
       'photos',
       'preview',
     ]);
-    expect(tourScreenIndex('preview')).toBe(11);
+    expect(tourScreenIndex('preview')).toBe(12);
     expect(formSrc).toContain("tourScreenId === 'included'");
+    expect(formSrc).toContain("tourScreenId === 'highlights'");
+    expect(TOUR_ONBOARDING_SCREENS.find((screen) => screen.id === 'experience')?.title).toBe(
+      'Describe your experience'
+    );
+    expect(TOUR_ONBOARDING_SCREENS.find((screen) => screen.id === 'highlights')?.title).toBe(
+      'What makes your experience special?'
+    );
   });
 
   it('migrates tour (and rental) focused screen keys on create → saved id', () => {

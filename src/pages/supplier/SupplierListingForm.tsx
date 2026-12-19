@@ -4339,7 +4339,7 @@ export default function SupplierListingForm({
     const legacyStep =
       screenId === 'product-type' || screenId === 'location' || screenId === 'identity'
         ? 0
-        : screenId === 'experience' || screenId === 'included'
+        : screenId === 'experience' || screenId === 'highlights' || screenId === 'included'
           ? 1
           : screenId === 'guest-prep' ||
               screenId === 'suitability' ||
@@ -5418,7 +5418,7 @@ export default function SupplierListingForm({
           {tourScreenId === 'experience' && (
             <div className="listing-creation-section space-y-8">
               <section className="space-y-4" aria-labelledby="tour-details-story">
-                <h4 id="tour-details-story" className="text-[15px] font-semibold text-ink">
+                <h4 id="tour-details-story" className="sr-only">
                   Description
                 </h4>
                 <div id="supplier-listing-field-description">
@@ -5441,12 +5441,12 @@ export default function SupplierListingForm({
                         description: clampListingDescriptionInput(e.target.value, f.description),
                       }))
                     }
-                    rows={6}
+                    rows={14}
                     aria-invalid={
                       form.description.trim().length > 0 &&
                       form.description.trim().length < MIN_LISTING_DESCRIPTION_LENGTH
                     }
-                    className={`tv-input min-h-[8rem] break-words text-[15px] leading-relaxed [overflow-wrap:anywhere] ${
+                    className={`tv-input min-h-[20rem] break-words text-[15px] leading-relaxed [overflow-wrap:anywhere] ${
                       form.description.trim().length > 0 &&
                       form.description.trim().length < MIN_LISTING_DESCRIPTION_LENGTH
                         ? 'border-amber-300 focus:border-amber-400 focus:ring-amber-200'
@@ -5483,61 +5483,65 @@ export default function SupplierListingForm({
                     </p>
                   ) : null}
                 </div>
-                <div id="supplier-listing-field-highlights" className="space-y-3 pt-2">
-                  <label className="block text-[15px] font-semibold text-ink">Highlights</label>
-                  <p className="text-[13px] text-ink-muted">Up to {TOUR_HIGHLIGHT_MAX} short selling points</p>
-                  {form.highlights.map((line, index) => (
-                    <div key={`highlight-${index}`}>
-                      <div className="mb-1 flex items-center justify-between gap-3">
-                        <label
-                          className="block text-[12px] font-medium text-ink-muted"
-                          htmlFor={`supplier-listing-highlight-${index}`}
-                        >
-                          Highlight {index + 1}
-                        </label>
-                        {index >= 2 ? (
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setForm((f) => ({
-                                ...f,
-                                highlights: removeTourHighlight(f.highlights, index),
-                              }))
-                            }
-                            className="lux-flat min-h-9 text-[12px] font-medium text-ink-muted hover:text-ink"
-                          >
-                            Remove
-                          </button>
-                        ) : null}
-                      </div>
-                      <input
-                        id={`supplier-listing-highlight-${index}`}
-                        type="text"
-                        value={line}
-                        onChange={(e) =>
-                          setForm((f) => ({
-                            ...f,
-                            highlights: f.highlights.map((h, i) => (i === index ? e.target.value : h)),
-                          }))
-                        }
-                        className="tv-input"
-                        placeholder={index === 0 ? 'e.g. Small groups of 8' : `Highlight ${index + 1}`}
-                      />
-                    </div>
-                  ))}
-                  {canAddTourHighlight(form.highlights) ? (
-                    <button
-                      type="button"
-                      onClick={() =>
-                        setForm((f) => ({ ...f, highlights: addTourHighlight(f.highlights) }))
-                      }
-                      className="lux-flat min-h-10 text-[13px] font-semibold text-finland"
-                    >
-                      + Add highlight
-                    </button>
-                  ) : null}
-                </div>
               </section>
+            </div>
+          )}
+
+          {tourScreenId === 'highlights' && (
+            <div className="listing-creation-section space-y-8">
+              <div id="supplier-listing-field-highlights" className="space-y-3">
+                <p className="text-[13px] text-ink-muted">Up to {TOUR_HIGHLIGHT_MAX} short selling points</p>
+                {form.highlights.map((line, index) => (
+                  <div key={`highlight-${index}`}>
+                    <div className="mb-1 flex items-center justify-between gap-3">
+                      <label
+                        className="block text-[12px] font-medium text-ink-muted"
+                        htmlFor={`supplier-listing-highlight-${index}`}
+                      >
+                        Highlight {index + 1}
+                      </label>
+                      {index >= 2 ? (
+                        <button
+                          type="button"
+                          onClick={() =>
+                            setForm((f) => ({
+                              ...f,
+                              highlights: removeTourHighlight(f.highlights, index),
+                            }))
+                          }
+                          className="lux-flat min-h-9 text-[12px] font-medium text-ink-muted hover:text-ink"
+                        >
+                          Remove
+                        </button>
+                      ) : null}
+                    </div>
+                    <input
+                      id={`supplier-listing-highlight-${index}`}
+                      type="text"
+                      value={line}
+                      onChange={(e) =>
+                        setForm((f) => ({
+                          ...f,
+                          highlights: f.highlights.map((h, i) => (i === index ? e.target.value : h)),
+                        }))
+                      }
+                      className="tv-input"
+                      placeholder={index === 0 ? 'e.g. Small groups of 8' : `Highlight ${index + 1}`}
+                    />
+                  </div>
+                ))}
+                {canAddTourHighlight(form.highlights) ? (
+                  <button
+                    type="button"
+                    onClick={() =>
+                      setForm((f) => ({ ...f, highlights: addTourHighlight(f.highlights) }))
+                    }
+                    className="lux-flat min-h-10 text-[13px] font-semibold text-finland"
+                  >
+                    + Add highlight
+                  </button>
+                ) : null}
+              </div>
             </div>
           )}
 
