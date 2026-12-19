@@ -1909,7 +1909,7 @@ export default function SupplierListingForm({
   const [optionSceneIdx, setOptionSceneIdx] = useState(0);
   const [optionSetupPart, setOptionSetupPart] = useState<0 | 1>(0);
   const [optionMeetingPart, setOptionMeetingPart] = useState<0 | 1 | 2 | 3>(0);
-  const [optionPricingPart, setOptionPricingPart] = useState<0 | 1>(0);
+  const [optionPricingPart, setOptionPricingPart] = useState<0 | 1 | 2>(0);
   const [optionSceneDirection, setOptionSceneDirection] = useState<ListingCreationSceneDirection>('forward');
   const [optionPendingDeleteId, setOptionPendingDeleteId] = useState<string | null>(null);
   const [optionLockHint, setOptionLockHint] = useState<string | null>(null);
@@ -3545,6 +3545,7 @@ export default function SupplierListingForm({
         patch.chargeModel === 'per_person' ||
         patch.chargeModel === 'flat_group' ||
         patch.maxSpotsPerSlot !== undefined ||
+        patch.minPersons !== undefined ||
         patch.maxPersons !== undefined ||
         patch.maxGroupsPerSlot !== undefined
       ) {
@@ -3608,16 +3609,13 @@ export default function SupplierListingForm({
       return;
     }
     let draftToPersist = optionModalDraft;
-    if (optionSceneIdx === 2 && optionPricingPart === 1 && isWholeGroupChargeModel(optionModalDraft)) {
+    if (optionSceneIdx === 2 && optionPricingPart === 2 && isWholeGroupChargeModel(optionModalDraft)) {
       const group = resolvedOptionGroupCapacity(optionModalDraft);
-      if (group.maxPersons >= 1 && group.maxGroupsPerSlot >= 1) {
-        const needed = group.maxPersons * group.maxGroupsPerSlot;
+      if (group.maxGroupsPerSlot >= 1 && optionModalDraft.maxGroupsPerSlot !== group.maxGroupsPerSlot) {
         draftToPersist = normalizeListingBookingOption(
           {
             ...(optionModalDraft as unknown as Record<string, unknown>),
-            maxPersons: group.maxPersons,
             maxGroupsPerSlot: group.maxGroupsPerSlot,
-            maxSpotsPerSlot: Math.max(optionModalDraft.maxSpotsPerSlot, needed),
           },
           optionModalDraft.id
         );
@@ -3649,9 +3647,10 @@ export default function SupplierListingForm({
       setOptionMeetingPart(0);
       writeOptionMeetingPart(0);
     }
-    if (optionSceneIdx === 2 && optionPricingPart === 0) {
-      setOptionPricingPart(1);
-      writeOptionPricingPart(1);
+    if (optionSceneIdx === 2 && optionPricingPart < 2) {
+      const nextPart = (optionPricingPart + 1) as 1 | 2;
+      setOptionPricingPart(nextPart);
+      writeOptionPricingPart(nextPart);
       setOptionSceneDirection('forward');
       return;
     }
@@ -3754,7 +3753,7 @@ export default function SupplierListingForm({
     const prepared = ensureExplicitSchedules(optionModalDraft);
     if (prepared !== optionModalDraft) setOptionModalDraft(prepared);
     const blank = blankOptionSchedule(newListingOptionScheduleId());
-    // Slot inventory comes from the option; booking min/max are set on the schedule.
+    // Pricing owns the default booking size and departure capacity. A schedule may override booking size.
     blank.minPersons = optionModalDraft.minPersons >= 1 ? optionModalDraft.minPersons : 1;
     blank.maxPersons = optionModalDraft.maxPersons >= 1 ? optionModalDraft.maxPersons : 0;
     if (optionModalDraft.maxSpotsPerSlot >= 1) {
@@ -6609,7 +6608,7 @@ export default function SupplierListingForm({
             }}
             onBackToOptions={saveOptionAsDraft}
             onPreviousScene={
-              optionSceneIdx > 0 || optionSetupPart === 1 || optionMeetingPart > 0 || optionPricingPart === 1
+              optionSceneIdx > 0 || optionSetupPart === 1 || optionMeetingPart > 0 || optionPricingPart > 0
                 ? () => {
                     if (optionSceneIdx === 0 && optionSetupPart === 1) {
                       setOptionSetupPart(0);
@@ -6628,9 +6627,10 @@ export default function SupplierListingForm({
                       setOptionLockHint(null);
                       return;
                     }
-                    if (optionSceneIdx === 2 && optionPricingPart === 1) {
-                      setOptionPricingPart(0);
-                      writeOptionPricingPart(0);
+                    if (optionSceneIdx === 2 && optionPricingPart > 0) {
+                      const previousPart = (optionPricingPart - 1) as 0 | 1;
+                      setOptionPricingPart(previousPart);
+                      writeOptionPricingPart(previousPart);
                       setOptionSceneDirection('back');
                       setOptionAttempted(false);
                       setOptionLockHint(null);
@@ -6646,8 +6646,8 @@ export default function SupplierListingForm({
                       writeOptionMeetingPart(lastPart);
                     }
                     if (optionSceneIdx === 3) {
-                      setOptionPricingPart(1);
-                      writeOptionPricingPart(1);
+                      setOptionPricingPart(2);
+                      writeOptionPricingPart(2);
                     }
                     setOptionSceneIdxPersisted(previousTourOptionScene(optionSceneIdx), 'back');
                   }

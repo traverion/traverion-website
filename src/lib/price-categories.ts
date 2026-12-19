@@ -83,7 +83,13 @@ export function formatPriceCategoryAgeRange(c: Pick<ListingPriceCategory, 'ageMi
 /** Pricing fields shared by a bookable option and a seasonal schedule. */
 export type PricedBookingShape = Pick<
   ListingBookingOption,
-  'pricingMode' | 'priceUsd' | 'priceCategories' | 'isPrivate' | 'privatePricing' | 'privateGroupPriceUsd'
+  | 'pricingMode'
+  | 'priceUsd'
+  | 'priceCategories'
+  | 'isPrivate'
+  | 'privatePricing'
+  | 'privateGroupPriceUsd'
+  | 'chargeModel'
 >;
 
 export function activePriceCategories(option: PricedBookingShape): ListingPriceCategory[] {
@@ -100,8 +106,8 @@ export function optionPricingMode(option: PricedBookingShape): ListingPricingMod
  * otherwise option.priceUsd.
  */
 export function optionHeadlineUnitPrice(option: PricedBookingShape): number {
-  if (option.isPrivate && option.privatePricing === 'flat_group') {
-    const flat = option.privateGroupPriceUsd ?? 0;
+  if (option.chargeModel === 'flat_group' || (option.isPrivate && option.privatePricing === 'flat_group')) {
+    const flat = option.privateGroupPriceUsd ?? option.priceUsd ?? 0;
     if (flat > 0) return flat;
   }
   if (optionPricingMode(option) === 'age_dependent') {

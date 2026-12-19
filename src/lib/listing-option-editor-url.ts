@@ -54,14 +54,16 @@ export function clearOptionMeetingPart(): void {
 
 const OPTION_PRICING_PART_KEY = 'traverion-option-pricing-part-v1';
 
-export function readOptionPricingPart(): 0 | 1 {
+export function readOptionPricingPart(): 0 | 1 | 2 {
   if (typeof window === 'undefined') return 0;
-  return window.sessionStorage.getItem(OPTION_PRICING_PART_KEY) === '1' ? 1 : 0;
+  const raw = window.sessionStorage.getItem(OPTION_PRICING_PART_KEY);
+  if (raw === '1' || raw === '2') return Number(raw) as 1 | 2;
+  return 0;
 }
 
-export function writeOptionPricingPart(part: 0 | 1): void {
+export function writeOptionPricingPart(part: 0 | 1 | 2): void {
   if (typeof window === 'undefined') return;
-  window.sessionStorage.setItem(OPTION_PRICING_PART_KEY, part === 1 ? '1' : '0');
+  window.sessionStorage.setItem(OPTION_PRICING_PART_KEY, String(part));
 }
 
 export function clearOptionPricingPart(): void {

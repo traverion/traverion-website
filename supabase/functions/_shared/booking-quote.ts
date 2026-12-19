@@ -88,6 +88,7 @@ type Option = {
   isPrivate?: boolean;
   privatePricing?: string;
   privateGroupPriceUsd?: number;
+  chargeModel?: string;
   pickupPlace?: string;
   startTime?: string;
   duration?: string;
@@ -755,11 +756,13 @@ function parseOptions(extras: unknown): Option[] {
         if (priced[0]) priceUsd = priced[0].priceUsd;
       }
     }
-    if (o.isPrivate && o.privatePricing === 'flat_group') {
+    if (o.chargeModel === 'flat_group' || (o.isPrivate && o.privatePricing === 'flat_group')) {
       const flat =
         typeof o.privateGroupPriceUsd === 'number' && !Number.isNaN(o.privateGroupPriceUsd)
           ? Math.max(0, o.privateGroupPriceUsd)
-          : 0;
+          : typeof o.priceUsd === 'number' && !Number.isNaN(o.priceUsd)
+            ? Math.max(0, o.priceUsd)
+            : 0;
       if (flat > 0) priceUsd = flat;
     }
     const opt: Option = {
@@ -780,14 +783,19 @@ function parseOptions(extras: unknown): Option[] {
     }
     if (o.pricingMode === 'age_dependent' || o.pricingMode === 'uniform') opt.pricingMode = String(o.pricingMode);
     if (cats) opt.priceCategories = cats;
+    if (o.chargeModel === 'per_person' || o.chargeModel === 'flat_group') {
+      opt.chargeModel = String(o.chargeModel);
+    } else if (o.isPrivate && o.privatePricing === 'flat_group') {
+      opt.chargeModel = 'flat_group';
+    }
+    if (o.privatePricing === 'flat_group' || o.privatePricing === 'per_person') {
+      opt.privatePricing = String(o.privatePricing);
+    }
+    if (typeof o.privateGroupPriceUsd === 'number' && !Number.isNaN(o.privateGroupPriceUsd)) {
+      opt.privateGroupPriceUsd = Math.max(0, o.privateGroupPriceUsd);
+    }
     if (o.isPrivate) {
       opt.isPrivate = true;
-      if (o.privatePricing === 'flat_group' || o.privatePricing === 'per_person') {
-        opt.privatePricing = String(o.privatePricing);
-      }
-      if (typeof o.privateGroupPriceUsd === 'number' && !Number.isNaN(o.privateGroupPriceUsd)) {
-        opt.privateGroupPriceUsd = Math.max(0, o.privateGroupPriceUsd);
-      }
     }
     if (Array.isArray(o.schedules) && o.schedules.length > 0) {
       opt.schedules = o.schedules
@@ -1288,7 +1296,7 @@ export function quoteListingBooking(input: {
       }
     }
 
-    if (option.isPrivate && option.privatePricing === 'flat_group') {
+    if (option.chargeModel === 'flat_group' || (option.isPrivate && option.privatePricing === 'flat_group')) {
       if (!Number.isFinite(guests) || guests < 1 || guests > 99) {
         return { ok: false, error: 'Guest count must be between 1 and 99.' };
       }
@@ -1319,7 +1327,7 @@ export function quoteListingBooking(input: {
         unitPrice: money(unit / Math.max(1, guests)),
         totalAmount: money(unit),
         optionId: option.id,
-        optionLabel: option.name.trim() || 'Private tour',
+        optionLabel: option.name.trim() || 'Group booking',
         guests,
         appliedDiscountId: flatOffer.id,
       };

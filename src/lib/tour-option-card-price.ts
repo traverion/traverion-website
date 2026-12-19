@@ -16,6 +16,7 @@ import {
   buildParticipantMixLines,
   emptyMixSelection,
   optionUsesAgePricing,
+  optionUsesFlatGroupPrice,
   optionUsesPrivateFlatPrice,
   remapMixToOption,
   totalGuestsFromMix,
@@ -152,7 +153,7 @@ export function optionCardPriceForSelection(input: {
   if (opt) {
     let base = optionHeadlineUnitPrice(opt);
     if (!(base > 0) && input.variant.pricePerPerson > 0) base = input.variant.pricePerPerson;
-    if (optionUsesPrivateFlatPrice(opt)) {
+    if (optionUsesFlatGroupPrice(opt)) {
       const flat = opt.privateGroupPriceUsd ?? opt.priceUsd;
       if (flat > 0) {
         const offer = discountedCatalogUnit(flat, input.discounts, opt.id, date, currency);

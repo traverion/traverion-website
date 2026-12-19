@@ -126,12 +126,14 @@ describe('tour option creation overhaul (source contracts)', () => {
     const editor = readFileSync(resolve(__dirname, '../BookingOptionEditor.tsx'), 'utf8');
     expect(editor).toContain('showChargeModelPicker');
     expect(editor).toMatch(/showChargeModelPicker =/);
-    expect(editor).toContain("pricingScreen !== 1");
+    expect(editor).toContain('pricingScreen === 0');
     expect(editor).toContain('Each traveler pays an individual price.');
     expect(editor).toContain('One price covers the entire group.');
-    expect(editor).toContain('Maximum travelers per departure');
-    expect(editor).toContain('Maximum guests per group');
+    expect(editor).toContain('Minimum guests per booking');
+    expect(editor).toContain('Maximum guests per booking');
+    expect(editor).toContain('Total guest capacity per departure');
     expect(editor).toContain('Maximum groups per departure');
+    expect(editor).toContain('The group price covers up to');
     expect(editor).toContain('schedule_pricing');
     expect(editor).toContain('schedule_capacity');
     expect(editor).toContain('SchedulePricingEditor');
@@ -238,7 +240,8 @@ describe('tour option creation overhaul (source contracts)', () => {
     expect(editor).toContain('flat={guided}');
     expect(editor).toMatch(/if \(flat\) \{\s*return <div className="space-y-6">\{children\}<\/div>;/);
     expect(guided).toContain("pricing: ''");
-    expect(guided).toContain("'Capacity'");
+    expect(guided).toContain('How many guests can book together?');
+    expect(guided).toContain('How many guests can join each departure?');
     expect(guided).toContain('pricingPart');
     expect(guided).toContain('density="compact"');
     expect(guided).toContain('hideProgress');

@@ -20,9 +20,14 @@ export type ParticipantMixLine = {
 
 export type ParticipantMixSelection = Record<string, number>; // categoryId → qty
 
+export function optionUsesFlatGroupPrice(option: ListingBookingOption | null | undefined): boolean {
+  if (!option) return false;
+  return option.chargeModel === 'flat_group' || Boolean(option.isPrivate && option.privatePricing === 'flat_group');
+}
+
 export function optionUsesAgePricing(option: ListingBookingOption | null | undefined): boolean {
   if (!option) return false;
-  if (option.isPrivate && option.privatePricing === 'flat_group') return false;
+  if (optionUsesFlatGroupPrice(option)) return false;
   return optionPricingMode(option) === 'age_dependent' && activePriceCategories(option).length > 0;
 }
 

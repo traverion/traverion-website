@@ -2,8 +2,9 @@
  * Tour option wizard: 5 supplier-facing steps with strict forward gating for NEW options.
  *
  * Scenes: Setup → Meeting & Pickups → Pricing → Availability → Booking settings.
- * Schedules own dates, days, departure, price and booking size on Availability.
- * Option Pricing owns charge model and travelers-per-start-time capacity.
+ * Schedules own dates, days, departure, and price on Availability.
+ * A schedule’s booking size and groups override the option Pricing defaults at checkout.
+ * Option Pricing owns charge model, booking size, and departure capacity.
  * Cutoff (option) and listing timezone live on Booking settings.
  *
  * Existing options remain freely visitable so legacy data is not trapped behind new gates.
@@ -22,7 +23,8 @@ import {
   bookingOptionMeetingLocationIssues,
   bookingOptionMeetingStartIssues,
   bookingOptionPickupTimingIssues,
-  bookingOptionPricingCapacityIssues,
+  bookingOptionBookingSizeIssues,
+  bookingOptionDepartureCapacityIssues,
   bookingOptionPricingIssues,
   bookingOptionPricingSceneIssues,
   bookingOptionSetupIssues,
@@ -36,8 +38,8 @@ export type TourOptionSetupPart = 0 | 1;
 /** Internal Meeting & Pickups screens. Pickup adds a timing screen. */
 export type TourOptionMeetingPart = 0 | 1 | 2 | 3;
 
-/** Internal Pricing screens. Both stay on the Pricing sidebar item. */
-export type TourOptionPricingPart = 0 | 1;
+/** Internal Pricing screens. All three stay on the Pricing sidebar item. */
+export type TourOptionPricingPart = 0 | 1 | 2;
 
 export function lastTourOptionMeetingPart(option: ListingBookingOption): TourOptionMeetingPart {
   return option.fulfillment === 'pickup' ? 3 : 2;
@@ -148,7 +150,14 @@ export function canContinueTourOptionScene(input: {
   if (scene?.id === 'pricing' && input.pricingPart === 1) {
     return (
       bookingOptionChargeModelIssues(input.option).length === 0 &&
-      bookingOptionPricingCapacityIssues(input.option).length === 0
+      bookingOptionBookingSizeIssues(input.option).length === 0
+    );
+  }
+  if (scene?.id === 'pricing' && input.pricingPart === 2) {
+    return (
+      bookingOptionChargeModelIssues(input.option).length === 0 &&
+      bookingOptionBookingSizeIssues(input.option).length === 0 &&
+      bookingOptionDepartureCapacityIssues(input.option).length === 0
     );
   }
   if (scene?.id === 'booking_settings') {
@@ -193,8 +202,16 @@ export function tourOptionSceneContinueHint(input: {
   if (scene?.id === 'pricing' && input.pricingPart === 1) {
     return (
       bookingOptionChargeModelIssues(input.option)[0] ??
-      bookingOptionPricingCapacityIssues(input.option)[0] ??
-      'Finish capacity to continue.'
+      bookingOptionBookingSizeIssues(input.option)[0] ??
+      'Set how many guests can book together.'
+    );
+  }
+  if (scene?.id === 'pricing' && input.pricingPart === 2) {
+    return (
+      bookingOptionChargeModelIssues(input.option)[0] ??
+      bookingOptionBookingSizeIssues(input.option)[0] ??
+      bookingOptionDepartureCapacityIssues(input.option)[0] ??
+      'Set how many guests can join each departure.'
     );
   }
   if (scene?.id === 'pricing') {

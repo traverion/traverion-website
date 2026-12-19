@@ -70,8 +70,8 @@ type Props = {
   activeSection?: BookingOptionEditorSection;
   /** Guided Meeting & Pickups screen. Omit to show the whole meeting section. */
   meetingPart?: 0 | 1 | 2 | 3;
-  /** Guided Pricing screen. 0 charge method, 1 capacity. Omit to show the whole pricing section. */
-  pricingPart?: 0 | 1;
+  /** Guided Pricing screen. 0 charge method, 1 booking size, 2 departure capacity. Omit to show the whole pricing section. */
+  pricingPart?: 0 | 1 | 2;
   attempted?: boolean;
   /** Listing-scoped timezone edited from Booking settings (shared across options). */
   listingDepartureTimezone?: string;
@@ -254,7 +254,6 @@ export default function BookingOptionEditor({
     if (model === 'flat_group') {
       onChange({
         chargeModel: 'flat_group',
-        isPrivate: true,
         privatePricing: 'flat_group',
         privateGroupPriceUsd: option.privateGroupPriceUsd || option.priceUsd || 0,
       });
@@ -262,11 +261,9 @@ export default function BookingOptionEditor({
     }
     onChange({
       chargeModel: 'per_person',
-      ...(option.chargeModel === 'flat_group'
-        ? { isPrivate: false, privatePricing: undefined, privateGroupPriceUsd: undefined }
-        : option.isPrivate
-          ? { privatePricing: 'per_person' as const }
-          : {}),
+      ...(option.isPrivate
+        ? { privatePricing: 'per_person' as const }
+        : { privatePricing: undefined, privateGroupPriceUsd: undefined }),
     });
   };
 
@@ -307,9 +304,9 @@ export default function BookingOptionEditor({
   const showPricing =
     !activeSection ||
     schedulePricingStep ||
-    (activeSection === 'pricing' && (pricingScreen !== 1 || !scheduleBased));
+    (activeSection === 'pricing' && (pricingScreen == null || pricingScreen === 0 || !scheduleBased));
   const showChargeModelPicker =
-    (!activeSection || activeSection === 'pricing') && pricingScreen !== 1;
+    (!activeSection || activeSection === 'pricing') && (pricingScreen == null || pricingScreen === 0);
   const showFlatPriceAmounts =
     !schedulePricingStep &&
     ((!activeSection || (activeSection === 'pricing' && pricingScreen !== 0)) && !scheduleBased);
@@ -318,10 +315,14 @@ export default function BookingOptionEditor({
   const showAvailability =
     !activeSection || activeSection === 'schedule' || activeSection === 'availability';
   const showBookingWindow = !activeSection || activeSection === 'booking_window';
-  /** Option Pricing (schedule-based): departure capacity. Schedule Capacity: booking size (+ groups). */
-  const showOptionSlotCapacity = Boolean(
-    scheduleBased && activeSection === 'pricing' && pricingScreen !== 0
+  /** Option Pricing: booking size, then departure capacity. Schedule Capacity can override booking size. */
+  const showOptionBookingSize = Boolean(
+    scheduleBased && activeSection === 'pricing' && (pricingScreen == null || pricingScreen === 1)
   );
+  const showOptionDepartureCapacity = Boolean(
+    scheduleBased && activeSection === 'pricing' && (pricingScreen == null || pricingScreen === 2)
+  );
+  const showOptionSlotCapacity = showOptionBookingSize || showOptionDepartureCapacity;
   const showScheduleBookingCapacity = scheduleCapacityStep;
   const showLegacyCapacity =
     !scheduleBased &&
@@ -1411,7 +1412,11 @@ export default function BookingOptionEditor({
           flat={guided}
           kicker="Capacity"
           title={
-            showOptionSlotCapacity
+            showOptionBookingSize && !showOptionDepartureCapacity
+              ? 'How many guests can book together?'
+              : showOptionDepartureCapacity && !showOptionBookingSize
+                ? 'How many guests can join each departure?'
+                : showOptionSlotCapacity
               ? 'Capacity'
               : showScheduleBookingCapacity
                 ? groupPricing
@@ -1422,14 +1427,22 @@ export default function BookingOptionEditor({
                   : 'How many travelers can book?'
           }
           support={
-            showOptionSlotCapacity
+            showOptionBookingSize && !showOptionDepartureCapacity
               ? groupPricing
-                ? 'Group size is one booking. Groups per departure share that departure’s traveler capacity.'
-                : 'This is how many travelers can join one departure. Booking size is set on each schedule.'
+                ? 'These limits are one reservation. The group price covers the whole party, up to the maximum.'
+                : 'These limits are one customer reservation, not the total for the departure.'
+              : showOptionDepartureCapacity && !showOptionBookingSize
+                ? groupPricing
+                  ? 'This is the combined number of guests across all reservations on the same departure.'
+                  : 'This is the combined number of guests across all reservations on the same departure.'
+              : showOptionSlotCapacity
+              ? groupPricing
+                ? 'Booking size is one reservation. Departure capacity is the combined total.'
+                : 'Booking size is one reservation. Departure capacity is the combined total.'
               : showScheduleBookingCapacity
                 ? groupPricing
-                  ? 'Departure capacity comes from Pricing. Set group size and how many groups can join one departure.'
-                  : 'Departure capacity comes from Pricing. Set minimum and maximum guests for one booking.'
+                  ? 'Pricing sets the default booking size and departure capacity. This schedule’s limits apply to its own departures.'
+                  : 'Pricing sets the default booking size and departure capacity. This schedule’s limits apply to its own departures.'
                 : groupPricing
                   ? 'Inventory is traveler seats per start time. Group size is how large one booking can be.'
                   : 'Party size for one booking, and traveler seats available at each start time.'
@@ -1443,16 +1456,39 @@ export default function BookingOptionEditor({
                   {optionSlotCapacity >= 1 ? optionSlotCapacity : '—'}
                 </p>
                 <p className="mt-1.5 text-[12px] leading-snug text-ink-muted">
-                  From the option. Modify this on the Pricing capacity screen.
+                  From Pricing. A schedule’s booking size overrides the Pricing default for that schedule’s departures.
                 </p>
               </div>
             ) : null}
 
-            {showOptionSlotCapacity && groupPricing ? (
-              <>
+            {showOptionBookingSize ? (
+              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                <div>
+                  <label htmlFor="booking-option-min-guests" className="mb-1 block text-sm font-semibold text-ink">
+                    Minimum guests per booking *
+                  </label>
+                  <input
+                    id="booking-option-min-guests"
+                    type="number"
+                    inputMode="numeric"
+                    min={0}
+                    max={LISTING_CAPACITY_MAX}
+                    value={option.minPersons > 0 ? option.minPersons : ''}
+                    onChange={(e) => {
+                      const nextMin = parseOptionalCapacity(e.target.value, LISTING_CAPACITY_MAX);
+                      onChange({
+                        minPersons: nextMin,
+                        ...(option.maxPersons > 0 && nextMin > option.maxPersons
+                          ? { maxPersons: nextMin }
+                          : null),
+                      });
+                    }}
+                    className="tv-input"
+                  />
+                </div>
                 <div>
                   <label htmlFor="booking-option-max-guests" className="mb-1 block text-sm font-semibold text-ink">
-                    Maximum guests per group *
+                    Maximum guests per booking *
                   </label>
                   <input
                     id="booking-option-max-guests"
@@ -1460,87 +1496,89 @@ export default function BookingOptionEditor({
                     inputMode="numeric"
                     min={0}
                     max={LISTING_CAPACITY_MAX}
-                    value={
-                      resolvedOptionGroupCapacity(option).maxPersons > 0
-                        ? resolvedOptionGroupCapacity(option).maxPersons
-                        : ''
-                    }
+                    value={option.maxPersons > 0 ? option.maxPersons : ''}
                     onChange={(e) => {
-                      const nextMax = parseOptionalCapacity(e.target.value, LISTING_CAPACITY_MAX);
-                      const groups = resolvedOptionGroupCapacity(option).maxGroupsPerSlot;
-                      const patch: Partial<ListingBookingOption> = {
-                        maxPersons: nextMax,
-                        ...(option.minPersons > nextMax && nextMax >= 1 ? { minPersons: nextMax } : null),
-                      };
-                      if (nextMax >= 1 && groups >= 1) {
-                        const needed = nextMax * groups;
-                        if (needed <= LISTING_CAPACITY_MAX) {
-                          patch.maxSpotsPerSlot = Math.max(option.maxSpotsPerSlot, needed);
-                          patch.maxGroupsPerSlot = groups;
-                        }
-                      }
-                      onChange(patch);
+                      onChange({ maxPersons: parseOptionalCapacity(e.target.value, LISTING_CAPACITY_MAX) });
                     }}
-                    className="tv-input w-full max-w-xs"
+                    className="tv-input"
                   />
                   <p className="mt-1 text-[12px] text-ink-muted">
-                    The largest party that can book as one group.
+                    {groupPricing
+                      ? option.maxPersons >= 1
+                        ? `The group price covers up to ${option.maxPersons} guest${
+                            option.maxPersons === 1 ? '' : 's'
+                          }.`
+                        : 'The group price covers the whole party, up to this maximum.'
+                      : 'Largest party size for one booking.'}
                   </p>
                 </div>
+              </div>
+            ) : null}
+
+            {showOptionDepartureCapacity ? (
+              <>
                 <div>
-                  <label htmlFor="booking-option-max-groups" className="mb-1 block text-sm font-semibold text-ink">
-                    Maximum groups per departure *
+                  <label htmlFor="booking-option-max-spots" className="mb-1 block text-sm font-semibold text-ink">
+                    Total guest capacity per departure *
                   </label>
                   <input
-                    id="booking-option-max-groups"
+                    id="booking-option-max-spots"
                     type="number"
                     inputMode="numeric"
                     min={0}
                     max={LISTING_CAPACITY_MAX}
-                    value={
-                      resolvedOptionGroupCapacity(option).maxGroupsPerSlot > 0
-                        ? resolvedOptionGroupCapacity(option).maxGroupsPerSlot
-                        : ''
-                    }
+                    value={option.maxSpotsPerSlot > 0 ? option.maxSpotsPerSlot : ''}
                     onChange={(e) => {
-                      const size = resolvedOptionGroupCapacity(option).maxPersons;
-                      const ceiling =
-                        size >= 1
-                          ? Math.max(1, Math.floor(LISTING_CAPACITY_MAX / size))
-                          : LISTING_CAPACITY_MAX;
-                      const nextGroups = parseOptionalCapacity(e.target.value, ceiling);
-                      const patch: Partial<ListingBookingOption> = {
-                        maxGroupsPerSlot: nextGroups,
-                        ...(size >= 1 ? { maxPersons: size } : null),
-                      };
-                      if (size >= 1 && nextGroups >= 1) {
-                        const needed = size * nextGroups;
-                        if (needed <= LISTING_CAPACITY_MAX) {
-                          patch.maxSpotsPerSlot = Math.max(option.maxSpotsPerSlot, needed);
-                        }
-                      }
-                      onChange(patch);
+                      onChange({
+                        maxSpotsPerSlot: parseOptionalCapacity(e.target.value, LISTING_CAPACITY_MAX),
+                      });
                     }}
                     className="tv-input w-full max-w-xs"
                   />
                   <p className="mt-1 text-[12px] text-ink-muted">
-                    How many separate groups can join the same departure.
+                    Combined guests across every reservation on the same departure.
                   </p>
                 </div>
-                {option.maxSpotsPerSlot >= 1 ? (
-                  <p className="text-[13px] leading-relaxed text-ink">
-                    One departure can take up to{' '}
-                    <span className="font-semibold tabular-nums">{option.maxSpotsPerSlot}</span>{' '}
-                    travelers.
-                  </p>
+                {groupPricing ? (
+                  <div>
+                    <label htmlFor="booking-option-max-groups" className="mb-1 block text-sm font-semibold text-ink">
+                      Maximum groups per departure *
+                    </label>
+                    <input
+                      id="booking-option-max-groups"
+                      type="number"
+                      inputMode="numeric"
+                      min={0}
+                      max={LISTING_CAPACITY_MAX}
+                      value={
+                        resolvedOptionGroupCapacity(option).maxGroupsPerSlot > 0
+                          ? resolvedOptionGroupCapacity(option).maxGroupsPerSlot
+                          : ''
+                      }
+                      onChange={(e) => {
+                        const size = option.maxPersons;
+                        const ceiling =
+                          size >= 1
+                            ? Math.max(1, Math.floor(LISTING_CAPACITY_MAX / size))
+                            : LISTING_CAPACITY_MAX;
+                        onChange({
+                          maxGroupsPerSlot: parseOptionalCapacity(e.target.value, ceiling),
+                        });
+                      }}
+                      className="tv-input w-full max-w-xs"
+                    />
+                    <p className="mt-1 text-[12px] text-ink-muted">
+                      How many separate group bookings can join the same departure. Inventory still counts guests.
+                    </p>
+                  </div>
                 ) : null}
               </>
             ) : null}
 
-            {(showOptionSlotCapacity && !groupPricing) || showLegacyCapacity ? (
+            {showLegacyCapacity ? (
               <div>
                 <label htmlFor="booking-option-max-spots" className="mb-1 block text-sm font-semibold text-ink">
-                  {showOptionSlotCapacity ? 'Maximum travelers per departure *' : 'Travelers per start time *'}
+                  Travelers per start time *
                 </label>
                 <input
                   id="booking-option-max-spots"
@@ -1561,9 +1599,7 @@ export default function BookingOptionEditor({
                   className="tv-input w-full max-w-xs"
                 />
                 <p className="mt-1 text-[12px] text-ink-muted">
-                  {showOptionSlotCapacity
-                    ? 'Travelers who can join the same departure. This is separate from how many guests one booking can include.'
-                    : 'How many travelers this option can take on one departure.'}
+                  How many travelers this option can take on one departure.
                 </p>
               </div>
             ) : null}

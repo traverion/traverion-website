@@ -81,7 +81,7 @@ import {
   remapMixToOption,
   formatMixSummaryCompact,
   optionUsesAgePricing,
-  optionUsesPrivateFlatPrice,
+  optionUsesFlatGroupPrice,
   totalGuestsFromMix,
   participantCategoryQuantityMax,
   validateParticipantMix,
@@ -405,7 +405,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   }, [selectedOption, bookingDate, selectedDepartureTime]);
 
   const usesAgePricing = optionUsesAgePricing(selectedOptionApplied);
-  const usesPrivateFlat = optionUsesPrivateFlatPrice(selectedOptionApplied);
+  const usesPrivateFlat = optionUsesFlatGroupPrice(selectedOptionApplied);
   const sharedParticipantOption = useMemo(() => {
     const aged = tourVariants
       .map((variant) => variant.listingOption)

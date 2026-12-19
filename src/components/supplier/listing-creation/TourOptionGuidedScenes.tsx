@@ -58,8 +58,8 @@ export function TourOptionGuidedScenes({
   setupPart?: 0 | 1;
   /** Meeting & Pickups only. Pickup uses 0–3; meeting point uses 0–2. */
   meetingPart?: 0 | 1 | 2 | 3;
-  /** Pricing only: 0 charge method, 1 capacity. Sidebar stays on Pricing. */
-  pricingPart?: 0 | 1;
+  /** Pricing only: 0 charge method, 1 booking size, 2 departure capacity. Sidebar stays on Pricing. */
+  pricingPart?: 0 | 1 | 2;
   direction: ListingCreationSceneDirection;
   currencyLabel: string;
   hasEndingDate: boolean;
@@ -107,14 +107,17 @@ export function TourOptionGuidedScenes({
     meetingPart === 1 && pickupFlow
       ? 'Choose a central location and define your pickup area.'
       : `Meeting & Pickups · ${meetingPart + 1} of ${meetingTotal}`;
-  const onPricingCapacity = scene.id === 'pricing' && pricingPart === 1;
+  const onPricingBookingSize = scene.id === 'pricing' && pricingPart === 1;
+  const onPricingDeparture = scene.id === 'pricing' && pricingPart === 2;
   const question = onStartStyle
     ? 'When does your experience start?'
     : scene.id === 'meeting'
       ? meetingQuestion
-      : onPricingCapacity
-        ? 'Capacity'
-        : scene.question;
+      : onPricingBookingSize
+        ? 'How many guests can book together?'
+        : onPricingDeparture
+          ? 'How many guests can join each departure?'
+          : scene.question;
   const support =
     scene.id === 'setup'
       ? onStartStyle
@@ -123,9 +126,7 @@ export function TourOptionGuidedScenes({
       : scene.id === 'meeting'
         ? meetingSupport
         : scene.id === 'pricing'
-          ? onPricingCapacity
-            ? 'Pricing · 2 of 2'
-            : 'Pricing · 1 of 2'
+          ? `Pricing · ${pricingPart + 1} of 3`
           : SUPPORT[scene.id];
 
   useEffect(() => {

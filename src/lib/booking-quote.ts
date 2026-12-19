@@ -58,7 +58,7 @@ import {
   mixLineAmount,
   mixSubtotal,
   optionUsesAgePricing,
-  optionUsesPrivateFlatPrice,
+  optionUsesFlatGroupPrice,
   totalGuestsFromMix,
   validateParticipantMix,
   type ParticipantMixSelection,
@@ -460,7 +460,7 @@ export function quoteBooking(input: {
       }
     }
 
-    if (optionUsesPrivateFlatPrice(option)) {
+    if (optionUsesFlatGroupPrice(option)) {
       if (!Number.isFinite(guests) || guests < 1 || guests > 99) {
         return { ok: false, code: 'party', error: 'Guest count must be between 1 and 99.' };
       }
@@ -501,10 +501,10 @@ export function quoteBooking(input: {
         guests,
         bookingDate: date,
         optionId: option.id,
-        optionLabel: option.name.trim() || 'Private tour',
+        optionLabel: option.name.trim() || 'Group booking',
         discountLabel: label,
         originalTotalAmount: money(flat),
-        lineItems: [{ label: 'Private group', quantity: 1, unitPrice: money(discountedFlat), amount: money(discountedFlat) }],
+        lineItems: [{ label: 'Group price', quantity: 1, unitPrice: money(discountedFlat), amount: money(discountedFlat) }],
       };
     }
 

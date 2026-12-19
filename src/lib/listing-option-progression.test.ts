@@ -210,10 +210,10 @@ describe('new option forward gating', () => {
       schedules: [],
     });
     expect(isTourOptionSceneSatisfied(2, noCapacity)).toBe(false);
-    expect(bookingOptionPricingSceneIssues(noCapacity)[0]).toMatch(/travelers per departure/i);
+    expect(bookingOptionPricingSceneIssues(noCapacity)[0]).toMatch(/departure/i);
   });
 
-  it('keeps charge method and capacity on separate Pricing screens', () => {
+  it('keeps charge method, booking size, and departure capacity on separate Pricing screens', () => {
     const untilMeeting = option({
       name: 'Hotel pickup',
       duration: '6 hours',
@@ -241,20 +241,52 @@ describe('new option forward gating', () => {
       })
     ).toMatch(/charged/i);
 
-    const charged = option({ ...untilMeeting, chargeModel: 'per_person', maxSpotsPerSlot: 12 });
+    const charged = option({
+      ...untilMeeting,
+      chargeModel: 'per_person',
+      minPersons: 1,
+      maxPersons: 8,
+      maxSpotsPerSlot: 12,
+    });
     expect(canContinueTourOptionScene({ sceneIndex: 2, option: charged, pricingPart: 0 })).toBe(true);
     expect(canContinueTourOptionScene({ sceneIndex: 2, option: charged, pricingPart: 1 })).toBe(true);
+    expect(canContinueTourOptionScene({ sceneIndex: 2, option: charged, pricingPart: 2 })).toBe(true);
+
+    const undersized = option({
+      ...untilMeeting,
+      chargeModel: 'per_person',
+      minPersons: 4,
+      maxPersons: 2,
+      maxSpotsPerSlot: 12,
+    });
+    expect(canContinueTourOptionScene({ sceneIndex: 2, option: undersized, pricingPart: 1 })).toBe(false);
 
     const group = option({
       ...untilMeeting,
       chargeModel: 'flat_group',
+      minPersons: 1,
       maxPersons: 8,
       maxSpotsPerSlot: 16,
       maxGroupsPerSlot: 2,
     });
     expect(group.maxGroupsPerSlot).toBe(2);
     expect(canContinueTourOptionScene({ sceneIndex: 2, option: group, pricingPart: 1 })).toBe(true);
+    expect(canContinueTourOptionScene({ sceneIndex: 2, option: group, pricingPart: 2 })).toBe(true);
     expect(isTourOptionSceneSatisfied(2, group)).toBe(true);
+  });
+
+  it('does not mark Meeting & Pickups complete without a meeting choice', () => {
+    const missingChoice = option({
+      name: 'Harbor meeting',
+      duration: '3 hours',
+      optionInfo: 'Meet at the harbor',
+      startMode: 'fixed',
+      pickupPlace: '',
+      travelerStartInstructions: 'Arrive 15 minutes early at the harbor gate.',
+      schedules: [],
+    });
+    expect(isTourOptionSceneSatisfied(1, missingChoice)).toBe(false);
+    expect(isTourOptionSceneSatisfied(4, missingChoice)).toBe(false);
   });
 
   it('blocks Finish when Meeting & Pickups is incomplete', () => {
