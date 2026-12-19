@@ -124,7 +124,7 @@ export function TourOptionWorkspace({
 
         <div className="listing-creation-option-main flex min-h-0 min-w-0 flex-1 flex-col overflow-hidden">
           <header className="listing-creation-option-header shrink-0 border-b border-[#E5E7EB] px-4 py-2.5 sm:px-6 lg:px-8">
-            <div className="mx-auto flex w-full max-w-[56rem] flex-wrap items-start justify-between gap-x-4 gap-y-2">
+            <div className="mx-auto flex w-full max-w-[700px] flex-wrap items-start justify-between gap-x-4 gap-y-2">
               <div className="min-w-0 flex-1">
                 <button
                   type="button"
@@ -152,7 +152,7 @@ export function TourOptionWorkspace({
                 {persistLabel ?? ''}
               </p>
             </div>
-            <div className="mx-auto mt-2.5 w-full max-w-[56rem] lg:hidden">
+            <div className="mx-auto mt-2.5 w-full max-w-[700px] lg:hidden">
               <ListingCreationMobileStepStrip
                 items={navItems}
                 ariaLabel="Option steps"
@@ -161,12 +161,12 @@ export function TourOptionWorkspace({
             </div>
           </header>
 
-          <div className="listing-creation-option-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
-            <div className="mx-auto w-full max-w-[56rem]">{children}</div>
+          <div className="listing-creation-option-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 pb-12 sm:px-6 sm:py-6 sm:pb-16 lg:px-8">
+            <div className="mx-auto w-full max-w-[700px] text-left">{children}</div>
           </div>
 
           <div className="listing-creation-option-footer shrink-0 border-t border-[#E5E7EB] px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 lg:px-8">
-            <div className="mx-auto flex w-full max-w-[56rem] flex-col gap-1.5">
+            <div className="mx-auto flex w-full max-w-[700px] flex-col gap-1.5">
               {continueHint ? (
                 <p id={hintId} className="text-[12px] leading-snug text-[#667085]" role="status">
                   {continueHint}

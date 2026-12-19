@@ -16,6 +16,23 @@ export type OptionEditorUrlState = {
   sceneIndex: number;
 };
 
+const OPTION_SETUP_PART_KEY = 'traverion-option-setup-part-v1';
+
+export function readOptionSetupPart(): 0 | 1 {
+  if (typeof window === 'undefined') return 0;
+  return window.sessionStorage.getItem(OPTION_SETUP_PART_KEY) === '1' ? 1 : 0;
+}
+
+export function writeOptionSetupPart(part: 0 | 1): void {
+  if (typeof window === 'undefined') return;
+  window.sessionStorage.setItem(OPTION_SETUP_PART_KEY, part === 1 ? '1' : '0');
+}
+
+export function clearOptionSetupPart(): void {
+  if (typeof window === 'undefined') return;
+  window.sessionStorage.removeItem(OPTION_SETUP_PART_KEY);
+}
+
 export function readOptionEditorUrl(
   search: string = typeof window !== 'undefined' ? window.location.search : ''
 ): OptionEditorUrlState | null {

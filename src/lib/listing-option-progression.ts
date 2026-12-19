@@ -16,12 +16,17 @@ import { formatOptionWeekdays } from './booking-quote';
 import {
   bookingOptionAvailabilitySceneIssues,
   bookingOptionCapacityIssues,
+  bookingOptionIdentityIssues,
   bookingOptionMeetingIssues,
   bookingOptionPricingIssues,
   bookingOptionPricingSceneIssues,
   bookingOptionSetupIssues,
+  bookingOptionStartModeIssues,
   type OptionEndingDateState,
 } from './listing-option-validation';
+
+/** Internal Setup screens. Both stay on the Setup sidebar item. */
+export type TourOptionSetupPart = 0 | 1;
 
 export const TOUR_OPTION_SCENES = [
   { id: 'setup', label: 'Setup', question: 'What are you offering?' },
@@ -90,7 +95,15 @@ export function canContinueTourOptionScene(input: {
   sceneIndex: number;
   option: ListingBookingOption;
   ending?: OptionEndingDateState;
+  setupPart?: TourOptionSetupPart;
 }): boolean {
+  const scene = TOUR_OPTION_SCENES[clampTourOptionSceneIndex(input.sceneIndex)];
+  if (scene?.id === 'setup' && input.setupPart === 0) {
+    return bookingOptionIdentityIssues(input.option).length === 0;
+  }
+  if (scene?.id === 'setup' && input.setupPart === 1) {
+    return bookingOptionStartModeIssues(input.option).length === 0;
+  }
   return isTourOptionSceneSatisfied(input.sceneIndex, input.option, input.ending);
 }
 
@@ -99,9 +112,16 @@ export function tourOptionSceneContinueHint(input: {
   option: ListingBookingOption;
   ending?: OptionEndingDateState;
   canContinue: boolean;
+  setupPart?: TourOptionSetupPart;
 }): string | null {
   if (input.canContinue) return null;
   const scene = TOUR_OPTION_SCENES[clampTourOptionSceneIndex(input.sceneIndex)];
+  if (scene?.id === 'setup' && input.setupPart === 0) {
+    return bookingOptionIdentityIssues(input.option)[0] ?? 'Finish Setup to continue.';
+  }
+  if (scene?.id === 'setup' && input.setupPart === 1) {
+    return bookingOptionStartModeIssues(input.option)[0] ?? 'Choose a start time style to continue.';
+  }
   if (scene?.id === 'setup') return bookingOptionSetupIssues(input.option)[0] ?? 'Finish Setup to continue.';
   if (scene?.id === 'meeting') {
     return bookingOptionMeetingIssues(input.option)[0] ?? 'Finish Meeting & Pickups to continue.';

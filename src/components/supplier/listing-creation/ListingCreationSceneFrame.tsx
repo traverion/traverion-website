@@ -49,7 +49,7 @@ export function ListingCreationSceneFrame({
   const hideMode = hideProgress === true ? 'desktop' : hideProgress === false ? false : hideProgress;
   return (
     <div className={`listing-creation-scene listing-creation-scene--${direction} w-full`}>
-      <header className={compact ? 'mb-5 space-y-3' : 'mb-6 space-y-3.5 sm:mb-7 sm:space-y-4'}>
+      <header className={compact ? 'mb-6 space-y-3' : 'mb-7 space-y-4 sm:mb-8'}>
         {hideMode === 'all' ? null : hideMode === 'desktop' ? (
           <div className="lg:hidden">
             <ListingCreationSceneProgress

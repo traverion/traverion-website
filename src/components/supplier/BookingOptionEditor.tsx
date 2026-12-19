@@ -48,6 +48,7 @@ function editorWeekdayStartTimes(option: ListingBookingOption): string[][] {
 
 export type BookingOptionEditorSection =
   | 'setup'
+  | 'start_style'
   | 'meeting'
   | 'pricing'
   | 'schedule'
@@ -118,7 +119,7 @@ function Section({
   flat?: boolean;
 }) {
   if (flat) {
-    return <div className="space-y-3.5">{children}</div>;
+    return <div className="space-y-6">{children}</div>;
   }
   return (
     <section className="lc-section space-y-5 rounded-2xl px-5 py-5 sm:px-6 sm:py-6">
@@ -137,32 +138,40 @@ function ChoiceCard({
   title,
   hint,
   onClick,
+  spacious = false,
 }: {
   selected: boolean;
   title: string;
   hint: string;
   onClick: () => void;
+  spacious?: boolean;
 }) {
   return (
     <button
       type="button"
       onClick={onClick}
-      aria-pressed={selected}
-      className={`lc-choice flex w-full items-start gap-2 rounded-lg px-3 py-2.5 text-left ${
-        selected ? 'lc-choice--selected' : ''
-      }`}
+      role={spacious ? 'radio' : undefined}
+      aria-checked={spacious ? selected : undefined}
+      aria-pressed={spacious ? undefined : selected}
+      className={`lc-choice flex w-full items-start text-left ${
+        spacious ? 'min-h-[5.75rem] gap-3.5 rounded-xl px-4 py-4 sm:px-5 sm:py-5' : 'gap-2 rounded-lg px-3 py-2.5'
+      } ${selected ? 'lc-choice--selected' : ''}`}
     >
       <span
-        className={`mt-0.5 flex h-3.5 w-3.5 shrink-0 items-center justify-center rounded-full border-2 ${
-          selected ? 'border-finland bg-finland' : 'border-black/25 bg-paper'
-        }`}
+        className={`mt-0.5 flex shrink-0 items-center justify-center rounded-full border-2 ${
+          spacious ? 'h-5 w-5' : 'h-3.5 w-3.5'
+        } ${selected ? 'border-finland bg-finland' : 'border-black/25 bg-paper'}`}
         aria-hidden
       >
-        {selected ? <span className="h-1.5 w-1.5 rounded-full bg-white" /> : null}
+        {selected ? <span className={`${spacious ? 'h-2 w-2' : 'h-1.5 w-1.5'} rounded-full bg-white`} /> : null}
       </span>
       <span className="min-w-0">
-        <span className="block text-[13px] font-semibold text-ink">{title}</span>
-        {hint ? <span className="mt-0.5 block text-[11.5px] leading-snug text-ink-muted">{hint}</span> : null}
+        <span className={`block font-semibold text-ink ${spacious ? 'text-[15px]' : 'text-[13px]'}`}>{title}</span>
+        {hint ? (
+          <span className={`mt-1 block leading-relaxed text-ink-muted ${spacious ? 'text-[13px]' : 'text-[11.5px] leading-snug'}`}>
+            {hint}
+          </span>
+        ) : null}
       </span>
     </button>
   );
@@ -276,6 +285,7 @@ export default function BookingOptionEditor({
 
   const scheduleBased = Array.isArray(option.schedules);
   const showSetup = !activeSection || activeSection === 'setup';
+  const showStartStyle = !activeSection || activeSection === 'start_style';
   const showMeeting = !activeSection || activeSection === 'meeting';
   // Schedule Pricing step uses SchedulePricingEditor; option Pricing keeps charge model picker.
   const showPricing =
@@ -429,7 +439,7 @@ export default function BookingOptionEditor({
   return (
     <div
       className={`grid grid-cols-1 ${
-        guided ? 'gap-5' : 'gap-6 p-4 sm:p-5 lg:grid-cols-2 lg:gap-8'
+        guided ? 'gap-6' : 'gap-6 p-4 sm:p-5 lg:grid-cols-2 lg:gap-8'
       }`}
     >
       {showSetup ? (
@@ -478,7 +488,7 @@ export default function BookingOptionEditor({
             </div>
             <div id="supplier-listing-field-pickup" className="space-y-1.5">
               <label htmlFor="booking-option-info" className="block text-[13px] font-semibold text-ink">
-                Why choose this option *
+                Option description *
               </label>
               <textarea
                 id="booking-option-info"
@@ -487,8 +497,8 @@ export default function BookingOptionEditor({
                 onChange={(e) =>
                   onChange({ optionInfo: e.target.value.slice(0, TOUR_OPTION_INFO_MAX) })
                 }
-                rows={2}
-                className="tv-input min-h-[4.25rem] resize-y text-[15px]"
+                rows={4}
+                className="tv-input min-h-[7.5rem] resize-y text-[15px]"
                 placeholder="e.g. Hotel pickup included · English guide · max 8 guests"
                 aria-invalid={infoInvalid || undefined}
               />
@@ -544,30 +554,35 @@ export default function BookingOptionEditor({
                 </div>
               </div>
             </div>
-            <div id="supplier-listing-field-option-start-mode" className="space-y-2">
-              <p className="text-[13px] font-semibold text-ink">Start time style *</p>
-              <div className="grid grid-cols-1 gap-2 sm:grid-cols-2" role="radiogroup" aria-label="Start time style">
-                <ChoiceCard
-                  selected={option.startMode === 'fixed'}
-                  title="Fixed start time"
-                  hint="Each schedule has a clock departure."
-                  onClick={() => onChange({ startMode: 'fixed' })}
-                />
-                <ChoiceCard
-                  selected={option.startMode === 'flexible'}
-                  title="Flexible hours"
-                  hint="Operating days without a fixed clock time."
-                  onClick={() => onChange({ startMode: 'flexible' })}
-                />
-              </div>
-              {attempted && !startModeChosen ? (
-                <p className="text-[12px] text-red-600" role="alert">
-                  Choose fixed start time or flexible operating hours.
-                </p>
-              ) : null}
-            </div>
           </Section>
         </>
+      ) : null}
+
+      {showStartStyle ? (
+        <div id="supplier-listing-field-option-start-mode" className="space-y-3">
+          <p className="text-[13px] font-semibold text-ink">Start time style *</p>
+          <div className="flex flex-col gap-3" role="radiogroup" aria-label="Start time style">
+            <ChoiceCard
+              spacious
+              selected={option.startMode === 'fixed'}
+              title="Fixed start time"
+              hint="Each schedule has a clock departure. Guests book a specific start time."
+              onClick={() => onChange({ startMode: 'fixed' })}
+            />
+            <ChoiceCard
+              spacious
+              selected={option.startMode === 'flexible'}
+              title="Flexible hours"
+              hint="Guests book during operating hours. Schedules do not use a fixed clock time."
+              onClick={() => onChange({ startMode: 'flexible' })}
+            />
+          </div>
+          {attempted && !startModeChosen ? (
+            <p className="text-[12px] text-red-600" role="alert">
+              Choose fixed start time or flexible operating hours.
+            </p>
+          ) : null}
+        </div>
       ) : null}
 
       {showMeeting ? (

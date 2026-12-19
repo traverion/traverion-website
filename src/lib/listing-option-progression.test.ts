@@ -108,6 +108,31 @@ describe('new option forward gating', () => {
     expect(canVisitTourOptionScene({ targetIndex: 2, isNewOption: true, option: setupDone })).toBe(false);
   });
 
+  it('lets the offering screen continue before a start time style is chosen', () => {
+    const offering = option({
+      name: 'Hotel pickup',
+      duration: '6 hours',
+      optionInfo: 'Pickup included',
+      schedules: [],
+    });
+    expect(
+      canContinueTourOptionScene({ sceneIndex: 0, option: offering, setupPart: 0 })
+    ).toBe(true);
+    expect(
+      canContinueTourOptionScene({ sceneIndex: 0, option: offering, setupPart: 1 })
+    ).toBe(false);
+    expect(isTourOptionSceneSatisfied(0, offering)).toBe(false);
+    expect(canVisitTourOptionScene({ targetIndex: 1, isNewOption: true, option: offering })).toBe(false);
+    expect(
+      tourOptionSceneContinueHint({
+        sceneIndex: 0,
+        option: offering,
+        canContinue: false,
+        setupPart: 1,
+      })
+    ).toMatch(/fixed start time or flexible/i);
+  });
+
   it('requires Pricing (charge model) before Availability', () => {
     const untilMeeting = option({
       name: 'Hotel pickup',

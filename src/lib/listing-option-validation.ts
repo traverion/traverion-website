@@ -13,7 +13,8 @@ export type OptionEndingDateState = {
   hasEndingDate: boolean;
 };
 
-export function bookingOptionSetupIssues(option: ListingBookingOption): string[] {
+/** Name, description, and duration. Start time style is the next Setup screen. */
+export function bookingOptionIdentityIssues(option: ListingBookingOption): string[] {
   const msg: string[] = [];
   if (!option.name.trim()) {
     msg.push('Add an option name to continue.');
@@ -22,15 +23,23 @@ export function bookingOptionSetupIssues(option: ListingBookingOption): string[]
   if (durIssue) msg.push(durIssue);
   if (option.optionInfo.trim().length < 3) {
     msg.push(
-      `Add why travelers should choose this option (shown on the tour page) — at least 3 characters, max ${TOUR_OPTION_INFO_MAX}.`
+      `Add an option description (shown on the tour page) — at least 3 characters, max ${TOUR_OPTION_INFO_MAX}.`
     );
   } else if (option.optionInfo.length > TOUR_OPTION_INFO_MAX) {
-    msg.push(`Keep “Why choose this option” to ${TOUR_OPTION_INFO_MAX} characters or fewer.`);
-  }
-  if (option.startMode !== 'fixed' && option.startMode !== 'flexible') {
-    msg.push('Choose fixed start time or flexible operating hours.');
+    msg.push(`Keep the option description to ${TOUR_OPTION_INFO_MAX} characters or fewer.`);
   }
   return msg;
+}
+
+export function bookingOptionStartModeIssues(option: ListingBookingOption): string[] {
+  if (option.startMode !== 'fixed' && option.startMode !== 'flexible') {
+    return ['Choose fixed start time or flexible operating hours.'];
+  }
+  return [];
+}
+
+export function bookingOptionSetupIssues(option: ListingBookingOption): string[] {
+  return [...bookingOptionIdentityIssues(option), ...bookingOptionStartModeIssues(option)];
 }
 
 export function bookingOptionChargeModelIssues(option: ListingBookingOption): string[] {
@@ -225,13 +234,14 @@ export function firstBookingOptionIssueFocusId(
   option: ListingBookingOption,
   ending?: OptionEndingDateState
 ): string | null {
-  if (bookingOptionSetupIssues(option).some((line) => /name/i.test(line))) {
+  if (bookingOptionIdentityIssues(option).some((line) => /name/i.test(line))) {
     return 'supplier-listing-field-option-name';
   }
   if (getListingBookingOptionDurationIssue(option.duration)) {
     return 'supplier-listing-field-option-duration';
   }
-  if (bookingOptionSetupIssues(option).length > 0) return 'supplier-listing-field-pickup';
+  if (bookingOptionIdentityIssues(option).length > 0) return 'supplier-listing-field-pickup';
+  if (bookingOptionStartModeIssues(option).length > 0) return 'supplier-listing-field-option-start-mode';
   if (bookingOptionMeetingIssues(option).length > 0) return 'supplier-listing-field-meeting';
   if (bookingOptionPricingSceneIssues(option).length > 0) {
     return 'supplier-listing-field-option-charge-model';

@@ -64,11 +64,15 @@ import {
 } from '../../lib/listing-option-progression';
 import {
   OPTION_EDITOR_NEW_ID,
+  clearOptionSetupPart,
   optionEditorUrlId,
   readOptionEditorUrl,
+  readOptionSetupPart,
   writeOptionEditorUrl,
+  writeOptionSetupPart,
 } from '../../lib/listing-option-editor-url';
 import {
+  bookingOptionIdentityIssues,
   bookingOptionSchedulePrereqIssues,
   firstBookingOptionIssueFocusId,
   getBookingOptionValidationMessages,
@@ -1894,6 +1898,7 @@ export default function SupplierListingForm({
   const [optionModalEditingId, setOptionModalEditingId] = useState<string | null>(null);
   const [optionModalErrors, setOptionModalErrors] = useState<string[]>([]);
   const [optionSceneIdx, setOptionSceneIdx] = useState(0);
+  const [optionSetupPart, setOptionSetupPart] = useState<0 | 1>(0);
   const [optionSceneDirection, setOptionSceneDirection] = useState<ListingCreationSceneDirection>('forward');
   const [optionPendingDeleteId, setOptionPendingDeleteId] = useState<string | null>(null);
   const [optionLockHint, setOptionLockHint] = useState<string | null>(null);
@@ -2181,6 +2186,11 @@ export default function SupplierListingForm({
   useEffect(() => {
     document.querySelector('.listing-creation-content')?.scrollTo({ top: 0 });
   }, [stepIdx, tourStage, stayStage, rentalStage]);
+
+  useEffect(() => {
+    document.querySelector('.listing-creation-option-body')?.scrollTo({ top: 0 });
+    document.querySelector('.listing-creation-schedule-body')?.scrollTo({ top: 0 });
+  }, [optionSceneIdx, optionSetupPart, scheduleSceneIdx]);
 
   const setStepIdxPersisted = useCallback(
     (next: number | ((prev: number) => number)) => {
@@ -3362,6 +3372,8 @@ export default function SupplierListingForm({
     setOptionModalErrors([]);
     setOptionModalHasEndingDate(false);
     setOptionSceneIdx(0);
+    setOptionSetupPart(0);
+    clearOptionSetupPart();
     setOptionSceneDirection('forward');
     setOptionLockHint(null);
     setOptionAttempted(false);
@@ -3402,6 +3414,10 @@ export default function SupplierListingForm({
       setOptionSceneDirection(direction);
       const next = clampTourOptionSceneIndex(index);
       setOptionSceneIdx(next);
+      if (next !== 0) {
+        setOptionSetupPart(0);
+        writeOptionSetupPart(0);
+      }
       writeOptionEditorUrl(
         {
           optionId: optionEditorUrlId(draft.id, optionSessionOpenedAsCreateRef.current),
@@ -3421,6 +3437,9 @@ export default function SupplierListingForm({
     setOptionModalErrors([]);
     setOptionModalHasEndingDate(false);
     setOptionSceneIdx(0);
+    const restoredPart = historyMode === 'none' ? readOptionSetupPart() : 0;
+    setOptionSetupPart(restoredPart);
+    writeOptionSetupPart(restoredPart);
     setOptionSceneDirection('forward');
     setOptionLockHint(null);
     setOptionAttempted(false);
@@ -3447,6 +3466,9 @@ export default function SupplierListingForm({
       setOptionModalErrors([]);
       setOptionModalHasEndingDate(opt.availabilityDateTo.trim().length > 0);
       setOptionSceneIdx(sceneIndex);
+      const restoredPart = sceneIndex === 0 && historyMode === 'none' ? readOptionSetupPart() : 0;
+      setOptionSetupPart(restoredPart);
+      writeOptionSetupPart(restoredPart);
       setOptionSceneDirection('forward');
       setOptionLockHint(null);
       setOptionAttempted(false);
@@ -3458,16 +3480,6 @@ export default function SupplierListingForm({
     },
     [form.bookingOptions]
   );
-
-  const patchOptionDraft = useCallback((patch: Partial<ListingBookingOption>) => {
-    setOptionModalDraft((d) => {
-      if (!d) return d;
-      return normalizeListingBookingOption(
-        { ...(d as unknown as Record<string, unknown>), ...patch } as Record<string, unknown>,
-        d.id
-      );
-    });
-  }, []);
 
   const persistOptionDraftToForm = useCallback(
     (draft: ListingBookingOption) => {
@@ -3482,9 +3494,27 @@ export default function SupplierListingForm({
       );
       setForm((f) => ({ ...f, bookingOptions: upsertBookingOption(f.bookingOptions, normalized) }));
       setOptionModalEditingId(normalized.id);
+      if (optionSessionOpenedAsCreateRef.current) {
+        writeOptionEditorUrl({ optionId: normalized.id, sceneIndex: optionSceneIdx }, 'replace');
+      }
       return normalized;
     },
-    []
+    [optionSceneIdx]
+  );
+
+  const patchOptionDraft = useCallback(
+    (patch: Partial<ListingBookingOption>) => {
+      if (!optionModalDraft) return;
+      const next = normalizeListingBookingOption(
+        { ...(optionModalDraft as unknown as Record<string, unknown>), ...patch } as Record<string, unknown>,
+        optionModalDraft.id
+      );
+      setOptionModalDraft(next);
+      if (patch.startMode === 'fixed' || patch.startMode === 'flexible') {
+        persistOptionDraftToForm(next);
+      }
+    },
+    [optionModalDraft, persistOptionDraftToForm]
   );
 
   const saveOptionModal = useCallback(() => {
@@ -3521,6 +3551,7 @@ export default function SupplierListingForm({
       sceneIndex: optionSceneIdx,
       option: optionModalDraft,
       ending,
+      setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
     });
     if (!canContinue) {
       setOptionAttempted(true);
@@ -3529,6 +3560,7 @@ export default function SupplierListingForm({
         option: optionModalDraft,
         ending,
         canContinue: false,
+        setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
       });
       setOptionLockHint(hint);
       focusListingField(firstBookingOptionIssueFocusId(optionModalDraft, ending));
@@ -3538,11 +3570,22 @@ export default function SupplierListingForm({
     setOptionLockHint(null);
     setOptionAttempted(false);
     setOptionModalErrors([]);
+    if (optionSceneIdx === 0 && optionSetupPart === 0) {
+      setOptionSetupPart(1);
+      writeOptionSetupPart(1);
+      setOptionSceneDirection('forward');
+      return;
+    }
+    if (optionSceneIdx === 0) {
+      setOptionSetupPart(0);
+      writeOptionSetupPart(0);
+    }
     setOptionSceneIdxPersisted(nextTourOptionScene(optionSceneIdx), 'forward');
   }, [
     optionModalDraft,
     optionEndingState,
     optionSceneIdx,
+    optionSetupPart,
     persistOptionDraftToForm,
     setOptionSceneIdxPersisted,
   ]);
@@ -3600,13 +3643,18 @@ export default function SupplierListingForm({
       // Go to Setup and keep the reason visible (setOptionSceneIdxPersisted would clear the hint).
       setOptionSceneDirection('back');
       setOptionSceneIdx(0);
+      const startPart = bookingOptionIdentityIssues(optionModalDraft).length > 0 ? 0 : 1;
+      setOptionSetupPart(startPart);
+      writeOptionSetupPart(startPart);
       setOptionLockHint(scheduleBlockedExplanation(prereq));
       setOptionAttempted(true);
       window.setTimeout(() => {
         focusListingField(
-          optionModalDraft.chargeModel !== 'per_person' && optionModalDraft.chargeModel !== 'flat_group'
-            ? 'supplier-listing-field-option-charge-model'
-            : 'supplier-listing-field-option-start-mode'
+          startPart === 0
+            ? firstBookingOptionIssueFocusId(optionModalDraft, optionEndingState())
+            : optionModalDraft.startMode !== 'fixed' && optionModalDraft.startMode !== 'flexible'
+              ? 'supplier-listing-field-option-start-mode'
+              : 'supplier-listing-field-option-charge-model'
         );
       }, 80);
       return;
@@ -4099,7 +4147,10 @@ export default function SupplierListingForm({
         if (!optionModalOpenRef.current || !optionSessionOpenedAsCreateRef.current) {
           openOptionModalCreateRef.current('none');
         } else {
-          setOptionSceneIdx(clampTourOptionSceneIndex(state.sceneIndex));
+          const nextScene = clampTourOptionSceneIndex(state.sceneIndex);
+          setOptionSceneIdx(nextScene);
+          const restoredPart = nextScene === 0 ? readOptionSetupPart() : 0;
+          setOptionSetupPart(restoredPart);
         }
         return;
       }
@@ -4122,7 +4173,9 @@ export default function SupplierListingForm({
             sceneIndex: optionSceneIdx,
             option: optionModalDraft,
             ending: optionEnding,
+            setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
           }),
+          setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
         })
       : null;
 
@@ -6410,7 +6463,14 @@ export default function SupplierListingForm({
             continueLabel={
               optionSceneIdx < TOUR_OPTION_SCENE_COUNT - 1 ? 'Continue' : 'Finish option'
             }
-            continueDisabled={draftCloseBusy || submitting}
+            continueDisabled={
+              draftCloseBusy ||
+              submitting ||
+              (optionSceneIdx === 0 &&
+                optionSetupPart === 1 &&
+                optionModalDraft.startMode !== 'fixed' &&
+                optionModalDraft.startMode !== 'flexible')
+            }
             saveDraftDisabled={draftCloseBusy || submitting}
             navItems={tourOptionContextNavItems(optionSceneIdx, {
               isNewOption: optionSessionOpenedAsCreateRef.current,
@@ -6420,12 +6480,30 @@ export default function SupplierListingForm({
             onSelectNavId={(id) => {
               const index = TOUR_OPTION_SCENES.findIndex((s) => s.id === id);
               if (index < 0) return;
+              if (index === 0) {
+                setOptionSetupPart(0);
+                writeOptionSetupPart(0);
+              }
               setOptionSceneIdxPersisted(index, index >= optionSceneIdx ? 'forward' : 'back');
             }}
             onBackToOptions={saveOptionAsDraft}
             onPreviousScene={
-              optionSceneIdx > 0
-                ? () => setOptionSceneIdxPersisted(previousTourOptionScene(optionSceneIdx), 'back')
+              optionSceneIdx > 0 || optionSetupPart === 1
+                ? () => {
+                    if (optionSceneIdx === 0 && optionSetupPart === 1) {
+                      setOptionSetupPart(0);
+                      writeOptionSetupPart(0);
+                      setOptionSceneDirection('back');
+                      setOptionAttempted(false);
+                      setOptionLockHint(null);
+                      return;
+                    }
+                    if (optionSceneIdx === 1) {
+                      setOptionSetupPart(1);
+                      writeOptionSetupPart(1);
+                    }
+                    setOptionSceneIdxPersisted(previousTourOptionScene(optionSceneIdx), 'back');
+                  }
                 : null
             }
             onClose={saveOptionAsDraft}
@@ -6454,6 +6532,7 @@ export default function SupplierListingForm({
             <TourOptionGuidedScenes
               option={optionModalDraft}
               sceneIndex={optionSceneIdx}
+              setupPart={optionSetupPart}
               direction={optionSceneDirection}
               currencyLabel={listingCurrency}
               hasEndingDate={optionModalHasEndingDate}

@@ -2881,7 +2881,7 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
 .listing-creation-column .listing-creation-section {
   display: flex;
   flex-direction: column;
-  gap: 1.75rem;
+  gap: 2rem;
 }
 
 .listing-creation-column .tv-input {
@@ -3314,17 +3314,33 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   letter-spacing: -0.02em;
 }
 
-.listing-creation-content .space-y-8 {
+.listing-creation-content .space-y-8,
+.listing-creation-option-body .space-y-8,
+.listing-creation-schedule-body .space-y-8 {
+  row-gap: 2rem;
+}
+
+.listing-creation-content .space-y-6,
+.listing-creation-option-body .space-y-6,
+.listing-creation-schedule-body .space-y-6 {
+  row-gap: 1.5rem;
+}
+
+.listing-creation-column .space-y-4,
+.listing-creation-option-body .space-y-4,
+.listing-creation-schedule-body .space-y-4 {
   row-gap: 1.35rem;
 }
 
-.listing-creation-content .space-y-6 {
-  row-gap: 1.1rem;
+.listing-creation-column .space-y-5,
+.listing-creation-option-body .space-y-5,
+.listing-creation-schedule-body .space-y-5 {
+  row-gap: 1.5rem;
 }
 
 .listing-creation-content .mb-8,
 .listing-creation-content .sm\:mb-10 {
-  margin-bottom: 1.35rem;
+  margin-bottom: 2rem;
 }
 
 .listing-creation-content p.text-ink-muted {
@@ -21350,7 +21366,13 @@ details:not([open]) > :not(summary) {
 }
 
 .listing-creation-workspace:has(.rental-creator) .listing-creation-content {
-  padding-bottom: 6.5rem;
+  padding-bottom: 3rem;
+}
+
+@media (min-width: 640px) {
+  .listing-creation-workspace:has(.rental-creator) .listing-creation-content {
+    padding-bottom: 4rem;
+  }
 }
 
 .rental-creator .stay-title {

@@ -14,7 +14,7 @@ import type { VerifiedDestination } from '../../../lib/destination-place';
 
 /** Short support under the scene question — keep empty when fields are self-explanatory. */
 const SUPPORT: Record<TourOptionSceneId, string> = {
-  setup: '',
+  setup: 'Setup · 1 of 2',
   meeting: '',
   pricing: 'Set how guests are charged and max travelers per start time. Schedules set price and booking size.',
   availability: '',
@@ -24,6 +24,7 @@ const SUPPORT: Record<TourOptionSceneId, string> = {
 export function TourOptionGuidedScenes({
   option,
   sceneIndex,
+  setupPart = 0,
   direction,
   currencyLabel,
   hasEndingDate,
@@ -51,6 +52,8 @@ export function TourOptionGuidedScenes({
 }: {
   option: ListingBookingOption;
   sceneIndex: number;
+  /** Setup only: 0 offering fields, 1 start time style. Sidebar stays on Setup. */
+  setupPart?: 0 | 1;
   direction: ListingCreationSceneDirection;
   currencyLabel: string;
   hasEndingDate: boolean;
@@ -81,15 +84,19 @@ export function TourOptionGuidedScenes({
   const scene = TOUR_OPTION_SCENES[sceneIndex] ?? TOUR_OPTION_SCENES[0];
   const headingId = 'tour-option-scene-heading';
 
+  const onStartStyle = scene.id === 'setup' && setupPart === 1;
+  const question = onStartStyle ? 'When does your experience start?' : scene.question;
+  const support = scene.id === 'setup' ? (onStartStyle ? 'Setup · 2 of 2' : 'Setup · 1 of 2') : SUPPORT[scene.id];
+
   useEffect(() => {
     headingRef.current?.focus();
-  }, [sceneIndex]);
+  }, [sceneIndex, setupPart]);
 
   return (
     <ListingCreationSceneFrame
-      key={scene.id}
-      question={scene.question}
-      support={SUPPORT[scene.id]}
+      key={`${scene.id}-${setupPart}`}
+      question={question}
+      support={support}
       sceneIndex={sceneIndex}
       sceneTotal={TOUR_OPTION_SCENE_COUNT}
       sceneLabels={TOUR_OPTION_SCENES.map((item) => item.label)}
@@ -139,7 +146,13 @@ export function TourOptionGuidedScenes({
           hasEndingDate={hasEndingDate}
           onHasEndingDateChange={onHasEndingDateChange}
           onChange={onChange}
-          activeSection={scene.id === 'setup' || scene.id === 'meeting' || scene.id === 'pricing' ? scene.id : 'setup'}
+          activeSection={
+            onStartStyle
+              ? 'start_style'
+              : scene.id === 'setup' || scene.id === 'meeting' || scene.id === 'pricing'
+                ? scene.id
+                : 'setup'
+          }
           attempted={attempted}
           tourDestination={tourDestination}
         />

@@ -82,6 +82,21 @@ describe('tour option creation overhaul (source contracts)', () => {
     expect(progression).not.toMatch(/id: 'review'/);
   });
 
+  it('keeps start time style inside Setup as a second screen', () => {
+    const guided = read('TourOptionGuidedScenes.tsx');
+    const editor = readFileSync(resolve(__dirname, '../BookingOptionEditor.tsx'), 'utf8');
+    const form = readFileSync(resolve(__dirname, '../../../pages/supplier/SupplierListingForm.tsx'), 'utf8');
+    expect(guided).toContain('When does your experience start?');
+    expect(guided).toContain("activeSection");
+    expect(guided).toContain("'start_style'");
+    expect(editor).toContain('Fixed start time');
+    expect(editor).toContain('Flexible hours');
+    expect(editor).toContain('flex flex-col gap-3');
+    expect(editor).toContain('Option description *');
+    expect(form).toContain('optionSetupPart');
+    expect(form).toContain('listing-creation-option-body');
+  });
+
   it('Escape on the option sheet saves as draft instead of discarding', () => {
     const form = readFileSync(resolve(__dirname, '../../../pages/supplier/SupplierListingForm.tsx'), 'utf8');
     expect(form).toContain('saveOptionAsDraftRef');
@@ -215,7 +230,7 @@ describe('tour option creation overhaul (source contracts)', () => {
     const editor = readFileSync(resolve(__dirname, '../BookingOptionEditor.tsx'), 'utf8');
     const guided = read('TourOptionGuidedScenes.tsx');
     expect(editor).toContain('flat={guided}');
-    expect(editor).toMatch(/if \(flat\) \{\s*return <div className="space-y-3\.5">\{children\}<\/div>;/);
+    expect(editor).toMatch(/if \(flat\) \{\s*return <div className="space-y-6">\{children\}<\/div>;/);
     expect(guided).toContain(
       "pricing: 'Set how guests are charged and max travelers per start time. Schedules set price and booking size.'"
     );
