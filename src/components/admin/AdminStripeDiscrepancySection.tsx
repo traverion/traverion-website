@@ -12,18 +12,40 @@ type Finding = {
   created_at: string;
 };
 
+type ProcessingFee = {
+  booking_id: string;
+  currency: string;
+  stripe_fee_minor: number;
+  commission_minor: number;
+  platform_revenue_after_fee_minor: number;
+};
+
+type Comparison = {
+  ok?: boolean;
+  error?: string;
+  pending?: boolean;
+  feeMinor?: number | null;
+  commissionMinor?: number;
+  supplierMinor?: number;
+  platformRevenueAfterFeeMinor?: number | null;
+  amountMinor?: number | null;
+};
+
 type LoadResult = {
   installed?: boolean;
   findings?: Finding[];
+  processingFees?: ProcessingFee[];
+  comparison?: Comparison | null;
   note?: string;
   error?: string;
 };
 
 export default function AdminStripeDiscrepancySection() {
   const [loading, setLoading] = useState(false);
+  const [bookingId, setBookingId] = useState('');
   const [result, setResult] = useState<LoadResult | null>(null);
 
-  const load = async () => {
+  const load = async (compare: boolean) => {
     setLoading(true);
     try {
       if (!supabase) {
@@ -40,7 +62,7 @@ export default function AdminStripeDiscrepancySection() {
         return;
       }
       const { data, error } = await supabase.functions.invoke<LoadResult>('admin-stripe-reconcile', {
-        body: { action: 'list' },
+        body: compare && bookingId.trim() ? { bookingId: bookingId.trim() } : { action: 'list' },
         headers: { Authorization: `Bearer ${token}` },
       });
       if (error || !data) {
@@ -76,12 +98,43 @@ export default function AdminStripeDiscrepancySection() {
             An open discrepancy keeps that booking out of settlement. This does not move money.
           </p>
         </div>
-        <button type="button" onClick={() => void load()} disabled={loading} className="tv-btn-ghost text-sm">
+        <button type="button" onClick={() => void load(false)} disabled={loading} className="tv-btn-ghost text-sm">
           {loading ? 'Loading' : 'Load'}
+        </button>
+      </div>
+      <div className="mb-3 flex flex-wrap items-center gap-2">
+        <input
+          value={bookingId}
+          onChange={(event) => setBookingId(event.target.value)}
+          placeholder="Booking id"
+          className="tv-input min-w-[16rem] flex-1 text-sm"
+          aria-label="Booking id to compare"
+        />
+        <button type="button" onClick={() => void load(true)} disabled={loading || !bookingId.trim()} className="tv-btn-ghost text-sm">
+          Compare booking
         </button>
       </div>
       {result?.note ? <p className="text-sm text-ink-muted">{result.note}</p> : null}
       {result?.error ? <p className="text-sm text-ink">{result.error}</p> : null}
+      {result?.comparison ? (
+        <p className="mt-2 text-sm text-ink">
+          {result.comparison.error
+            ? result.comparison.error
+            : result.comparison.pending
+              ? 'Stripe fee is not available yet. Supplier earnings were not changed.'
+              : `Gross ${result.comparison.amountMinor ?? '—'} · commission ${result.comparison.commissionMinor ?? '—'} · supplier ${result.comparison.supplierMinor ?? '—'} · fee ${result.comparison.feeMinor ?? '—'} · platform after fee ${result.comparison.platformRevenueAfterFeeMinor ?? '—'}`}
+        </p>
+      ) : null}
+      {(result?.processingFees ?? []).length > 0 ? (
+        <ul className="mt-3 space-y-2">
+          {(result?.processingFees ?? []).map((row) => (
+            <li key={row.booking_id} className="rounded-lg border border-black/[0.08] px-3 py-2 text-sm">
+              <span className="font-medium text-ink">Fee {row.stripe_fee_minor}</span>
+              <span className="text-ink-muted"> · commission {row.commission_minor} · platform after fee {row.platform_revenue_after_fee_minor} · {row.currency} · booking {row.booking_id}</span>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {findings.length > 0 ? (
         <ul className="mt-3 space-y-2">
           {findings.map((row) => (

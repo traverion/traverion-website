@@ -1,5 +1,5 @@
 /**
- * Compare a staging test payment with the booking ledger and list open discrepancies.
+ * Compare a Stripe payment with the booking ledger and list open discrepancies.
  * A service-role caller may run the comparison. A staff caller must be the sole admin.
  * This function does not charge, refund, transfer, or pay out.
  */
@@ -41,9 +41,11 @@ serve(async (req) => {
     supabaseUrl: url,
     anonKey: Deno.env.get('SUPABASE_ANON_KEY'),
   });
+  let actorId: string | null = null;
   if (!serviceRole) {
     const { data: userData, error: userError } = await admin.auth.getUser(jwt);
     if (userError || !userData.user) return json({ error: 'Unauthorized' }, 401);
+    actorId = userData.user.id;
     if (userData.user.app_metadata?.role !== 'admin') {
       return json({ error: 'Forbidden: Traverion admin role required.' }, 403);
     }
@@ -63,6 +65,25 @@ serve(async (req) => {
   let comparison: Record<string, unknown> | null = null;
   if (bookingId) {
     comparison = await compareBookingToStripe(admin, bookingId);
+    const audited = await admin.from('financial_audit_log').insert({
+      actor_id: actorId,
+      action: 'stripe_reconcile_compare',
+      booking_id: comparison.error === 'booking_not_found' ? null : bookingId,
+      amount_minor: typeof comparison.amountMinor === 'number' ? comparison.amountMinor : null,
+      currency: typeof comparison.currency === 'string' ? comparison.currency : null,
+      reason: 'read_only_compare',
+      provider_ref: typeof comparison.paymentIntentId === 'string' ? comparison.paymentIntentId : null,
+      after_state: {
+        ok: comparison.ok ?? null,
+        pending: comparison.pending ?? null,
+        feePending: comparison.feePending ?? null,
+        codes: comparison.codes ?? [],
+        error: comparison.error ?? null,
+        livemode: comparison.livemode ?? null,
+        requestedBookingId: bookingId,
+      },
+    });
+    if (audited.error) return json({ error: 'Audit log was not recorded.' }, 500);
   }
 
   const { data, error } = await admin
@@ -85,21 +106,33 @@ serve(async (req) => {
     return json({ error: 'Could not load Stripe discrepancies.' }, 500);
   }
 
+  const fees = await admin
+    .from('booking_stripe_processing_fees')
+    .select('booking_id, currency, stripe_fee_minor, commission_minor, platform_revenue_after_fee_minor, recorded_at')
+    .order('recorded_at', { ascending: false })
+    .limit(100);
+
   return json({
     installed: true,
     findings: data ?? [],
     comparison,
-    note: 'An unresolved discrepancy blocks that booking from settlement. This view does not move money.',
+    processingFees: fees.error ? [] : (fees.data ?? []),
+    note: 'An unresolved discrepancy blocks that booking from settlement. This view does not move money. Stripe fees are recorded separately and are not deducted from supplier earnings.',
   });
 });
 
 async function compareBookingToStripe(admin: SupabaseClient, bookingId: string): Promise<Record<string, unknown>> {
   const stripeKey = (Deno.env.get('STRIPE_SECRET_KEY') ?? '').trim();
   const projectUrl = Deno.env.get('SUPABASE_URL') ?? '';
-  if (projectUrl.includes('xcopqllkulxfkpunetbc') || stripeKey.startsWith('sk_live_')) {
-    return { ok: false, error: 'refusing live reconciliation' };
+  const liveKey = stripeKey.startsWith('sk_live_');
+  const testKey = stripeKey.startsWith('sk_test_');
+  if (!liveKey && !testKey) return { ok: false, error: 'Stripe key is not configured' };
+  if (projectUrl.includes('xcopqllkulxfkpunetbc') && !liveKey) {
+    return { ok: false, error: 'production reconciliation requires the live Stripe key' };
   }
-  if (!stripeKey.startsWith('sk_test_')) return { ok: false, error: 'Stripe test key is not configured' };
+  if (projectUrl.includes('gedktutbpfwnstcbffsc') && !testKey) {
+    return { ok: false, error: 'staging reconciliation requires the test Stripe key' };
+  }
 
   const { data: booking } = await admin
     .from('bookings')
@@ -116,15 +149,20 @@ async function compareBookingToStripe(admin: SupabaseClient, bookingId: string):
     .eq('booking_id', bookingId)
     .maybeSingle();
   if (!snapshot) return { pending: true, reason: 'snapshot_not_ready' };
+  const { data: storedFee } = await admin
+    .from('booking_stripe_processing_fees')
+    .select('stripe_fee_minor')
+    .eq('booking_id', bookingId)
+    .maybeSingle();
 
   const intentRes = await fetch(
     `https://api.stripe.com/v1/payment_intents/${encodeURIComponent(paymentIntentId)}?expand[]=latest_charge.balance_transaction`,
     { headers: { Authorization: `Bearer ${stripeKey}` } },
   );
   const intent = await intentRes.json();
-  if (!intentRes.ok || intent.livemode === true) {
-    return { ok: false, error: intent.livemode ? 'refusing live payment' : 'stripe_payment_unavailable' };
-  }
+  if (!intentRes.ok) return { ok: false, error: 'stripe_payment_unavailable' };
+  if (intent.livemode === true && !liveKey) return { ok: false, error: 'refusing live payment on a test key' };
+  if (intent.livemode !== true && liveKey) return { ok: false, error: 'refusing test payment on a live key' };
   const charge = intent.latest_charge && typeof intent.latest_charge === 'object' ? intent.latest_charge : null;
   const balance = charge?.balance_transaction && typeof charge.balance_transaction === 'object'
     ? charge.balance_transaction
@@ -149,7 +187,7 @@ async function compareBookingToStripe(admin: SupabaseClient, bookingId: string):
       commissionMinor: Number(snapshot.remaining_commission_minor ?? 0),
       supplierMinor: Number(snapshot.remaining_supplier_minor ?? 0),
       commissionBps: snapshot.commission_bps == null ? null : Number(snapshot.commission_bps),
-      feeMinor: null,
+      feeMinor: storedFee?.stripe_fee_minor == null ? null : Number(storedFee.stripe_fee_minor),
       transferAmountMinor: null,
       reversalAmountMinor: null,
     },
@@ -166,7 +204,7 @@ async function compareBookingToStripe(admin: SupabaseClient, bookingId: string):
     const inserted = await admin.from('booking_stripe_reconcile_findings').insert({
       booking_id: bookingId,
       code,
-      detail: 'Stripe test-mode comparison',
+      detail: liveKey ? 'Stripe live comparison' : 'Stripe test-mode comparison',
       stripe_amount_minor: code === 'refund_amount_mismatch' ? refunded : Number(intent.amount ?? 0),
       traverion_amount_minor: Number(snapshot.remaining_gross_minor ?? 0),
     });
@@ -184,6 +222,22 @@ async function compareBookingToStripe(admin: SupabaseClient, bookingId: string):
       .is('resolved_at', null);
   }
 
+  const commissionMinor = Number(snapshot.remaining_commission_minor ?? 0);
+  const platformRevenueAfterFeeMinor = feeMinor == null ? null : commissionMinor - feeMinor;
+  if (feeMinor != null && platformRevenueAfterFeeMinor != null) {
+    const recorded = await admin.from('booking_stripe_processing_fees').upsert({
+      booking_id: bookingId,
+      currency: String(intent.currency ?? snapshot.currency ?? ''),
+      stripe_fee_minor: feeMinor,
+      commission_minor: commissionMinor,
+      platform_revenue_after_fee_minor: platformRevenueAfterFeeMinor,
+      recorded_at: new Date().toISOString(),
+    });
+    if (recorded.error && !/does not exist|schema cache/i.test(recorded.error.message)) {
+      return { ok: false, error: 'fee_not_recorded', codes: compared.codes, feeMinor };
+    }
+  }
+
   return {
     ok: compared.ok,
     codes: compared.codes,
@@ -193,7 +247,11 @@ async function compareBookingToStripe(admin: SupabaseClient, bookingId: string):
     amountMinor: intent.amount ?? null,
     refundedMinor: refunded,
     feeMinor,
-    livemode: false,
-    pending: false,
+    commissionMinor,
+    supplierMinor: Number(snapshot.remaining_supplier_minor ?? 0),
+    platformRevenueAfterFeeMinor,
+    feePending: feeMinor == null,
+    livemode: intent.livemode === true,
+    pending: feeMinor == null,
   };
 }
