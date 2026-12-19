@@ -2864,6 +2864,35 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   background: var(--lc-paper);
 }
 
+.listing-creation-column {
+  width: 100%;
+  max-width: 700px;
+  margin-inline: auto;
+  text-align: left;
+}
+
+.listing-creation-column .stay-lede,
+.listing-creation-column .stay-help,
+.listing-creation-column .rental-creator .stay-lede {
+  max-width: none;
+}
+
+.listing-creation-section + .listing-creation-section,
+.listing-creation-column .listing-creation-section {
+  display: flex;
+  flex-direction: column;
+  gap: 1.75rem;
+}
+
+.listing-creation-column .tv-input {
+  min-height: 2.875rem;
+}
+
+.listing-creation-column .stay-panel,
+.listing-creation-column .rental-cancel-card {
+  box-shadow: none;
+}
+
 .listing-creation-footer {
   position: sticky;
   bottom: 0;
@@ -18708,7 +18737,7 @@ details:not([open]) > :not(summary) {
   font-size: 0.8125rem;
   line-height: 1.5;
   color: var(--tv-brand-muted, #5a6472);
-  max-width: 40rem;
+  max-width: none;
 }
 
 .stay-creator .stay-field > span {
@@ -20505,7 +20534,7 @@ details:not([open]) > :not(summary) {
 
 .rental-creator .stay-lede {
   margin-top: 0.4rem;
-  max-width: 36rem;
+  max-width: none;
   font-size: 0.9375rem;
   line-height: 1.45;
 }

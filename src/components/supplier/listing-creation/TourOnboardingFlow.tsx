@@ -58,9 +58,6 @@ export default function TourOnboardingFlow(props: TourOnboardingFlowProps) {
   const basicsScene = tourBasicsSceneIndexForScreen(id);
   const infoScene = tourInformationSceneIndexForScreen(id);
 
-  const wide =
-    id === 'options' || id === 'photos' || id === 'preview' || id === 'experience';
-
   const showBackToPreview =
     props.returnStage != null &&
     props.stage !== props.returnStage &&
@@ -102,10 +99,10 @@ export default function TourOnboardingFlow(props: TourOnboardingFlowProps) {
         showPhoneRequired
       />
     );
-  } else if (id === 'experience') {
+  } else if (id === 'experience' || id === 'included') {
     body = (
-      <div className="tour-onboarding-experience space-y-3">
-        <header className="mb-5 max-w-[40rem] space-y-2 sm:mb-6">
+      <div className="tour-onboarding-experience space-y-6">
+        <header className="space-y-2">
           <p className="text-[12px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
             {screen.group} · {screen.part}
           </p>
@@ -122,10 +119,7 @@ export default function TourOnboardingFlow(props: TourOnboardingFlowProps) {
   }
 
   return (
-    <div
-      className={`tour-creator stay-creator mx-auto w-full ${wide ? 'max-w-[72rem]' : 'max-w-[52rem]'}`}
-      data-tour-screen={id}
-    >
+    <div className="tour-creator stay-creator w-full" data-tour-screen={id}>
       {showBackToPreview ? (
         <button
           type="button"

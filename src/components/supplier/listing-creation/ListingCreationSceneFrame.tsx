@@ -73,7 +73,7 @@ export function ListingCreationSceneFrame({
             onSelect={onSelectScene}
           />
         )}
-        <div className={compact ? 'max-w-[56rem]' : 'max-w-[40rem]'}>
+        <div className="w-full">
           <h3
             ref={headingRef}
             id={headingId}
@@ -90,8 +90,8 @@ export function ListingCreationSceneFrame({
             <p
               className={
                 compact
-                  ? 'mt-1.5 max-w-lg text-[13px] leading-snug text-ink-muted'
-                  : 'mt-2 max-w-lg text-[14px] leading-relaxed text-ink-muted sm:text-[15px]'
+                  ? 'mt-1.5 text-[13px] leading-snug text-ink-muted'
+                  : 'mt-2 text-[14px] leading-relaxed text-ink-muted sm:text-[15px]'
               }
             >
               {support}

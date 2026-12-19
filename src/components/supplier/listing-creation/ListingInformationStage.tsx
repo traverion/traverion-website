@@ -203,7 +203,7 @@ export default function ListingInformationStage({
       headingId={headingId}
       hideProgress={hideProgress}
     >
-      <div className="listing-information-form max-w-[46rem] space-y-8">
+      <div className="listing-information-form w-full space-y-8">
         {scene.id === 'guest_preparation' ? (
           <>
             <div id="supplier-listing-field-know-before" className="space-y-2">

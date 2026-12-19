@@ -15,12 +15,13 @@ describe('Tour onboarding end-to-end hardening contracts', () => {
   );
   const migrateSrc = formSrc;
 
-  it('keeps the certified 10-screen order', () => {
+  it('keeps the focused screen order with description and inclusions split', () => {
     expect(TOUR_ONBOARDING_SCREENS.map((s) => s.id)).toEqual([
       'product-type',
       'location',
       'identity',
       'experience',
+      'included',
       'guest-prep',
       'suitability',
       'languages-contact',
@@ -28,7 +29,8 @@ describe('Tour onboarding end-to-end hardening contracts', () => {
       'photos',
       'preview',
     ]);
-    expect(tourScreenIndex('preview')).toBe(9);
+    expect(tourScreenIndex('preview')).toBe(10);
+    expect(formSrc).toContain("tourScreenId === 'included'");
   });
 
   it('migrates tour (and rental) focused screen keys on create → saved id', () => {

@@ -47,9 +47,16 @@ export const TOUR_ONBOARDING_SCREENS = [
   {
     id: 'experience',
     group: 'Experience',
-    part: '1 of 1',
+    part: '1 of 2',
     title: 'Describe the experience',
-    body: 'Full description, highlights, and what is included.',
+    body: 'Full description and highlights guests see on the listing.',
+  },
+  {
+    id: 'included',
+    group: 'Experience',
+    part: '2 of 2',
+    title: "What's included?",
+    body: 'List what the booking includes. Exclusions are optional.',
   },
   {
     id: 'guest-prep',
@@ -204,6 +211,12 @@ export function tourStageBlocker(
     case 'experience': {
       const desc = fullDescriptionContinueMessage(check.description);
       if (desc) return desc;
+      if (!isListingDescriptionLengthValid(check.description)) {
+        return fullDescriptionContinueMessage(check.description);
+      }
+      return null;
+    }
+    case 'included': {
       const incLines = check.includes.map((s) => s.trim()).filter(Boolean);
       const excLines = check.excludes.map((s) => s.trim()).filter(Boolean);
       if (incLines.length < TOUR_INCLUDE_MIN_REQUIRED) {
@@ -217,9 +230,6 @@ export function tourStageBlocker(
       }
       if (!areFilledListingLineItemsValid(incLines) || !areFilledListingLineItemsValid(excLines)) {
         return 'Each inclusion or exclusion must be 3–60 characters.';
-      }
-      if (!isListingDescriptionLengthValid(check.description)) {
-        return fullDescriptionContinueMessage(check.description);
       }
       return null;
     }
@@ -266,7 +276,8 @@ export function tourScreenIndexForPublishLine(line: string): number {
     return tourScreenIndex('guest-prep');
   }
   if (/requirement/.test(text)) return tourScreenIndex('suitability');
-  if (/include|exclude|full description|highlight/.test(text)) return tourScreenIndex('experience');
+  if (/inclu|exclu/.test(text)) return tourScreenIndex('included');
+  if (/full description|highlight/.test(text)) return tourScreenIndex('experience');
   if (/short description|subtitle/.test(text)) return tourScreenIndex('identity');
   if (/title/.test(text)) return tourScreenIndex('identity');
   if (/city|country|location|destination|language of this listing|listing language/.test(text)) {
@@ -289,14 +300,11 @@ export function tourScreenIndexForFocusSection(section: string | null | undefine
     return tourScreenIndex('location');
   }
   if (s === 'title' || s === 'subtitle' || s === 'identity') return tourScreenIndex('identity');
-  if (
-    s === 'description' ||
-    s === 'highlights' ||
-    s === 'includes' ||
-    s === 'excludes' ||
-    s === 'experience'
-  ) {
+  if (s === 'description' || s === 'highlights' || s === 'experience') {
     return tourScreenIndex('experience');
+  }
+  if (s === 'includes' || s === 'excludes' || s === 'included') {
+    return tourScreenIndex('included');
   }
   if (s === 'know_before' || s === 'what_to_bring' || s === 'guest_prep') {
     return tourScreenIndex('guest-prep');

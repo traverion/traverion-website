@@ -828,13 +828,9 @@ function DescriptionStage({ ctx }: { ctx: Ctx }) {
           onChange={(e) => patch({ description: clampListingDescriptionInput(e.target.value, values.description) })}
         />
       </StayField>
-      <StayHelp>
-        {length}/{MAX_LISTING_DESCRIPTION_LENGTH} · at least {MIN_LISTING_DESCRIPTION_LENGTH} characters
-        {length > 0 && length < MIN_LISTING_DESCRIPTION_LENGTH
-          ? ` (${MIN_LISTING_DESCRIPTION_LENGTH - length} more)`
-          : ''}
-        .
-      </StayHelp>
+      <p className="text-xs tabular-nums text-ink-faint">
+        {length} / {MAX_LISTING_DESCRIPTION_LENGTH}
+      </p>
       {error ? <p className="text-xs text-red-700">{error}</p> : null}
     </div>
   );
@@ -2859,24 +2855,6 @@ export default function RentalOnboardingFlow(props: Props) {
     setEditing(null);
   };
 
-  const previewWide = id === 'preview';
-  const categoryWide = id === 'basics-category';
-  const wide =
-    previewWide ||
-    categoryWide ||
-    id === 'basics-item' ||
-    id === 'basics-highlights' ||
-    id === 'photos' ||
-    id === 'hours' ||
-    id === 'options' ||
-    id === 'pickup-location' ||
-    id === 'return-location' ||
-    id === 'pickup-handover' ||
-    id === 'return-handover' ||
-    id === 'booking-rules' ||
-    id === 'requirements' ||
-    id === 'inclusions';
-
   const showBack = props.returnStage != null && props.stage !== props.returnStage;
 
   let body: ReactNode = null;
@@ -2997,9 +2975,7 @@ export default function RentalOnboardingFlow(props: Props) {
     <>
     <div
       key={props.stage}
-      className={`stay-creator rental-creator mx-auto w-full ${
-        previewWide ? 'max-w-[72rem]' : categoryWide ? 'max-w-5xl' : wide ? 'max-w-3xl' : 'max-w-xl'
-      } ${props.direction === 'back' ? 'stay-stage-back' : 'stay-stage-forward'}`}
+      className={`stay-creator rental-creator w-full ${props.direction === 'back' ? 'stay-stage-back' : 'stay-stage-forward'}`}
     >
       {id !== 'preview' ? (
         <div className="flex items-center justify-between gap-3">

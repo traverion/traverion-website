@@ -4325,7 +4325,7 @@ export default function SupplierListingForm({
     const legacyStep =
       screenId === 'product-type' || screenId === 'location' || screenId === 'identity'
         ? 0
-        : screenId === 'experience'
+        : screenId === 'experience' || screenId === 'included'
           ? 1
           : screenId === 'guest-prep' || screenId === 'suitability' || screenId === 'languages-contact'
             ? 2
@@ -5385,9 +5385,9 @@ export default function SupplierListingForm({
           )}
 
           {tourScreenId === 'experience' && (
-            <div className="max-w-2xl space-y-7">
-              <section className="space-y-3" aria-labelledby="tour-details-story">
-                <h4 id="tour-details-story" className="text-[13px] font-semibold text-ink">
+            <div className="listing-creation-section space-y-8">
+              <section className="space-y-4" aria-labelledby="tour-details-story">
+                <h4 id="tour-details-story" className="text-[15px] font-semibold text-ink">
                   Description
                 </h4>
                 <div id="supplier-listing-field-description">
@@ -5433,16 +5433,11 @@ export default function SupplierListingForm({
                     className={`mt-1 text-[12px] tabular-nums ${
                       form.description.length > MAX_DESCRIPTION_LENGTH
                         ? 'text-red-600'
-                        : 'text-ink-muted'
+                        : 'text-ink-faint'
                     }`}
                   >
                     {form.description.trim().length.toLocaleString('en-US')} /{' '}
-                    {MAX_DESCRIPTION_LENGTH.toLocaleString('en-US')} · at least{' '}
-                    {MIN_LISTING_DESCRIPTION_LENGTH.toLocaleString('en-US')} characters
-                    {form.description.trim().length > 0 &&
-                    form.description.trim().length < MIN_LISTING_DESCRIPTION_LENGTH
-                      ? ` (${MIN_LISTING_DESCRIPTION_LENGTH - form.description.trim().length} more)`
-                      : null}
+                    {MAX_DESCRIPTION_LENGTH.toLocaleString('en-US')}
                     {form.description.length > MAX_DESCRIPTION_LENGTH
                       ? ` · shorten to ${MAX_DESCRIPTION_LENGTH.toLocaleString('en-US')} to publish`
                       : null}
@@ -5457,9 +5452,9 @@ export default function SupplierListingForm({
                     </p>
                   ) : null}
                 </div>
-                <div id="supplier-listing-field-highlights" className="space-y-2">
-                  <label className="block text-[13px] font-semibold text-ink">Highlights</label>
-                  <p className="text-[12px] text-ink-muted">Up to {TOUR_HIGHLIGHT_MAX} short selling points</p>
+                <div id="supplier-listing-field-highlights" className="space-y-3 pt-2">
+                  <label className="block text-[15px] font-semibold text-ink">Highlights</label>
+                  <p className="text-[13px] text-ink-muted">Up to {TOUR_HIGHLIGHT_MAX} short selling points</p>
                   {form.highlights.map((line, index) => (
                     <div key={`highlight-${index}`}>
                       <div className="mb-1 flex items-center justify-between gap-3">
@@ -5512,9 +5507,13 @@ export default function SupplierListingForm({
                   ) : null}
                 </div>
               </section>
+            </div>
+          )}
 
-              <section className="space-y-3" aria-labelledby="tour-details-guests">
-                <h4 id="tour-details-guests" className="text-[13px] font-semibold text-ink">
+          {tourScreenId === 'included' && (
+            <div className="listing-creation-section space-y-8">
+              <section className="space-y-5" aria-labelledby="tour-details-guests">
+                <h4 id="tour-details-guests" className="sr-only">
                   What guests get
                 </h4>
                 <ProgressiveLinesEditor
@@ -5563,7 +5562,6 @@ export default function SupplierListingForm({
                   }
                 />
               </section>
-
             </div>
           )}
 

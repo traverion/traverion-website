@@ -352,7 +352,7 @@ export function ListingPreviewPublishStage({
 
   return (
     <div id="supplier-listing-field-review" className="listing-preview-publish w-full">
-      <header className="mb-4 max-w-xl sm:mb-5">
+      <header className="mb-4 w-full sm:mb-5">
         <p className="text-[12px] font-semibold uppercase tracking-[0.08em] text-[#98A2B3]">
           Traveler preview
         </p>
@@ -373,7 +373,7 @@ export function ListingPreviewPublishStage({
             />
           </section>
 
-          <section aria-label="Product identity" className="max-w-2xl">
+          <section aria-label="Product identity" className="w-full">
             <p className="flex flex-wrap items-center gap-x-2 gap-y-1 text-[13px] text-[#667085]">
               <span className="inline-flex items-center rounded-md bg-[rgba(7,59,131,0.08)] px-2 py-0.5 text-[11px] font-semibold uppercase tracking-[0.1em] text-[#073B83]">
                 {kindLabel}
@@ -419,7 +419,7 @@ export function ListingPreviewPublishStage({
           {description.trim() ? (
             <section
               aria-labelledby="preview-overview-heading"
-              className="max-w-2xl border-t border-[#E5E7EB] pt-7"
+              className="w-full border-t border-[#E5E7EB] pt-7"
             >
               <SectionTitle id="preview-overview-heading">Overview</SectionTitle>
               <div className="mt-2.5 space-y-2.5 text-[15px] leading-[1.65] text-[#17191D] [overflow-wrap:anywhere]">
@@ -436,7 +436,7 @@ export function ListingPreviewPublishStage({
           {highlights.length > 0 ? (
             <section
               aria-labelledby="preview-highlights-heading"
-              className="max-w-2xl border-t border-[#E5E7EB] pt-7"
+              className="w-full border-t border-[#E5E7EB] pt-7"
             >
               <SectionTitle id="preview-highlights-heading">{isStay ? 'Highlights' : 'Experience highlights'}</SectionTitle>
               {isStay ? null : (
@@ -462,7 +462,7 @@ export function ListingPreviewPublishStage({
           {includes.length > 0 || excludes.length > 0 ? (
             <section
               aria-label="Inclusions and exclusions"
-              className={`grid max-w-2xl gap-5 border-t border-[#E5E7EB] pt-7 ${
+              className={`grid w-full gap-5 border-t border-[#E5E7EB] pt-7 ${
                 includes.length > 0 && excludes.length > 0 ? 'sm:grid-cols-2 sm:gap-7' : ''
               }`}
             >
@@ -504,7 +504,7 @@ export function ListingPreviewPublishStage({
           ) : null}
 
           {isStay && stayFacts ? (
-            <section aria-labelledby="preview-stay-facts-heading" className="max-w-2xl border-t border-[#E5E7EB] pt-7">
+            <section aria-labelledby="preview-stay-facts-heading" className="w-full border-t border-[#E5E7EB] pt-7">
               <SectionTitle id="preview-stay-facts-heading">The stay</SectionTitle>
               <dl className="mt-3 space-y-3">
                 {stayFacts.propertyType ? (
@@ -550,7 +550,7 @@ export function ListingPreviewPublishStage({
 
           <section
             aria-labelledby="preview-important-heading"
-            className="max-w-2xl border-t border-[#E5E7EB] pt-7"
+            className="w-full border-t border-[#E5E7EB] pt-7"
           >
             <SectionTitle id="preview-important-heading">Important information</SectionTitle>
             <dl className="mt-3 space-y-3">

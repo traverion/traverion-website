@@ -13,7 +13,8 @@ describe('Information stage complete UI polish (source contracts)', () => {
 
   it('keeps Information stage title without a redundant long stage blurb', () => {
     const form = read('../../../pages/supplier/SupplierListingForm.tsx');
-    expect(form).toContain('max-w-[48rem]');
+    const workspace = read('ListingCreationWorkspace.tsx');
+    expect(workspace).toContain('ListingCreationColumn');
     expect(form).not.toContain(
       'Optional practical details — know before you go, what to bring, accessibility.'
     );

@@ -48,6 +48,7 @@ describe('tour onboarding screens', () => {
       'location',
       'identity',
       'experience',
+      'included',
       'guest-prep',
       'suitability',
       'languages-contact',
@@ -78,7 +79,9 @@ describe('tour onboarding screens', () => {
     expect(tourStageBlocker('identity', check({ subtitle: pad(99) }))).toMatch(/at least 100/i);
     expect(tourStageBlocker('identity', check())).toBeNull();
     expect(tourStageBlocker('experience', check({ description: pad(499) }))).toMatch(/at least 500/i);
-    expect(tourStageBlocker('experience', check({ includes: ['Guide'] }))).toMatch(/inclusion/i);
+    expect(tourStageBlocker('experience', check({ includes: ['Guide'] }))).toBeNull();
+    expect(tourStageBlocker('included', check({ includes: ['Guide'] }))).toMatch(/inclusion/i);
+    expect(tourStageBlocker('included', check())).toBeNull();
     expect(tourStageBlocker('guest-prep', check())).toBeNull();
     expect(tourStageBlocker('options', check({ optionsContinueReady: false }))).toMatch(/option/i);
     expect(tourStageBlocker('photos', check({ photosPublishReady: false, photoCount: 1 }))).toMatch(
@@ -92,6 +95,10 @@ describe('tour onboarding screens', () => {
     );
     expect(tourScreenIndexForPublishLine('Full description must be at least 500 characters.')).toBe(
       tourScreenIndex('experience')
+    );
+    expect(tourScreenIndexForPublishLine('Add at least 2 inclusions.')).toBe(tourScreenIndex('included'));
+    expect(tourScreenIndexForPublishLine('Each inclusion must be 3–60 characters.')).toBe(
+      tourScreenIndex('included')
     );
     expect(tourScreenIndexForPublishLine('Add at least one bookable option with meeting point')).toBe(
       tourScreenIndex('options')
@@ -110,6 +117,9 @@ describe('tour onboarding screens', () => {
   it('maps focus sections and storage keys for draft restore', () => {
     expect(tourScreenIndexForFocusSection('subtitle')).toBe(tourScreenIndex('identity'));
     expect(tourScreenIndexForFocusSection('description')).toBe(tourScreenIndex('experience'));
+    expect(tourScreenIndexForFocusSection('includes')).toBe(tourScreenIndex('included'));
+    expect(tourScreenIndexFromStorage('experience', null, null, null)).toBe(tourScreenIndex('experience'));
+    expect(tourScreenIndexFromStorage('included', null, null, null)).toBe(tourScreenIndex('included'));
     expect(tourScreenIndexForFocusSection('price')).toBe(tourScreenIndex('options'));
     expect(tourScreenIndexForFocusSection('booking_contact')).toBe(
       tourScreenIndex('languages-contact')

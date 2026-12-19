@@ -112,7 +112,7 @@ export function TourBasicsGuidedScenes({
       hideProgress={hideProgress}
     >
       {scene.id === 'product_type' ? (
-        <fieldset id="supplier-listing-field-category" className="min-w-0 max-w-2xl">
+        <fieldset id="supplier-listing-field-category" className="min-w-0 w-full">
           <legend className="sr-only">Product type</legend>
           <div className="space-y-2.5" role="radiogroup" aria-labelledby={headingId}>
             {TOUR_PRODUCT_TYPE_OPTIONS.map((opt) => {
@@ -141,12 +141,12 @@ export function TourBasicsGuidedScenes({
             })}
           </div>
           {form.experienceKind === 'transportation' ? (
-            <p className="mt-3 max-w-xl text-[13px] leading-snug text-ink-muted">
+            <p className="mt-3 text-[13px] leading-snug text-ink-muted">
               Transfers use options for vehicles, capacity, and pickup or drop-off notes. Set origin and
               destination clearly for travelers.
             </p>
           ) : form.experienceKind === 'ticket' ? (
-            <p className="mt-3 max-w-xl text-[13px] leading-snug text-ink-muted">
+            <p className="mt-3 text-[13px] leading-snug text-ink-muted">
               Admission products focus on venue and entry times. Pickup is optional — only add it if you
               actually collect guests.
             </p>
@@ -155,7 +155,7 @@ export function TourBasicsGuidedScenes({
       ) : null}
 
       {scene.id === 'location' ? (
-        <div className="max-w-xl space-y-4">
+        <div className="w-full space-y-5">
           <div id="supplier-listing-field-language">
             <label htmlFor="supplier-listing-experience-language" className="mb-1 block text-[13px] font-semibold text-ink">
               Listing language *
@@ -207,14 +207,8 @@ export function TourBasicsGuidedScenes({
       ) : null}
 
       {scene.id === 'identity' ? (
-        <div
-          className={
-            form.title.trim()
-              ? 'grid min-w-0 grid-cols-1 items-start gap-8 xl:grid-cols-[minmax(0,36rem)_minmax(14rem,18rem)] xl:gap-10'
-              : 'max-w-xl'
-          }
-        >
-          <div className="max-w-xl space-y-4">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-8">
+          <div className="w-full space-y-5">
             <div id="supplier-listing-field-title">
               <label htmlFor="supplier-listing-title" className="mb-1 block text-[13px] font-semibold text-ink">
                 Title *
@@ -249,7 +243,7 @@ export function TourBasicsGuidedScenes({
                 className={`mt-1 text-[12px] tabular-nums ${
                   form.title.length > MAX_LISTING_TITLE_LENGTH
                     ? 'text-red-600'
-                    : 'text-ink-muted'
+                    : 'text-ink-faint'
                 }`}
               >
                 {form.title.length} / {MAX_LISTING_TITLE_LENGTH}
@@ -309,13 +303,8 @@ export function TourBasicsGuidedScenes({
                     : 'e.g. Small-group evening hunt with a local guide'
                 }
               />
-              <p className="mt-1 text-[12px] tabular-nums text-ink-muted">
-                {form.subtitle.trim().length}/{TOUR_BASICS_SUBTITLE_MAX} · at least{' '}
-                {MIN_SHORT_DESCRIPTION_LENGTH} characters
-                {form.subtitle.trim().length > 0 &&
-                form.subtitle.trim().length < MIN_SHORT_DESCRIPTION_LENGTH
-                  ? ` (${MIN_SHORT_DESCRIPTION_LENGTH - form.subtitle.trim().length} more)`
-                  : null}
+              <p className="mt-1 text-[12px] tabular-nums text-ink-faint">
+                {form.subtitle.trim().length}/{TOUR_BASICS_SUBTITLE_MAX}
               </p>
               {form.subtitle.trim().length > 0 &&
               shortDescriptionContinueMessage(form.subtitle, TOUR_BASICS_SUBTITLE_MAX) ? (
@@ -325,7 +314,7 @@ export function TourBasicsGuidedScenes({
               ) : null}
             </div>
           </div>
-          <div className="xl:sticky xl:top-2 min-w-0">
+          <div className="min-w-0">
             <ListingCreationIdentityPreview
               title={form.title}
               subtitle={form.subtitle}

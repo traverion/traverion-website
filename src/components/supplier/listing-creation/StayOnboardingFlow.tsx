@@ -152,9 +152,6 @@ export default function StayOnboardingFlow(props: Props) {
   }, [props.userId]);
   const stage = STAY_ONBOARDING_SCREENS[props.stage] ?? STAY_ONBOARDING_SCREENS[0];
   const id = stage.id;
-  const previewWide = id === 'preview' || id === 'publish';
-  const mapWide = id === 'confirm';
-  const wide = id === 'photos' || id === 'room-photos' || previewWide;
   const stageTitle =
     id === 'publish' && props.listingPublished ? 'Review your listing' : stage.title;
   const stageBody =
@@ -191,7 +188,7 @@ export default function StayOnboardingFlow(props: Props) {
   }
 
   return (
-    <div className={`stay-creator mx-auto w-full ${previewWide ? 'max-w-[76rem]' : mapWide ? 'max-w-2xl' : wide ? 'max-w-3xl' : 'max-w-xl'} ${props.direction === 'back' ? 'stay-stage-back' : 'stay-stage-forward'}`}>
+    <div className={`stay-creator w-full ${props.direction === 'back' ? 'stay-stage-back' : 'stay-stage-forward'}`}>
       <div className="flex items-center justify-between gap-3">
         <div>
           <p className="stay-kicker">
@@ -722,7 +719,6 @@ function RoomsStage({
 function DescriptionStage({ values, onChange, minDescription, maxDescription, attempted }: Props) {
   const fieldRef = useRef<HTMLTextAreaElement>(null);
   const length = values.description.trim().length;
-  const short = length < minDescription;
   const error = attempted ? fullDescriptionContinueMessage(values.description) : null;
   useLayoutEffect(() => {
     const field = fieldRef.current;
@@ -753,9 +749,8 @@ function DescriptionStage({ values, onChange, minDescription, maxDescription, at
         />
       </Field>
       <StayHelp>Scroll inside the field when the text grows past the visible area. At least {minDescription} characters, up to {maxDescription}.</StayHelp>
-      <p className={`text-xs ${short || error ? 'font-semibold text-[#9f1239]' : 'text-ink-muted'}`}>
-        {length} / {maxDescription}. At least {minDescription} characters
-        {length > 0 && length < minDescription ? ` (${minDescription - length} more)` : ''}.
+      <p className={`text-xs tabular-nums ${error ? 'text-red-700' : 'text-ink-faint'}`}>
+        {length} / {maxDescription}
       </p>
       {error ? <p className="text-xs text-red-700">{error}</p> : null}
     </div>
