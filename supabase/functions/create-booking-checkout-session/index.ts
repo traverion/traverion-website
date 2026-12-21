@@ -46,10 +46,11 @@ import { buildCheckoutClaimSpecialRequests } from '../_shared/booking-notes.ts';
 import {
   notesWithoutPlaceOfStay,
   notesWithVerifiedPickup,
-  parseTravelerPickupPoint,
   pickupAreaFromOption,
   travelerPickupAllowed,
 } from '../_shared/pickup-area.ts';
+import { checkoutAttemptKey } from '../_shared/checkout-attempt-key.ts';
+import { pickupPlaceIdFromClient, verifyPickupPlace } from '../_shared/verify-traveler-pickup.ts';
 import { createCheckoutTiming } from '../_shared/checkout-initiation-timing.ts';
 import { quoteRentalCheckoutLine } from '../_shared/rental-checkout-quote.ts';
 import { rentalDraftCheckoutAllowed } from '../_shared/rental-checkout-listing-gate.ts';
@@ -1231,24 +1232,61 @@ serve(async (req) => {
       startTimeHm: startTime || null,
     });
 
-    const travelerPoint = parseTravelerPickupPoint(body.travelerPickup);
     const deferPickup = body.travelerPickupDeferred === true;
-    const pickupDecision =
+    const pickupArea =
       extrasFamily === 'stay'
-        ? { ok: true as const, address: null as string | null }
-        : travelerPickupAllowed({
+        ? null
+        : pickupAreaFromOption({
             fulfillment: optionFields.fulfillment,
-            area: pickupAreaFromOption({
-              fulfillment: optionFields.fulfillment,
-              pickupPlace: optionFields.pickupPlace,
-              pickupCenterLat: optionFields.pickupCenterLat,
-              pickupCenterLng: optionFields.pickupCenterLng,
-              pickupRadiusKm: optionFields.pickupRadiusKm,
-              pickupPlaceId: optionFields.pickupPlaceId,
-            }),
-            point: travelerPoint,
-            deferLocation: deferPickup,
+            pickupPlace: optionFields.pickupPlace,
+            pickupCenterLat: optionFields.pickupCenterLat,
+            pickupCenterLng: optionFields.pickupCenterLng,
+            pickupRadiusKm: optionFields.pickupRadiusKm,
+            pickupPlaceId: optionFields.pickupPlaceId,
           });
+    let travelerPoint: {
+      placeId: string;
+      formattedAddress: string;
+      name: string;
+      lat: number;
+      lng: number;
+    } | null = null;
+    let pickupDecision:
+      | { ok: true; address: string | null; deferred?: boolean }
+      | { ok: false; error: string };
+    if (extrasFamily === 'stay' || optionFields.fulfillment !== 'pickup') {
+      pickupDecision = { ok: true, address: null };
+    } else if (deferPickup) {
+      pickupDecision = travelerPickupAllowed({
+        fulfillment: optionFields.fulfillment,
+        area: pickupArea,
+        point: null,
+        deferLocation: true,
+      });
+    } else {
+      const placeId = pickupPlaceIdFromClient(body.travelerPickup);
+      if (!placeId) {
+        return json({ success: false, error: 'Choose a pickup location from the suggestions.' }, 400);
+      }
+      const verified = await verifyPickupPlace(placeId);
+      if (!verified.ok) {
+        return json(
+          {
+            success: false,
+            error: verified.error,
+            code: verified.unavailable ? 'pickup_verification_unavailable' : 'pickup_rejected',
+          },
+          verified.unavailable ? 503 : 400
+        );
+      }
+      travelerPoint = verified.place;
+      pickupDecision = travelerPickupAllowed({
+        fulfillment: optionFields.fulfillment,
+        area: pickupArea,
+        point: travelerPoint,
+        deferLocation: false,
+      });
+    }
     if (!pickupDecision.ok) {
       return json({ success: false, error: pickupDecision.error }, 400);
     }
@@ -1351,6 +1389,9 @@ serve(async (req) => {
       termsAcceptedAt,
     });
 
+    let preparedAttemptKey: string | null = null;
+    let ownAttemptBookingId: string | null = null;
+
     if (extrasFamily === 'stay' && checkoutDate) {
       // Phase 1540: include purchase_snapshot so snapshot-only competitors resolve 1524 ranges
       // (parity with tour occupancy select and SQL stay_booking_check_out).
@@ -1443,6 +1484,36 @@ serve(async (req) => {
         }
       }
 
+      if (!targetBookingId) {
+        preparedAttemptKey = await checkoutAttemptKey({
+          userId: user.id,
+          listingId,
+          bookingDate,
+          optionId: quote.optionId ?? '',
+          startTime: startTime || '',
+          checkOut: '',
+          guests,
+          participantMix: participantMix ?? null,
+          totalMinor: Math.round(quote.totalAmount * 100),
+          currency: quote.currency,
+          pickup: deferPickup ? 'deferred' : travelerPoint ? `place:${travelerPoint.placeId}` : 'none',
+        });
+        const ownAttempt = await admin
+          .from('bookings')
+          .select('id, hold_expires_at')
+          .eq('guest_user_id', user.id)
+          .eq('checkout_attempt_key', preparedAttemptKey)
+          .eq('payment_status', 'pending')
+          .eq('status', 'pending')
+          .maybeSingle();
+        const holdMs = ownAttempt.data?.hold_expires_at
+          ? Date.parse(String(ownAttempt.data.hold_expires_at))
+          : Number.POSITIVE_INFINITY;
+        if (!ownAttempt.error && ownAttempt.data?.id && holdMs > Date.now()) {
+          ownAttemptBookingId = String(ownAttempt.data.id);
+        }
+      }
+
       const { data: capRow } = await admin
         .from('listing_availability')
         .select('capacity')
@@ -1472,7 +1543,7 @@ serve(async (req) => {
           dayOccupiedForDual = tourCheckoutOccupiedGuests(
             tourRows ?? [],
             bookingDate,
-            targetBookingId,
+            targetBookingId || ownAttemptBookingId,
             Date.now(),
             null
           );
@@ -1493,7 +1564,7 @@ serve(async (req) => {
       const occupied = tourCheckoutOccupiedGuests(
         tourRows ?? [],
         bookingDate,
-        targetBookingId,
+        targetBookingId || ownAttemptBookingId,
         Date.now(),
         slotScoped ? startTime : null
       );
@@ -1553,7 +1624,7 @@ serve(async (req) => {
     const isStayRequestToBook =
       extrasFamily === 'stay' && stayBookingMethodFromListingExtras(listingRow.listing_extras) === 'request';
     const holdExpiresAtUnix = checkoutHoldExpiresAtUnix();
-    const holdExpiresAtIso = new Date(holdExpiresAtUnix * 1000).toISOString();
+    let holdExpiresAtIso = new Date(holdExpiresAtUnix * 1000).toISOString();
     // Phase 1522: strip client-planted machine keys (check_out:, meeting_point:, …)
     // before claim; only server-derived optionId / checkoutDate may append those lines.
     const claimSpecialRequests = buildCheckoutClaimSpecialRequests({
@@ -1604,9 +1675,26 @@ serve(async (req) => {
       }
     }
 
+    let reusedSessionId: string | null = null;
+    let checkoutClaimArgs: Record<string, unknown> | null = null;
     if (!targetBookingId) {
       const stayNights = stayColumns?.nights ?? null;
-      const claimArgs = {
+      const attemptKey =
+        preparedAttemptKey ??
+        (await checkoutAttemptKey({
+          userId: user.id,
+          listingId,
+          bookingDate,
+          optionId: quote.optionId ?? '',
+          startTime: startTime || '',
+          checkOut: stayColumns?.check_out ?? '',
+          guests,
+          participantMix: participantMix ?? null,
+          totalMinor: Math.round(totalAmount * 100),
+          currency,
+          pickup: deferPickup ? 'deferred' : travelerPoint ? `place:${travelerPoint.placeId}` : 'none',
+        }));
+      checkoutClaimArgs = {
         p_listing_id: listingId,
         p_guest_email: email,
         p_guest_name: effectiveGuestName || null,
@@ -1628,32 +1716,56 @@ serve(async (req) => {
             : null,
         p_hold_expires_at: holdExpiresAtIso,
         p_start_time: startTime || null,
+        p_attempt_key: attemptKey,
       };
-      const claimed = await admin.rpc('claim_pending_checkout_booking', claimArgs);
-      if (claimed.error) {
-        const conflict = /already booked|not enough capacity|occupied|nights are blocked|no bookable capacity/i.test(
-          claimed.error.message
-        );
-        if (conflict) return json({ success: false, error: claimed.error.message }, 409);
-        // Phase 1153: self-book from claim (146) → 403, not 500.
-        if (/cannot book your own listing|supplier account/i.test(claimed.error.message)) {
-          return json({ success: false, error: claimed.error.message }, 403);
+      for (let round = 0; round < 2; round++) {
+        const claimed = await admin.rpc('claim_checkout_attempt', checkoutClaimArgs);
+        if (claimed.error) {
+          const conflict = /already booked|not enough capacity|occupied|nights are blocked|no bookable capacity/i.test(
+            claimed.error.message
+          );
+          if (conflict) return json({ success: false, error: claimed.error.message }, 409);
+          if (/cannot book your own listing|supplier account/i.test(claimed.error.message)) {
+            return json({ success: false, error: claimed.error.message }, 403);
+          }
+          if (isMissingPostgresFunctionError(claimed.error.message)) {
+            return json(
+              { success: false, error: 'Checkout hold guard unavailable. Try again later.' },
+              500
+            );
+          }
+          return json({ success: false, error: claimed.error.message }, 500);
         }
-        const missingFn = isMissingPostgresFunctionError(claimed.error.message);
-        if (!missingFn) return json({ success: false, error: claimed.error.message }, 500);
-        // Phase 1153: claim RPC missing — fail closed (no bare insert bypass of 146).
-        return json(
-          { success: false, error: 'Checkout hold guard unavailable. Try again later.' },
-          500
-        );
-      } else {
-        const id = claimed.data as string | null;
+        const row = claimed.data as {
+          booking_id?: string;
+          reused?: boolean;
+          checkout_session_id?: string | null;
+          hold_expires_at?: string | null;
+        } | null;
+        const id = row?.booking_id ?? null;
         if (!id) return json({ success: false, error: 'Could not create booking' }, 500);
         targetBookingId = id;
+        reusedSessionId = row?.reused ? row.checkout_session_id ?? null : null;
+        if (row?.hold_expires_at) holdExpiresAtIso = new Date(row.hold_expires_at).toISOString();
+        const holdRemainingMs = Date.parse(holdExpiresAtIso) - Date.now();
+        if (row?.reused && !reusedSessionId && holdRemainingMs < 30 * 60 * 1000 && round === 0) {
+          await admin
+            .from('bookings')
+            .update({ payment_status: 'failed' })
+            .eq('id', id)
+            .eq('payment_status', 'pending');
+          holdExpiresAtIso = new Date(checkoutHoldExpiresAtUnix() * 1000).toISOString();
+          checkoutClaimArgs.p_hold_expires_at = holdExpiresAtIso;
+          reusedSessionId = null;
+          targetBookingId = null;
+          continue;
+        }
         if (startTime) {
           await admin.from('bookings').update({ start_time: startTime }).eq('id', id);
         }
+        break;
       }
+      if (!targetBookingId) return json({ success: false, error: 'Could not create booking' }, 500);
     } else {
       // Phase 1571: assert exclusive stay out from healed stayColumns (1570), not raw quote checkoutDate.
       const stayAssertOut =
@@ -1696,6 +1808,46 @@ serve(async (req) => {
 
     timing.mark('preStripeMs');
     const stripe = new Stripe(stripeSecret);
+    if (reusedSessionId) {
+      try {
+        const existing = await stripe.checkout.sessions.retrieve(reusedSessionId);
+        if (existing.status === 'open' && existing.url) {
+          return json({
+            success: true,
+            checkoutUrl: existing.url,
+            bookingId: targetBookingId,
+            idempotent: true,
+          });
+        }
+        if (existing.status === 'expired' && checkoutClaimArgs) {
+          await admin
+            .from('bookings')
+            .update({ payment_status: 'failed' })
+            .eq('id', targetBookingId)
+            .eq('payment_status', 'pending');
+          holdExpiresAtIso = new Date(checkoutHoldExpiresAtUnix() * 1000).toISOString();
+          checkoutClaimArgs.p_hold_expires_at = holdExpiresAtIso;
+          const again = await admin.rpc('claim_checkout_attempt', checkoutClaimArgs);
+          if (again.error) {
+            const conflict = /already booked|not enough capacity|occupied|nights are blocked|no bookable capacity/i.test(
+              again.error.message
+            );
+            return json({ success: false, error: again.error.message }, conflict ? 409 : 500);
+          }
+          const row = again.data as { booking_id?: string; hold_expires_at?: string | null } | null;
+          if (!row?.booking_id) return json({ success: false, error: 'Could not create booking' }, 500);
+          targetBookingId = row.booking_id;
+          if (row.hold_expires_at) holdExpiresAtIso = new Date(row.hold_expires_at).toISOString();
+        } else if (existing.status !== 'expired') {
+          return json(
+            { success: false, error: 'Payment for this booking is already in progress.' },
+            409
+          );
+        }
+      } catch {
+        return json({ success: false, error: 'Could not recover the existing checkout. Try again.' }, 500);
+      }
+    }
     const appliedDiscountId = quote.appliedDiscountId ?? null;
     if (appliedDiscountId) {
       const claimedOffer = await admin.rpc('claim_offer_redemption', {
@@ -1746,7 +1898,7 @@ serve(async (req) => {
         },
       },
       customer_email: email,
-      expires_at: holdExpiresAtUnix,
+      expires_at: Math.floor(Date.parse(holdExpiresAtIso) / 1000),
       success_url: `${publicSiteUrl}${successPath}${successPath.includes('?') ? '&' : '?'}session_id={CHECKOUT_SESSION_ID}`,
       cancel_url: `${publicSiteUrl}${appendBookingParam(cancelPath, targetBookingId)}`,
       // Cards support manual capture for Request to Book. Other methods stay on Instant only.
@@ -1785,6 +1937,8 @@ serve(async (req) => {
           ...envStamp,
         },
       },
+    }, {
+      idempotencyKey: `tour_cs_${targetBookingId}`.slice(0, 255),
     });
       timing.mark('stripeCreateMs');
     } catch {

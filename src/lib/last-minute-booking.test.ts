@@ -147,8 +147,9 @@ describe('last-minute booking window', () => {
       expect(departureHasConfirmedPaidBooking([row], { date: DATE, startTimeHm: TIME, optionId: OPTION })).toBe(false);
     }
     const liveHold = cases[1];
-    // Instant Book pending no longer occupies inventory.
-    expect(tourCheckoutOccupiedGuests([liveHold], DATE, null, now, TIME)).toBe(0);
+    // A pending checkout with a future hold occupies its seats. An expired hold does not.
+    expect(tourCheckoutOccupiedGuests([liveHold], DATE, null, now, TIME)).toBe(2);
+    expect(tourCheckoutOccupiedGuests([cases[2]], DATE, null, now, TIME)).toBe(0);
     expect(tourCheckoutOccupiedGuests([paid()], DATE, null, now, TIME)).toBe(2);
   });
 
