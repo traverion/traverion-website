@@ -9,6 +9,7 @@ import {
   Loader2,
   LogOut,
   Mail,
+  MapPinned,
   Megaphone,
   Percent,
   RefreshCw,
@@ -40,6 +41,7 @@ const AdminCommercialPanel = lazy(() => import('./AdminCommercialPanel'));
 const AdminLiveV2PilotPanel = lazy(() => import('./AdminLiveV2PilotPanel'));
 const AdminInquiriesPanel = lazy(() => import('./AdminInquiriesPanel'));
 const AdminListingsModerationPanel = lazy(() => import('./AdminListingsModerationPanel'));
+const AdminDestinationsPanel = lazy(() => import('./AdminDestinationsPanel'));
 const AdminContentReportsPanel = lazy(() => import('./AdminContentReportsPanel'));
 const AdminSupportCasesPanel = lazy(() => import('./AdminSupportCasesPanel'));
 
@@ -66,6 +68,7 @@ export type AdminTab =
   | 'suppliers'
   | 'past_verifications'
   | 'listings'
+  | 'destinations'
   | 'inquiries'
   | 'reports'
   | 'support_cases'
@@ -78,6 +81,7 @@ const NAV: NavItem[] = [
   { id: 'overview', label: 'Command center', icon: BarChart3, group: 'Ops' },
   { id: 'bookings', label: 'Bookings', icon: CalendarDays, group: 'Ops' },
   { id: 'listings', label: 'Listings', icon: ShieldOff, group: 'Ops' },
+  { id: 'destinations', label: 'Destinations', icon: MapPinned, group: 'Ops' },
   { id: 'suppliers', label: 'Verification queue', icon: ClipboardCheck, group: 'Ops' },
   { id: 'past_verifications', label: 'Past reviews', icon: History, group: 'Ops' },
   { id: 'finance', label: 'Finance', icon: Wallet, group: 'Money' },
@@ -757,6 +761,11 @@ export default function AdminShell() {
           {activeTab === 'listings' && (
             <PanelFrame title="Listings" subtitle="Moderate tours and stays — force unpublish when needed.">
               <AdminListingsModerationPanel />
+            </PanelFrame>
+          )}
+          {activeTab === 'destinations' && (
+            <PanelFrame title="Destinations" subtitle="Country, region, and city covers, descriptions, and SEO.">
+              <AdminDestinationsPanel />
             </PanelFrame>
           )}
           {activeTab === 'inquiries' && (

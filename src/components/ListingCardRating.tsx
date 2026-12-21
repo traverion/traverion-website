@@ -19,7 +19,7 @@ type Props = {
 
 /**
  * Honest ratings on cards: Supabase listings use real review aggregates when available;
- * otherwise "No reviews yet" instead of a placeholder score.
+ * otherwise "New" instead of a placeholder score.
  * Duration lives on the browse card meta line — do not duplicate it here.
  */
 export function ListingCardRating({ tour, aggregate, compact }: Props) {
@@ -42,7 +42,7 @@ export function ListingCardRating({ tour, aggregate, compact }: Props) {
           : showSeedRating
             ? `${tour.rating} out of 5 from ${tour.reviews} review${tour.reviews === 1 ? '' : 's'}`
             : knownEmpty
-              ? 'No reviews yet'
+              ? 'New'
               : undefined
       }
     >
@@ -63,7 +63,7 @@ export function ListingCardRating({ tour, aggregate, compact }: Props) {
           <span className="ml-1 text-ink-muted">({tour.reviews})</span>
         </>
       ) : knownEmpty ? (
-        <span className={`text-ink-faint ${compact ? 'max-w-[9rem] truncate' : ''}`}>No reviews yet</span>
+        <span className={`tv-browse-new ${compact ? 'max-w-[9rem] truncate' : ''}`}>New</span>
       ) : null}
     </div>
   );

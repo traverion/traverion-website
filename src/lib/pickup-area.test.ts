@@ -27,6 +27,55 @@ describe('pickup area', () => {
     ).toBeNull();
   });
 
+  it('uses the same 50 metre tolerance on the 19 km boundary', () => {
+    const area = pickupAreaFromOption({
+      fulfillment: 'pickup',
+      pickupPlace: 'Rovaniemi',
+      pickupCenterLat: rovaniemi.lat,
+      pickupCenterLng: rovaniemi.lng,
+      pickupRadiusKm: 19,
+      pickupPlaceId: 'center',
+    });
+    const northOf = (km: number) => ({ lat: rovaniemi.lat + km / 111.195, lng: rovaniemi.lng });
+    const point = (km: number, id: string) => ({
+      ...northOf(km),
+      placeId: id,
+      formattedAddress: `Point ${km} km north`,
+      name: id,
+    });
+    const insideKm = haversineKm(rovaniemi, northOf(18.9));
+    const edgeKm = haversineKm(rovaniemi, northOf(19.04));
+    const outsideKm = haversineKm(rovaniemi, northOf(19.2));
+    expect(insideKm).toBeLessThan(19);
+    expect(edgeKm).toBeGreaterThan(19);
+    expect(edgeKm).toBeLessThan(19.05);
+    expect(outsideKm).toBeGreaterThan(19.05);
+    expect(travelerPickupAllowed({ fulfillment: 'pickup', area, point: point(18.9, 'inside') }).ok).toBe(true);
+    expect(travelerPickupAllowed({ fulfillment: 'pickup', area, point: point(19.04, 'edge') }).ok).toBe(true);
+    const rejected = travelerPickupAllowed({ fulfillment: 'pickup', area, point: point(19.2, 'outside') });
+    expect(rejected.ok).toBe(false);
+    if (!rejected.ok) expect(rejected.error).toBe(PICKUP_OUTSIDE_AREA_MESSAGE);
+    const deferred = travelerPickupAllowed({
+      fulfillment: 'pickup',
+      area,
+      point: null,
+      deferLocation: true,
+    });
+    expect(deferred).toEqual({ ok: true, address: null, deferred: true });
+    const manipulated = travelerPickupAllowed({
+      fulfillment: 'pickup',
+      area,
+      point: {
+        lat: rovaniemi.lat,
+        lng: rovaniemi.lng,
+        placeId: 'fake-place',
+        formattedAddress: 'Helsinki Central, far outside the area',
+        name: 'Helsinki',
+      },
+    });
+    expect(manipulated.ok).toBe(true);
+  });
+
   it('accepts a point inside the radius and rejects one outside', () => {
     const area = pickupAreaFromOption({
       fulfillment: 'pickup',

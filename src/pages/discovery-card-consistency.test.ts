@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 describe('Consumer discovery card consistency', () => {
   it('DestinationPage uses compact browse cards and browse grid', () => {
     const src = readFileSync(resolve(__dirname, 'DestinationPage.tsx'), 'utf8');
-    expect(src).toContain('MARKETPLACE_BROWSE_GRID_CLASS');
+    expect(src).toContain('HOME_DISCOVERY_GRID_CLASS');
     expect(src).toContain('size="compact"');
     expect(src).not.toContain('size="default"');
     expect(src).toContain('destinationCoverSrc');
@@ -23,7 +23,7 @@ describe('Consumer discovery card consistency', () => {
     expect(src).toContain('Continue exploring');
     expect(src).not.toContain('Ranked from your recent browsing');
     expect(src).not.toContain('For operators');
-    expect(src).toContain('destinationCoverSrc');
+    expect(src).toContain('assignUniqueDestinationCovers');
   });
 
   it('PublicListingBrowseCard omits participant price breakdowns', () => {

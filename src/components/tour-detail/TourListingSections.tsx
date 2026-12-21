@@ -30,7 +30,27 @@ type Legal = {
   privacy_policy_text: string | null;
   terms_conditions_text: string | null;
   public_description?: string | null;
+  company_legal_name?: string | null;
+  business_address?: string | null;
 };
+
+function publicOperatorSubtitle(legal: Legal, fallback: string): string {
+  const parts: string[] = [];
+  const company = legal.company_legal_name?.trim() || '';
+  if (company && company !== legal.operatorName.trim()) parts.push(company);
+  const address = legal.business_address?.trim() || '';
+  if (address) {
+    const lines = address
+      .split(/\n/)
+      .map((line) => line.trim())
+      .filter(Boolean);
+    const postalLocality = lines
+      .map((line) => line.match(/^\d{4,6}\s+(.+)$/)?.[1]?.trim() || '')
+      .find(Boolean);
+    if (postalLocality) parts.push(postalLocality);
+  }
+  return parts.join(' · ') || fallback;
+}
 
 type Props = {
   tour: TourPackage;
@@ -75,7 +95,7 @@ export function TourOperatorBlock({
     <ListingPdpSupplierBlock
       className={sectionClass}
       heading={heading}
-      subtitle={subtitle}
+      subtitle={publicOperatorSubtitle(supplierLegal, subtitle)}
       supplier={supplierLegal}
       onOpenLegal={onOpenLegal}
       privacyNote={privacyNote}
@@ -284,7 +304,7 @@ export default function TourListingSections({
                   <p className="text-ink-muted">{pickup.multiOptionHint}</p>
                 ) : null}
                 {!pickup.multiOptionHint && pickup.modeIntro ? (
-                  <p className="font-semibold tracking-tight text-[#111827]">{pickup.modeIntro}</p>
+                  <p className="font-normal leading-relaxed text-ink">{pickup.modeIntro}</p>
                 ) : null}
                 {!pickup.multiOptionHint && pickup.place ? (
                   <div>

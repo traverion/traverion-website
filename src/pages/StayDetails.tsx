@@ -29,6 +29,7 @@ import { fetchListingOpsByIds } from '../data/supabase-listings';
 import { useAuth } from '../contexts/AuthContext';
 import { LISTING_SELF_BOOK_BLOCKED, LISTING_SELF_BOOK_CHECK_FAILED, viewerIsListingSupplierSide } from '../lib/listing-self-book';
 import { trackListingTraffic } from '../lib/listing-traffic';
+import { recordListingBrowseInterest } from '../lib/traveler-interest';
 import { scrubListingBookingSelectionFromLocation } from '../lib/listing-booking-fresh';
 import { quoteStayNights, stayQuotePriceLines, experienceTodayIsoForListing } from '../lib/booking-quote';
 import { bookableStayRoomTypes } from '../lib/stay-room-inventory';
@@ -764,8 +765,11 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
   };
 
   useEffect(() => {
-    if (stay?.id && !reviewOnlyAccess) trackListingTraffic(stay.id, 'view');
-  }, [stay?.id, reviewOnlyAccess]);
+    if (stay?.id && !reviewOnlyAccess) {
+      trackListingTraffic(stay.id, 'view');
+      recordListingBrowseInterest({ listingId: stay.id, city: stay.city, family: 'stay' });
+    }
+  }, [stay?.id, stay?.city, reviewOnlyAccess]);
 
   const pushStayBookingConfirm = useCallback(() => {
     if (!stay || !stayQuote?.ok) return;

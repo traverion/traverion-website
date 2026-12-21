@@ -1,6 +1,7 @@
 import { describe, expect, it, beforeEach } from 'vitest';
 import {
   clearTravelerInterestSignals,
+  recordListingBrowseInterest,
   recordTravelerInterest,
   readTravelerInterestSignals,
   scoreListingFromInterest,
@@ -41,6 +42,15 @@ describe('traveler interest signals', () => {
     });
     expect(a).toBeGreaterThan(b);
     expect(topDestinationInterestLabel(signals)?.toLowerCase()).toContain('rovaniemi');
+  });
+
+  it('records a listing page visit and its city from genuine browsing', () => {
+    recordListingBrowseInterest({ listingId: 'stay-1', city: 'Helsinki', family: 'stay' });
+    const rows = readTravelerInterestSignals();
+    expect(rows.map((row) => `${row.kind}:${row.key}`)).toEqual([
+      'destination_view:helsinki',
+      'listing_view:stay-1',
+    ]);
   });
 
   it('preserves stable order when scores are equal', () => {

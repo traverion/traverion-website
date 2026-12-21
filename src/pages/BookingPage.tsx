@@ -23,6 +23,7 @@ import type { ListingDiscount } from '../data/supabase-discounts';
 import { fetchDiscountsByListingId } from '../data/supabase-discounts';
 import { payTimeDiscountsOrBlock } from '../lib/pay-time-discounts';
 import { fetchConsumerProfileRow } from '../data/supabase-consumer-profile';
+import { fetchSupplierPublicLegal } from '../data/supabase-supplier-profile';
 import {
   travelerLeadGuestNameFromAuth,
   travelerLeadGuestPhoneFromAuth,
@@ -58,7 +59,12 @@ import GuestStepper from '../components/booking/GuestStepper';
 import ParticipantCategoryStepper from '../components/booking/ParticipantCategoryStepper';
 import { listingTourCapacityFromOptions, capacitySpotsFromBookingOptions } from '../lib/availability-ops';
 import { departureSlotSpotsLeft, maxSpotsLeftAcrossDepartures, partyMaxCappedByRemainingSpots } from '../lib/departure-slot-remaining';
-import { tourSoldOutDates } from '../lib/tour-calendar';
+import {
+  buildTourDayAvailabilityReasons,
+  tourDayAvailabilityCopy,
+  tourSoldOutDates,
+  type TourDayAvailabilityReason,
+} from '../lib/tour-calendar';
 import { addCalendarDays } from '../lib/stayOccupancy';
 import { tourSlotMaxSpotsFromOption } from '../lib/tour-slot-capacity';
 import { useDialogFocus } from '../hooks/useDialogFocus';
@@ -270,17 +276,23 @@ export default function BookingPage({
   const [email, setEmail] = useState(user?.email ?? '');
   const [selectedPickup, setSelectedPickup] = useState<TravelerPickupPoint | null>(null);
   const [pickupLater, setPickupLater] = useState(false);
+  const [operatorName, setOperatorName] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
   const [submitting, setSubmitting] = useState(false);
   const payInFlightRef = useRef(false);
   const [checkoutConsentAccepted, setCheckoutConsentAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** Server total after a price change. The next pay attempt is the customer's acceptance. */
+  const [acceptedQuoteTotal, setAcceptedQuoteTotal] = useState<number | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [availabilityModalOpen, setAvailabilityModalOpen] = useState(false);
   const [availabilityChecking, setAvailabilityChecking] = useState(false);
   const [availabilityOptions, setAvailabilityOptions] = useState<AvailabilityCheckOption[]>([]);
   const [availabilityModalNote, setAvailabilityModalNote] = useState<string | null>(null);
   const [soldOutDates, setSoldOutDates] = useState<ReadonlySet<string>>(() => new Set());
+  const [dayReasons, setDayReasons] = useState<ReadonlyMap<string, TourDayAvailabilityReason>>(
+    () => new Map()
+  );
   const [confirmedDepartureKeys, setConfirmedDepartureKeys] = useState<ReadonlySet<string>>(() => new Set());
   const [confirmedDepartureReady, setConfirmedDepartureReady] = useState(false);
   const [dayCapacitySnap, setDayCapacitySnap] = useState<{
@@ -364,8 +376,18 @@ export default function BookingPage({
   // Phase 1545: never invent catalog×guests totals when quoteBooking failed (TourDetails 1529 parity).
   // Phase 1622: traveler-facing Price unavailable (Tour/Stay sticky 1604/1606 parity).
   const quoteFailed = Boolean(priceInfo.quote && !priceInfo.quote.ok);
-  const total = quoted ? quoted.totalAmount : quoteFailed ? null : pricePerPerson * guests;
+  const reviewedTotal =
+    acceptedQuoteTotal != null &&
+    quoted &&
+    Math.round(acceptedQuoteTotal * 100) !== Math.round(quoted.totalAmount * 100)
+      ? acceptedQuoteTotal
+      : null;
+  const total = reviewedTotal ?? (quoted ? quoted.totalAmount : quoteFailed ? null : pricePerPerson * guests);
   const totalLabel = total == null ? (quoteFailed ? 'Price unavailable' : '—') : formatMoney(total, currency);
+  const mixKey = JSON.stringify(participantMix);
+  useEffect(() => {
+    setAcceptedQuoteTotal(null);
+  }, [date, guests, departureTime, selectedVariant?.id, mixKey]);
   const cancellationText =
     tour.cancellationPolicy?.trim() || TRAVERION_STANDARD_CANCELLATION_POLICY;
   const freeCancellation = listingShowsFreeCancellation({
@@ -399,6 +421,28 @@ export default function BookingPage({
     deferLocation: pickupLater,
   });
   const pickupContinueBlocked = pickupMode === 'pickup' && !pickupSelection.ok;
+
+  useEffect(() => {
+    if (!tour.supplierId || !isSupabaseConfigured()) {
+      setOperatorName('');
+      return;
+    }
+    let cancelled = false;
+    void fetchSupplierPublicLegal(tour.supplierId).then((row) => {
+      if (cancelled) return;
+      setOperatorName(row?.display_name?.trim() || row?.company_legal_name?.trim() || '');
+    });
+    return () => {
+      cancelled = true;
+    };
+  }, [tour.supplierId]);
+
+  useEffect(() => {
+    if (step !== 'confirm') return;
+    if (pickupMode === 'pickup' && !pickupSelection.ok) {
+      setStep('pickup');
+    }
+  }, [step, pickupMode, pickupSelection.ok]);
   const acceptedPickupAddress = checkoutSummaryPickupAddress({
     fulfillment: optionFulfillment,
     area: pickupArea,
@@ -493,6 +537,22 @@ export default function BookingPage({
               })),
           })
         );
+        setDayReasons(
+          buildTourDayAvailabilityReasons({
+            days: horizonDays,
+            todayIso: experienceTodayIso,
+            options: calendarOptions,
+            cutoffHoursBeforeStart: listingCutoffHours,
+            timeZone: departureTimezone,
+            confirmedDepartureKeys: confirmedKeys,
+            slotOverrides: tour.listingExtras?.slotOverrides ?? null,
+            paidByDay,
+            paidBySlot,
+            capByDay,
+            fallbackCapacity: fallbackCap,
+            slotKey: tourPaidSlotKey,
+          })
+        );
       })
       .catch((e) => {
         if (cancelled || reloadGen !== dayCapacityReloadGenRef.current) return;
@@ -519,13 +579,20 @@ export default function BookingPage({
     return () => document.removeEventListener('visibilitychange', onVis);
   }, [reloadBookingDayCapacity]);
 
+  const selectedDayReason = useMemo(() => {
+    const day = date.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+    if (day < experienceTodayIso) return 'past' as const;
+    return dayReasons.get(day) ?? null;
+  }, [date, dayReasons, experienceTodayIso]);
+
   useEffect(() => {
     const day = date.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
-    if (!soldOutDates.has(day)) return;
-    setDate('');
-    setError(null);
-  }, [date, soldOutDates]);
+    const copy = tourDayAvailabilityCopy(selectedDayReason);
+    if (!copy || selectedDayReason === 'available') return;
+    setError(copy);
+  }, [date, selectedDayReason]);
 
   const bookableDepartureTimes = useMemo(() => {
     const day = date.trim();
@@ -656,8 +723,10 @@ export default function BookingPage({
       travelerPickup: selectedVariant?.listingOption
         ? (acceptedPickupAddress ? selectedPickup : null)
         : selectedPickup,
+      phone: phone.trim(),
+      pickupLater,
     });
-  }, [presentation, tour.id, step, date, guests, leadGuestName, email, acceptedPickupAddress, specialRequests, selectedPickup, selectedVariant?.listingOption]);
+  }, [presentation, tour.id, step, date, guests, leadGuestName, email, phone, pickupLater, acceptedPickupAddress, specialRequests, selectedPickup, selectedVariant?.listingOption]);
 
   const checkoutScrollRef = useRef<HTMLDivElement>(null);
   useLayoutEffect(() => {
@@ -757,8 +826,10 @@ export default function BookingPage({
         setFirstName(parts[0] ?? '');
         setLastName(parts.slice(1).join(' '));
         setEmail(draft.email || user?.email || '');
+        setPhone(draft.phone || '');
         const restored = restoredPickupForOption(selectedVariant?.listingOption ?? null, draft);
         setSelectedPickup(restored.point);
+        setPickupLater(draft.pickupLater === true);
         setSpecialRequests(draft.specialRequests);
       } else {
         setFirstName('');
@@ -766,9 +837,9 @@ export default function BookingPage({
         setPhone('');
         setEmail(user?.email ?? '');
         setSelectedPickup(null);
+        setPickupLater(false);
         setSpecialRequests('');
       }
-      if (!fromDraft) setPhone('');
       setStep(
         sanitizeTourCheckoutFlowStep(
           initialCheckoutStep ?? (fromDraft ? draft!.step : 'review'),
@@ -793,10 +864,11 @@ export default function BookingPage({
       const parts = combined.split(/\s+/).filter(Boolean);
       setFirstName(parts[0] ?? '');
       setLastName(parts.slice(1).join(' '));
-      setPhone('');
+      setPhone(draft.phone || '');
       setEmail(draft.email || user?.email || '');
       const restored = restoredPickupForOption(selectedVariant?.listingOption ?? null, draft);
       setSelectedPickup(restored.point);
+      setPickupLater(draft.pickupLater === true);
       setSpecialRequests(draft.specialRequests);
       setStep(sanitizeRestoredBookingStep(draft.step, Boolean(user), 'page'));
     } else {
@@ -992,6 +1064,8 @@ export default function BookingPage({
       travelerPickup: selectedVariant?.listingOption
         ? (acceptedPickupAddress ? selectedPickup : null)
         : selectedPickup,
+      phone: phone.trim(),
+      pickupLater,
     });
     // Sign-in is required when starting Stripe — not when opening the contact step.
     setError(null);
@@ -1125,12 +1199,12 @@ export default function BookingPage({
   const handleContinueFromContact = async () => {
     const fnCheck = required(firstName, 1);
     if (!fnCheck.valid) {
-      setError(fnCheck.message ?? 'First name is required');
+      setError('Enter your first name.');
       return;
     }
     const lnCheck = required(lastName, 1);
     if (!lnCheck.valid) {
-      setError(lnCheck.message ?? 'Last name is required');
+      setError('Enter your last name.');
       return;
     }
     if (!maxLength(leadGuestName, 200).valid) {
@@ -1406,6 +1480,7 @@ export default function BookingPage({
           guestBreakdown: quoted.guestBreakdown,
           participantMix: Object.keys(participantMix).length > 0 ? participantMix : undefined,
           currency: quoted.currency,
+          expectedTotal: reviewedTotal ?? quoted.totalAmount,
           checkoutConsentAccepted: true,
           successPath: '/booking-confirmed',
           cancelPath: selectedVariant
@@ -1421,7 +1496,14 @@ export default function BookingPage({
             : '/cart?payment=cancelled',
         });
         if (!checkout.success || !checkout.checkoutUrl) {
-          setError(userFacingError(checkout.error, USER_ERROR.checkout));
+          if (checkout.code === 'quote_changed' && typeof checkout.quotedTotal === 'number') {
+            setAcceptedQuoteTotal(checkout.quotedTotal);
+            setError(
+              `The total changed to ${formatMoney(checkout.quotedTotal, checkout.currency || quoted.currency)}. Review the updated price before continuing to payment. You were not charged.`
+            );
+          } else {
+            setError(userFacingError(checkout.error, USER_ERROR.checkout));
+          }
           stopSubmitting();
           return;
         }
@@ -1447,12 +1529,13 @@ export default function BookingPage({
 
   const dateDisplay = formatBookingDateDisplay(date.trim());
   const usesAgePricingOnVariant = optionUsesAgePricing(appliedOption);
-  const participantsSummary = quoted?.guestBreakdown?.length
-    ? quoted.guestBreakdown.map((r) => formatParticipantQuantityLabel(r.quantity, r.label)).join(' · ')
-    : appliedOption && usesAgePricingOnVariant
+  const participantsSummary =
+    appliedOption && usesAgePricingOnVariant
       ? formatMixSummaryCompact(buildParticipantMixLines(appliedOption, participantMix)) ||
         `${guests} ${guests === 1 ? 'guest' : 'guests'}`
-      : `${guests} ${guests === 1 ? 'guest' : 'guests'}`;
+      : quoted?.guestBreakdown?.length
+        ? quoted.guestBreakdown.map((r) => formatParticipantQuantityLabel(r.quantity, r.label)).join(' · ')
+        : `${guests} ${guests === 1 ? 'guest' : 'guests'}`;
   const priceFromQualifier = usesAgePricingOnVariant ? 'per adult' : 'per person';
   const departureLabel = departureTime || null;
   const quotedOriginalTotal =
@@ -1505,6 +1588,7 @@ export default function BookingPage({
                 }}
                 options={calendarOptions}
                 soldOutDates={soldOutDates}
+                dayReasons={dayReasons}
                 todayIso={experienceTodayIso}
                 hint={weekdayHint}
               />
@@ -1575,6 +1659,7 @@ export default function BookingPage({
                 onChange={setDate}
                 options={calendarOptions}
                 soldOutDates={soldOutDates}
+                dayReasons={dayReasons}
                 todayIso={experienceTodayIso}
                 hint={weekdayHint}
               />
@@ -1584,7 +1669,9 @@ export default function BookingPage({
                     selectedDaySpotsLeft === 0 ? 'text-ink-muted' : 'text-finland'
                   }`}
                 >
-                  {selectedDaySpotsLeft === 0
+                  {tourDayAvailabilityCopy(selectedDayReason) && selectedDayReason !== 'fully_booked'
+                    ? tourDayAvailabilityCopy(selectedDayReason)
+                    : selectedDaySpotsLeft === 0
                     ? spotsLeftIsDepartureCapacity
                       ? `Fully booked for the ${departureTime} departure`
                       : 'Fully booked this day'
@@ -2003,6 +2090,9 @@ export default function BookingPage({
                 </button>
               </div>
               <p className="text-sm font-semibold leading-snug text-ink">{tour.title}</p>
+              {operatorName ? (
+                <p className="mt-0.5 text-[13px] text-ink-muted">Operated by {operatorName}</p>
+              ) : null}
               {selectedVariant ? (
                 <p className="mt-0.5 text-[13px] text-ink-muted">{selectedVariant.label}</p>
               ) : null}
@@ -2359,6 +2449,9 @@ export default function BookingPage({
                     <img src={tour.image} alt={tour.title} className="h-14 w-14 shrink-0 rounded-lg object-cover" />
                     <span className="min-w-0 flex-1">
                       <span className="block truncate text-sm font-bold text-ink">{tour.title}</span>
+                      {operatorName ? (
+                        <span className="mt-0.5 block truncate text-xs text-ink-muted">Operated by {operatorName}</span>
+                      ) : null}
                       <span className="mt-0.5 block truncate text-xs text-ink-muted">
                         {dateDisplay || 'Date'} · {participantsSummary}
                       </span>
@@ -2419,6 +2512,9 @@ export default function BookingPage({
                   </div>
                   <div className="space-y-3 p-3.5 sm:p-4">
                     <h2 className="font-sans text-[15px] font-semibold leading-snug text-ink line-clamp-3">{tour.title}</h2>
+                    {operatorName ? (
+                      <p className="text-[13px] text-ink-muted">Operated by {operatorName}</p>
+                    ) : null}
                     <dl className="space-y-2 border-t border-black/[0.06] pt-3 text-[13px]">
                       <div className="flex justify-between gap-3">
                         <dt className="text-ink-muted">Date</dt>
@@ -2455,6 +2551,22 @@ export default function BookingPage({
                         </div>
                       ) : quoted?.discountLabel ? (
                         <p className="mb-2 text-[13px] font-semibold text-emerald-800">{quoted.discountLabel}</p>
+                      ) : null}
+                      {reviewedTotal != null ? (
+                        <p className="mb-2 text-[13px] text-ink-muted">
+                          Updated price. Review it before continuing to payment.
+                        </p>
+                      ) : quoted?.guestBreakdown?.length ? (
+                        <ul className="mb-2 space-y-1">
+                          {quoted.guestBreakdown.map((row) => (
+                            <li key={row.categoryId} className="flex justify-between gap-3 text-[13px] text-ink-muted">
+                              <span>
+                                {row.quantity} × {row.label}
+                              </span>
+                              <span className="tabular-nums">{formatMoney(row.quantity * row.unitPrice, currency)}</span>
+                            </li>
+                          ))}
+                        </ul>
                       ) : null}
                       <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">Total</p>
                       <p className="mt-1 font-sans text-[1.65rem] font-semibold leading-none tabular-nums text-ink">{totalLabel}</p>

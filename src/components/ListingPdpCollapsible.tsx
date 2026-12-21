@@ -43,7 +43,7 @@ export default function ListingPdpCollapsible({
       </div>
       <button
         type="button"
-        className="mt-2.5 text-sm font-semibold text-[#0758CB] hover:underline"
+        className="mt-2.5 text-sm font-semibold text-[#0758CB] hover:underline focus:outline-none focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0758CB]"
         aria-expanded={open}
         aria-controls={id}
         onClick={() => setOpen((v) => !v)}

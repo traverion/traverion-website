@@ -163,7 +163,7 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
       {showWishlist && wishlist ? (
         <button
           type="button"
-          className="lux-flat absolute top-2 right-2 z-10 inline-flex min-h-11 min-w-11 items-center justify-center bg-transparent p-0 text-white transition-transform duration-150 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:opacity-60 motion-safe:active:scale-95"
+          className="tv-browse-card__save lux-flat absolute top-2 right-2 z-10 inline-flex min-h-11 min-w-11 items-center justify-center bg-transparent p-0 text-white transition-transform duration-150 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:opacity-60 motion-safe:active:scale-95 motion-reduce:transition-none motion-reduce:hover:scale-100"
           aria-label={wishlist.saved ? `Remove ${tour.title} from saved` : `Save ${tour.title}`}
           aria-pressed={wishlist.saved}
           disabled={wishlist.busy}
@@ -174,10 +174,8 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
           }}
         >
           <Heart
-            className={`h-[22px] w-[22px] text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] transition-[fill,transform] duration-150 ${
-              wishlist.saved
-                ? 'fill-white motion-safe:animate-[pulse_0.45s_ease-out]'
-                : 'fill-transparent'
+            className={`tv-browse-card__heart h-[22px] w-[22px] text-white drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)] ${
+              wishlist.saved ? 'fill-white is-saved' : 'fill-transparent'
             }`}
             strokeWidth={wishlist.saved ? 1.75 : 2}
             aria-hidden
@@ -212,6 +210,7 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
               decoding="async"
               width={size === 'compact' ? 640 : 800}
               height={size === 'compact' ? 512 : 600}
+              sizes="(max-width: 640px) 92vw, (max-width: 1024px) 44vw, 280px"
               className="h-full w-full object-cover"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';

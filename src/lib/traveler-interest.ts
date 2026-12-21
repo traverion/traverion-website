@@ -139,6 +139,17 @@ export function sortListingsByInterest<T extends { id: string }>(
     .map((row) => row.item);
 }
 
+/** Record a genuine listing-page visit and its city, without inventing extra behavior. */
+export function recordListingBrowseInterest(params: {
+  listingId: string;
+  city?: string | null;
+  family: 'tour' | 'stay' | 'rental';
+}) {
+  recordTravelerInterest({ kind: 'listing_view', key: params.listingId, family: params.family });
+  const city = params.city?.trim();
+  if (city) recordTravelerInterest({ kind: 'destination_view', key: city, family: 'destination' });
+}
+
 /** Top destination keys from signals — for honest “Because you explored …” copy. */
 export function topDestinationInterestLabel(signals: TravelerInterestSignal[]): string | null {
   const counts = new Map<string, number>();

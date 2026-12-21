@@ -48,6 +48,8 @@ export function TourOptionGuidedScenes({
   listingDepartureTimezone,
   onListingDepartureTimezoneChange,
   listingCutoffHours,
+  listingDuration,
+  listingDescription,
   timezoneAutoDetected,
   timezoneDetectedLabel,
   tourDestination = null,
@@ -82,6 +84,8 @@ export function TourOptionGuidedScenes({
   onListingDepartureTimezoneChange?: (timezone: string) => void;
   /** Listing-level default cutoff hours (0 = book until departure). */
   listingCutoffHours?: number;
+  listingDuration?: string;
+  listingDescription?: string;
   timezoneAutoDetected?: boolean;
   timezoneDetectedLabel?: string | null;
   tourDestination?: VerifiedDestination | null;
@@ -177,6 +181,8 @@ export function TourOptionGuidedScenes({
           listingDepartureTimezone={listingDepartureTimezone}
           onListingDepartureTimezoneChange={onListingDepartureTimezoneChange}
           listingCutoffHours={listingCutoffHours}
+          listingDuration={listingDuration}
+          listingDescription={listingDescription}
           timezoneAutoDetected={timezoneAutoDetected}
           timezoneDetectedLabel={timezoneDetectedLabel}
         />
@@ -195,6 +201,8 @@ export function TourOptionGuidedScenes({
                 : 'setup'
           }
           attempted={attempted}
+          listingDuration={listingDuration}
+          listingDescription={listingDescription}
           tourDestination={tourDestination}
           meetingPart={scene.id === 'meeting' ? meetingPart : undefined}
           pricingPart={scene.id === 'pricing' ? pricingPart : undefined}

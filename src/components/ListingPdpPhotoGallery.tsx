@@ -82,17 +82,17 @@ export default function ListingPdpPhotoGallery({
           ? 'lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)] lg:grid-rows-3 lg:h-[21rem] lg:gap-2'
           : 'lg:grid-cols-4 lg:grid-rows-2 lg:h-[21rem] lg:gap-2';
   const desktopHero =
-    photoCount >= 5 ? 'col-span-2 row-span-2 aspect-auto' : 'row-span-full aspect-auto';
+    photoCount >= 5 ? 'col-span-2 row-span-2 aspect-auto h-full min-h-0' : 'row-span-full aspect-auto h-full min-h-0';
   const responsiveHero =
     photoCount >= 5
-      ? 'lg:col-span-2 lg:row-span-2 aspect-[4/3] lg:aspect-auto'
-      : 'aspect-[4/3] lg:row-span-full lg:aspect-auto';
+      ? 'lg:col-span-2 lg:row-span-2 aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-0'
+      : 'aspect-[4/3] lg:row-span-full lg:aspect-auto lg:h-full lg:min-h-0';
 
   return (
     <>
       <div>
         <div
-          className={`grid grid-cols-1 gap-2 ${
+          className={`relative grid grid-cols-1 gap-2 ${
             multi ? (layout === 'mobile' ? '' : layout === 'desktop' ? desktopGrid : responsiveGrid) : ''
           }`}
         >
@@ -115,9 +115,16 @@ export default function ListingPdpPhotoGallery({
               alt={title}
               decoding="async"
               fetchPriority="high"
-              className="absolute inset-0 h-full w-full object-cover transition-transform duration-500 motion-safe:hover:scale-[1.02]"
+              width={1600}
+              height={1000}
+              className="absolute inset-0 h-full w-full object-cover transition-transform duration-300 motion-safe:hover:scale-[1.02]"
               onError={() => markFailed(working[0])}
             />
+            {multi ? (
+              <span className="pointer-events-none absolute bottom-3 right-3 z-10 rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold text-[#0758CB] shadow-[0_1px_2px_rgba(15,23,42,0.12)] ring-1 ring-black/[0.06] lg:hidden">
+                View all photos
+              </span>
+            ) : null}
           </button>
           {working.slice(1, 5).map((url, i) => (
             <button
@@ -129,7 +136,7 @@ export default function ListingPdpPhotoGallery({
                   ? 'hidden'
                   : layout === 'desktop'
                     ? 'block h-full min-h-0'
-                    : 'hidden aspect-[4/3] lg:block'
+                    : 'hidden lg:block lg:h-full lg:min-h-0'
               }`}
               aria-label={`Open gallery, photo ${i + 2} of ${working.length}`}
             >
@@ -176,18 +183,19 @@ export default function ListingPdpPhotoGallery({
               ))}
             </div>
           ) : null}
+          {multi ? (
+            <button
+              type="button"
+              onClick={() => openAt(0)}
+              className="absolute bottom-3 right-3 z-10 hidden rounded-full bg-white/95 px-3 py-1.5 text-xs font-semibold text-[#0758CB] shadow-[0_1px_2px_rgba(15,23,42,0.12)] ring-1 ring-black/[0.06] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0758CB] lg:inline-flex"
+            >
+              View all photos
+            </button>
+          ) : null}
         </div>
-        <div className="mt-2 flex items-center justify-between gap-3">
-          <p className="text-xs tabular-nums text-ink-muted">
-            {working.length} {working.length === 1 ? 'photo' : 'photos'}
-            {Object.keys(failed).length > 0 ? (
-              <span className="text-ink-faint"> · some could not load</span>
-            ) : null}
-          </p>
-          <button type="button" onClick={() => openAt(0)} className="tv-section-cta lux-flat text-xs">
-            View all photos
-          </button>
-        </div>
+        {Object.keys(failed).length > 0 ? (
+          <p className="mt-2 text-xs tabular-nums text-ink-faint">Some photos could not load</p>
+        ) : null}
       </div>
 
       {open ? (
@@ -237,9 +245,10 @@ export default function ListingPdpPhotoGallery({
               </button>
             ) : null}
             <img
+              key={working[index]}
               src={working[index]}
               alt={`${title} photo ${index + 1} of ${working.length}`}
-              className="max-h-[min(78vh,900px)] max-w-full rounded-lg object-contain shadow-2xl"
+              className="tv-gallery-lightbox__image max-h-[min(78vh,900px)] max-w-full rounded-lg object-contain shadow-2xl"
               onError={() => markFailed(working[index])}
             />
             {working.length > 1 ? (

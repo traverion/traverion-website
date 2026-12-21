@@ -157,6 +157,9 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
   const [booking, setBooking] = useState<BookingWithPaymentRow | null>(null);
   const [listingTitle, setListingTitle] = useState('');
   const [optionLabel, setOptionLabel] = useState('');
+  const [participantCategories, setParticipantCategories] = useState<
+    Array<{ id: string; ageMin?: number | null; ageMax?: number | null }>
+  >([]);
   const [pickupPending, setPickupPending] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pollCount, setPollCount] = useState(0);
@@ -288,6 +291,13 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
           setOptionLabel(
             displayOptionLabelFromPurchase(row.purchase_snapshot, match?.name?.trim() || '')
           );
+          setParticipantCategories(
+            (match?.priceCategories ?? []).map((c) => ({
+              id: c.id,
+              ageMin: c.ageMin,
+              ageMax: c.ageMax,
+            }))
+          );
           const listingRentalCat = listing?.listingExtras?.rental?.category;
           setRentalCategoryId(
             typeof listingRentalCat === 'string' && isRentalCategoryId(listingRentalCat)
@@ -297,6 +307,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
         } catch {
           if (gen !== loadGenRef.current) return;
           setOptionLabel(displayOptionLabelFromPurchase(row.purchase_snapshot, ''));
+          setParticipantCategories([]);
           setRentalCategoryId(null);
         }
       } else {
@@ -763,7 +774,9 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
     : stayCheckOut
       ? 'Guests'
       : 'Participants';
-  const participantsValue = booking ? formatBookingParticipantsLabel(booking) : '—';
+  const participantsValue = booking
+    ? formatBookingParticipantsLabel(booking, participantCategories)
+    : '—';
   const summaryDateLine = isRentalBooking
     ? [rentalPickupParts?.label, rentalReturnParts ? `→ ${rentalReturnParts.label}` : null]
         .filter(Boolean)

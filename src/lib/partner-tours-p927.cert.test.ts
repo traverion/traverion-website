@@ -22,7 +22,9 @@ describe('P9.27 premium tour pages & booking form', () => {
     expect(sections).toContain('ListingPdpCollapsible');
     expect(overview).toContain('ListingPdpCollapsible');
     expect(tourDetails).toContain('tv-booking-field');
-    expect(tourDetails).toContain('Book this tour');
+    expect(tourDetails).toContain('tv-booking-price mt-1 text-[1.65rem]');
+    expect(tourDetails).toContain('per adult');
+    expect(tourDetails).not.toContain('tv-booking-panel-kicker');
     expect(datePicker).toContain('tv-booking-field');
     expect(css).toContain('.tv-booking-field');
   });

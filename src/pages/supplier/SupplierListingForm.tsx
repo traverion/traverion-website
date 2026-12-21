@@ -6683,6 +6683,8 @@ export default function SupplierListingForm({
                   ? Math.min(168, Math.floor(Number(form.bookingCutoffHoursBeforeStart)))
                   : 0
               }
+              listingDuration={form.duration}
+              listingDescription={form.description}
               timezoneAutoDetected={!form.departureTimezoneManual}
               timezoneDetectedLabel={
                 form.country.trim() || form.city.trim()

@@ -20,9 +20,19 @@ import {
 import { isListingVisibleToTravelers } from '../lib/product-workflows';
 import { listingHasUpcomingBookableSeason } from '../lib/booking-quote';
 import { PublicListingBrowseCard } from '../components/PublicListingBrowseCard';
-import { MARKETPLACE_BROWSE_GRID_CLASS } from '../lib/marketplaceBrowse';
 import { useTravelerWishlist } from '../hooks/useTravelerWishlist';
-import { destinationCoverSrc, destinationParentCountrySlug } from '../lib/destinationCover';
+import { assignUniqueDestinationCovers, destinationCoverSrc, destinationParentCountrySlug, slugifyPlace } from '../lib/destinationCover';
+import { recordTravelerInterest } from '../lib/traveler-interest';
+import { DestinationCoverImage } from '../components/DestinationCoverImage';
+import { useDestinationProfiles } from '../hooks/useDestinationProfiles';
+import { destinationProfileBySlug } from '../lib/destination-profiles';
+import {
+  childDestinationPlaces,
+  destinationKindForSlug,
+  destinationPlaceCountLabel,
+  listingMatchesDestinationSlug,
+} from '../lib/destination-discovery';
+import { HOME_DISCOVERY_GRID_CLASS } from '../lib/marketplaceBrowse';
 import { normalizeRentalDetails, rentalListingOffersUnit } from '../lib/rental-details';
 import { rentalCategoryTitle, rentalFromPrice } from '../lib/rental-presentation';
 
@@ -71,6 +81,11 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
   });
   const catalogLoading = isSupabaseConfigured() && supplierListings === null && !listingsError;
   const wishlist = useTravelerWishlist();
+  const destinationProfiles = useDestinationProfiles();
+  const [familyTab, setFamilyTab] = useState<'all' | 'tours' | 'stays' | 'rentals'>('all');
+  useEffect(() => {
+    setFamilyTab('all');
+  }, [slug]);
   const [reviewAggregates, setReviewAggregates] = useState<Map<string, { rating: number; count: number }>>(
     () => new Map()
   );
@@ -103,11 +118,15 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
       ) {
         return false;
       }
-      const countryMatch = (t.country ?? '').toLowerCase().replace(/\s+/g, '-') === slug;
-      const cityMatch = (t.city ?? '').toLowerCase().replace(/\s+/g, '-') === slug;
-      return countryMatch || cityMatch;
+      return listingMatchesDestinationSlug(t, slug);
     });
-    const label = list[0]?.country === labelFromSlug ? labelFromSlug : (list[0]?.city ?? labelFromSlug);
+    const kind = destinationKindForSlug(slug, list);
+    const label =
+      kind === 'country'
+        ? list[0]?.country || labelFromSlug
+        : kind === 'region'
+          ? list[0]?.region || labelFromSlug
+          : list[0]?.city || labelFromSlug;
     return { label: label || labelFromSlug, listings: list };
   }, [slug, allListings]);
 
@@ -161,34 +180,78 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
     };
   }, [listingIdsForReviewsKey]);
 
+  const profile = destinationProfileBySlug(destinationProfiles, slug);
+
   useEffect(() => {
     if (!label) return;
-    setPageMetaWithOg(
-      label,
-      `Tours, stays, and rentals in ${label}. ${tourListings.length} tour${tourListings.length !== 1 ? 's' : ''}${
-        stayListings.length > 0
-          ? `, ${stayListings.length} stay${stayListings.length !== 1 ? 's' : ''}`
-          : ''
-      }${
-        rentalListings.length > 0
-          ? `, ${rentalListings.length} rental${rentalListings.length !== 1 ? 's' : ''}`
-          : ''
-      }.`
-    );
-  }, [label, tourListings.length, stayListings.length, rentalListings.length]);
+    recordTravelerInterest({ kind: 'destination_view', key: label, family: 'destination' });
+  }, [label]);
+
+  useEffect(() => {
+    if (!label) return;
+    const fallbackDescription = `Tours, stays, and rentals in ${label}. ${tourListings.length} tour${tourListings.length !== 1 ? 's' : ''}${
+      stayListings.length > 0
+        ? `, ${stayListings.length} stay${stayListings.length !== 1 ? 's' : ''}`
+        : ''
+    }${
+      rentalListings.length > 0
+        ? `, ${rentalListings.length} rental${rentalListings.length !== 1 ? 's' : ''}`
+        : ''
+    }.`;
+    setPageMetaWithOg(profile?.seoTitle || label, profile?.seoDescription || profile?.description || fallbackDescription, {
+      image: profile?.coverImageUrl || undefined,
+    });
+  }, [label, tourListings.length, stayListings.length, rentalListings.length, profile]);
 
   const heroSrc = useMemo(
-    () => destinationCoverSrc(slug, { candidates: listings.map((l) => l.image) }),
+    () =>
+      destinationCoverSrc(slug, {
+        managedCover: profile?.coverImageUrl,
+        candidates: listings.map((l) => l.image),
+      }),
+    [slug, listings, profile]
+  );
+
+  const destinationKind = useMemo(
+    () => (slug ? destinationKindForSlug(slug, listings) : null),
     [slug, listings]
   );
 
   const parentCountry = useMemo(() => {
-    if (!slug || !listings[0]) return null;
+    if (!slug || destinationKind === 'country' || !listings[0]) return null;
     const country = listings[0].country?.trim() || null;
     const parentSlug = destinationParentCountrySlug(slug, country);
     if (!parentSlug || parentSlug === slug) return null;
     return { slug: parentSlug, label: country || slugToLabel(parentSlug) };
-  }, [slug, listings]);
+  }, [slug, listings, destinationKind]);
+
+  const parentRegion = useMemo(() => {
+    if (!slug || destinationKind !== 'city') return null;
+    const cityListing =
+      listings.find((listing) => slugifyPlace(listing.city ?? '') === slugifyPlace(slug)) ?? listings[0];
+    const region = cityListing?.region?.trim() || null;
+    if (!region) return null;
+    const regionSlug = slugifyPlace(region);
+    if (!regionSlug || regionSlug === slugifyPlace(slug)) return null;
+    if (parentCountry && regionSlug === parentCountry.slug) return null;
+    return { slug: regionSlug, label: region };
+  }, [slug, listings, parentCountry, destinationKind]);
+
+  const childPlaces = useMemo(
+    () => (slug ? childDestinationPlaces(slug, listings) : []),
+    [slug, listings]
+  );
+  const childCovers = useMemo(
+    () =>
+      assignUniqueDestinationCovers(
+        childPlaces.map((place) => ({
+          id: place.id,
+          candidates: place.listingImages,
+          managedCover: destinationProfileBySlug(destinationProfiles, place.id)?.coverImageUrl,
+        }))
+      ),
+    [childPlaces, destinationProfiles]
+  );
 
   const countLine = useMemo(() => {
     return [
@@ -215,13 +278,12 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
     <div className="min-h-screen bg-paper tv-page">
       <section className="relative text-white min-h-[min(32dvh,16rem)] sm:min-h-[min(36dvh,18rem)] flex flex-col justify-end overflow-hidden">
         <div className="page-hero-media" aria-hidden>
-          <img
+          <DestinationCoverImage
             src={heroSrc}
-            alt=""
+            fallbacks={listings.map((listing) => listing.image)}
+            loading="eager"
             fetchPriority="high"
-            decoding="async"
-            width={1600}
-            height={900}
+            label={label}
             className="object-cover object-center sm:object-[center_40%]"
           />
         </div>
@@ -256,6 +318,20 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
                 </button>
               </>
             ) : null}
+            {parentRegion && onNavigate ? (
+              <>
+                <span className="text-white/45" aria-hidden>
+                  /
+                </span>
+                <button
+                  type="button"
+                  onClick={() => onNavigate(`destinations/${parentRegion.slug}`)}
+                  className="lux-flat min-h-9 max-w-[10rem] truncate rounded px-1 py-0.5 hover:text-white hover:underline underline-offset-2"
+                >
+                  {parentRegion.label}
+                </button>
+              </>
+            ) : null}
             <span className="text-white/45" aria-hidden>
               /
             </span>
@@ -269,10 +345,12 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
           {catalogLoading ? (
             <Skeleton className="mt-2.5 h-4 w-40 bg-white/20" />
           ) : listings.length > 0 ? (
-            <p className="mt-2.5 max-w-xl text-sm text-white/85 sm:text-base">
-              Discover tours, stays, and rentals in {label}
-              {countLine ? ` · ${countLine}` : ''}.
-            </p>
+            <div className="mt-2.5 max-w-xl">
+              <p className="text-sm text-white/85 sm:text-base">
+                {profile?.description || `Tours, stays, and rentals in ${label}`}
+              </p>
+              {countLine ? <p className="mt-1 text-sm text-white/75">{countLine}</p> : null}
+            </div>
           ) : (
             <p className="mt-2.5 text-sm text-white/85 sm:text-base">
               Browse when operators publish here.
@@ -332,8 +410,74 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
             }
           />
         ) : listings.length > 0 ? (
-          <div className="space-y-12">
-            {tourListings.length > 0 ? (
+            <div className="tv-dest-family-panel space-y-10" key={familyTab}>
+            {childPlaces.length > 0 ? (
+              <section aria-labelledby="destination-children-heading">
+                <h2 id="destination-children-heading" className="tv-section-heading mb-4 sm:text-[1.45rem]">
+                  Explore {label}
+                </h2>
+                <div className="tv-dest-grid">
+                  {childPlaces.map((place) => {
+                    const countLabel = destinationPlaceCountLabel(place);
+                    const img = childCovers.get(place.id) ?? '';
+                    const usedElsewhere = new Set(
+                      [...childCovers.entries()]
+                        .filter(([id, src]) => id !== place.id && src)
+                        .map(([, src]) => src)
+                    );
+                    const fallbacks = place.listingImages.filter((url) => url === img || !usedElsewhere.has(url));
+                    return (
+                      <button
+                        key={`${place.kind}-${place.id}`}
+                        type="button"
+                        className="tv-dest-tile lux-flat"
+                        aria-label={countLabel ? `${place.label}, ${countLabel}` : place.label}
+                        onClick={() => onNavigate?.(`destinations/${place.id}`)}
+                      >
+                        <DestinationCoverImage
+                          src={img}
+                          fallbacks={fallbacks}
+                          label={place.label}
+                        />
+                        <span className="tv-dest-tile-label">
+                          <span className="tv-dest-tile-label__name">{place.label}</span>
+                          {countLabel ? (
+                            <span className="tv-dest-tile-label__count" aria-hidden>
+                              {countLabel}
+                            </span>
+                          ) : null}
+                        </span>
+                      </button>
+                    );
+                  })}
+                </div>
+              </section>
+            ) : null}
+            <div className="tv-dest-family-tabs" role="tablist" aria-label="Listing types">
+              {(
+                [
+                  ['all', 'All', listings.length],
+                  ['tours', 'Tours', tourListings.length],
+                  ['stays', 'Stays', stayListings.length],
+                  ['rentals', 'Rentals', rentalListings.length],
+                ] as const
+              )
+                .filter(([, , count]) => count > 0)
+                .map(([id, tabLabel, count]) => (
+                  <button
+                    key={id}
+                    type="button"
+                    role="tab"
+                    aria-selected={familyTab === id}
+                    className="tv-dest-family-tabs__btn lux-flat"
+                    onClick={() => setFamilyTab(id)}
+                  >
+                    {tabLabel}
+                    <span>{count}</span>
+                  </button>
+                ))}
+            </div>
+            {tourListings.length > 0 && (familyTab === 'all' || familyTab === 'tours') ? (
               <section aria-labelledby="destination-tours-heading">
                 <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
                   <div>
@@ -355,7 +499,7 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
                     </button>
                   ) : null}
                 </div>
-                <div className={MARKETPLACE_BROWSE_GRID_CLASS}>
+                <div className={HOME_DISCOVERY_GRID_CLASS}>
                   {tourListings.map((tour, index) => (
                     <PublicListingBrowseCard
                       key={tour.id}
@@ -380,23 +524,8 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
                   ))}
                 </div>
               </section>
-            ) : tourListings.length === 0 && stayListings.length > 0 ? (
-              // Phase 1613: destination has stays only — still name Tours so shoppers know the gap.
-              <section aria-labelledby="destination-tours-heading" className="rounded-2xl bg-paper-raised px-5 py-6 ring-1 ring-black/[0.06]">
-                <h2 id="destination-tours-heading" className="tv-section-heading text-xl">
-                  Tours
-                </h2>
-                <p className="mt-2 text-sm text-ink-muted max-w-lg">
-                  No tours are published in {label} yet. Stays below are available, or browse all tours.
-                </p>
-                {onNavigate ? (
-                  <button type="button" onClick={() => onNavigate('packages')} className="tv-btn-ghost mt-3">
-                    Browse all tours
-                  </button>
-                ) : null}
-              </section>
             ) : null}
-            {stayListings.length > 0 ? (
+            {stayListings.length > 0 && (familyTab === 'all' || familyTab === 'stays') ? (
               <section aria-labelledby="destination-stays-heading">
                 <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
                   <div>
@@ -417,7 +546,7 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
                     </button>
                   ) : null}
                 </div>
-                <div className={MARKETPLACE_BROWSE_GRID_CLASS}>
+                <div className={HOME_DISCOVERY_GRID_CLASS}>
                   {stayListings.map((stay, index) => (
                     <PublicListingBrowseCard
                       key={stay.id}
@@ -442,23 +571,8 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
                   ))}
                 </div>
               </section>
-            ) : stayListings.length === 0 && tourListings.length > 0 ? (
-              // Phase 1613: destination has tours only — name Stays with a clear path out.
-              <section aria-labelledby="destination-stays-heading" className="rounded-2xl bg-paper-raised px-5 py-6 ring-1 ring-black/[0.06]">
-                <h2 id="destination-stays-heading" className="tv-section-heading text-xl">
-                  Stays
-                </h2>
-                <p className="mt-2 text-sm text-ink-muted max-w-lg">
-                  No stays are published in {label} yet. Browse all stays, or keep exploring tours above.
-                </p>
-                {onNavigate ? (
-                  <button type="button" onClick={() => onNavigate('stays')} className="tv-btn-ghost mt-3">
-                    Browse all stays
-                  </button>
-                ) : null}
-              </section>
             ) : null}
-            {rentalListings.length > 0 ? (
+            {rentalListings.length > 0 && (familyTab === 'all' || familyTab === 'rentals') ? (
               <section aria-labelledby="destination-rentals-heading">
                 <div className="mb-5 flex flex-wrap items-end justify-between gap-2">
                   <div>
@@ -480,7 +594,7 @@ export default function DestinationPage({ slug, onTourSelect, onBack, onNavigate
                     </button>
                   ) : null}
                 </div>
-                <div className={MARKETPLACE_BROWSE_GRID_CLASS}>
+                <div className={HOME_DISCOVERY_GRID_CLASS}>
                   {rentalListings.map((listing, index) => {
                     const rentalBrowse = destinationRentalBrowseMeta(listing);
                     return (

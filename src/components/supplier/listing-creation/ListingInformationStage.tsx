@@ -6,6 +6,7 @@ import {
   NOT_SUITABLE_FOR_CATALOG,
   SPOKEN_LANGUAGE_CATALOG,
   WHAT_TO_BRING_CATALOG,
+  accessibilityAdvisoryMessages,
   accessibilityContradictionMessages,
   suggestedWhatToBringGroups,
 } from '../../../lib/listing-information-catalogs';
@@ -166,6 +167,7 @@ export default function ListingInformationStage({
     notSuitableForIds,
     accessibilityFeatureIds
   );
+  const advisories = accessibilityAdvisoryMessages(notSuitableForIds, accessibilityFeatureIds);
 
   const knowPlaceholder =
     form.experienceKind === 'ticket'
@@ -299,6 +301,11 @@ export default function ListingInformationStage({
               />
               {contradictions.map((msg) => (
                 <p key={msg} className="mt-1.5 text-[12px] text-red-600" role="alert">
+                  {msg}
+                </p>
+              ))}
+              {advisories.map((msg) => (
+                <p key={msg} className="mt-1.5 text-[12px] text-amber-800" role="status">
                   {msg}
                 </p>
               ))}

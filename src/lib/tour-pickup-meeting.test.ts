@@ -85,6 +85,34 @@ describe('resolveTourPickupMeetingDisplay', () => {
     expect(selectedPickup.instructions).toBe('Be ready 15 minutes early');
   });
 
+  it('uses saved pickup radius, window, confirmation and drop-off for a single option', () => {
+    const pickupOpt = option({
+      id: 'a',
+      name: 'Small group',
+      fulfillment: 'pickup',
+      pickupPlace: 'Rovaniemi',
+      pickupRadiusKm: 19,
+      pickupTiming: 'before_start',
+      pickupWindowMinutes: 15,
+      pickupTimeConfirmation: 'day_before',
+      dropoffMode: 'same',
+      travelerStartInstructions: 'Wait outside for us',
+    });
+    const pkg = tour({
+      meetingPoint: 'Rovaniemi',
+      pickupInstructions: 'Wait outside for us',
+      experienceStartStyle: 'operator_pickup',
+      listingExtras: { bookingOptions: [pickupOpt] },
+    });
+    const d = resolveTourPickupMeetingDisplay(pkg, null);
+    expect(d.modeIntro).toContain('within 19 km of Rovaniemi');
+    expect(d.modeIntro).toContain('15-minute pickup window');
+    expect(d.modeIntro).toContain('day before');
+    expect(d.modeIntro).toContain('same place as pickup');
+    expect(d.instructions).toBe('Wait outside for us');
+    expect(d.modeIntro).not.toMatch(/My bookings after you pay/);
+  });
+
   it('hints when multiple options differ and none is selected', () => {
     const pkg = tour({
       meetingPoint: 'Default meet',

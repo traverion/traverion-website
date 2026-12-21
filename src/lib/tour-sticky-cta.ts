@@ -17,7 +17,7 @@ export function tourQuoteFailureCtaLabel(
     return 'Price unavailable';
   }
   // Phase 1530: departure-time failures before generic option (quote used to emit option+departure copy).
-  if (code === 'time' || /departure time|choose a departure/i.test(err)) {
+  if (code === 'time' || /departure time|choose a departure|at that time/i.test(err)) {
     return 'Pick time';
   }
   if (code === 'option' || /booking option|choose a booking option/i.test(err)) {
@@ -56,11 +56,14 @@ export function tourStickyBookCtaLabel(params: {
   selfBookCheckFailed?: boolean;
   /** Day capacity / party bounds could not be verified — desktop card shows retry (Phase 1167). */
   capacityUnknown?: boolean;
+  /** Past, season, started, cutoff, or otherwise unbookable date. */
+  dayBlocked?: boolean;
 }): string {
   if (params.selfBookCheckFailed) return 'Eligibility unavailable';
   if (params.selfBookBlocked) return 'Cannot book own listing';
   if (params.checking) return 'Checking…';
   if (!params.hasDate) return 'Pick a date';
+  if (params.hasOption && params.dayBlocked) return 'Fix date';
   if (params.hasOption && params.needsDeparture) return 'Pick time';
   if (params.hasOption && params.capacityUnknown) return 'Capacity unavailable';
   if (params.hasOption && params.soldOut) return 'Sold out';

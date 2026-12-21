@@ -184,6 +184,22 @@ export function labelsForCatalogIds(
   return ids.map((id) => map.get(id) ?? id).filter(Boolean);
 }
 
+/** Non-blocking supplier advisories. Does not change stored listing content or publish gates. */
+export function accessibilityAdvisoryMessages(
+  notSuitableIds: readonly string[],
+  featureIds: readonly string[]
+): string[] {
+  const ns = new Set(notSuitableIds);
+  const feat = new Set(featureIds);
+  const out: string[] = [];
+  if (ns.has('limited_mobility') && feat.has('wheelchair_accessible')) {
+    out.push(
+      '“People with limited mobility” is marked not suitable, while “Wheelchair accessible” is listed as a feature. Confirm this is intentional before publishing.'
+    );
+  }
+  return out;
+}
+
 export function accessibilityContradictionMessages(
   notSuitableIds: readonly string[],
   featureIds: readonly string[]

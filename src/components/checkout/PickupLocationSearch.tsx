@@ -249,8 +249,8 @@ export default function PickupLocationSearch({
         </>
       ) : (
         <p className="rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-sm text-amber-950">
-          Location search needs <span className="font-semibold">VITE_GOOGLE_MAPS_API_KEY</span>. A typed address is not
-          accepted as a pickup location.
+          Location search is unavailable right now. A typed address cannot be used as a pickup
+          location. You can provide the pickup location later if that option is offered.
         </p>
       )}
     </div>

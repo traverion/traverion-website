@@ -21,6 +21,9 @@ describe('tourStickyBookCtaLabel', () => {
       tourStickyBookCtaLabel({ hasDate: true, hasOption: true, needsDeparture: false, soldOut: true })
     ).toBe('Sold out');
     expect(
+      tourStickyBookCtaLabel({ hasDate: true, hasOption: true, needsDeparture: false, dayBlocked: true })
+    ).toBe('Fix date');
+    expect(
       tourStickyBookCtaLabel({
         hasDate: true,
         hasOption: true,
@@ -87,6 +90,9 @@ describe('tourStickyBookCtaLabel', () => {
     expect(tourQuoteFailureCtaLabel('Choose a departure time to continue.', 'time')).toBe(
       'Pick time'
     );
+    expect(
+      tourQuoteFailureCtaLabel('This option is not offered at that time on that date.', 'weekday')
+    ).toBe('Pick time');
   });
 });
 

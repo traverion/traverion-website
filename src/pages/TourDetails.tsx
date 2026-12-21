@@ -17,9 +17,12 @@ import { USER_ERROR, userFacingError } from '../lib/userFacingError';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { analytics } from '../lib/analytics';
 import { trackListingTraffic } from '../lib/listing-traffic';
+import { recordListingBrowseInterest } from '../lib/traveler-interest';
 import { TourPackage } from '../types/tour';
 import { fetchDiscountsByListingIds } from '../data/supabase-discounts';
 import { getDisplayPriceForTour, isSupabaseListingId } from '../lib/discount-display';
+import { participantPriceSummaryFromBookingOptions } from '../lib/headline-price';
+import { materializedBookingOptions, parseListingExtras } from '../types/listingExtras';
 import {
   fetchReviewsByListingId,
   getReviewAggregateForListing,
@@ -51,7 +54,12 @@ import ListingPdpPhotoGallery from '../components/ListingPdpPhotoGallery';
 import { LISTING_SELF_BOOK_BLOCKED, LISTING_SELF_BOOK_CHECK_FAILED, viewerIsListingSupplierSide } from '../lib/listing-self-book';
 import { listingTourCapacityFromOptions, capacitySpotsFromBookingOptions } from '../lib/availability-ops';
 import { departureSlotSpotsLeft, maxSpotsLeftAcrossDepartures, partyMaxCappedByRemainingSpots } from '../lib/departure-slot-remaining';
-import { tourSoldOutDates } from '../lib/tour-calendar';
+import {
+  buildTourDayAvailabilityReasons,
+  tourDayAvailabilityCopy,
+  tourSoldOutDates,
+  type TourDayAvailabilityReason,
+} from '../lib/tour-calendar';
 import { addCalendarDays } from '../lib/stayOccupancy';
 import BookingPage from './BookingPage';
 import { LISTING_REVIEWS_EMPTY_COPY } from '../lib/booking-confirmation-copy';
@@ -195,6 +203,8 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     public_description: string | null;
     privacy_policy_text: string | null;
     terms_conditions_text: string | null;
+    company_legal_name: string | null;
+    business_address: string | null;
   } | null>(null);
   const [legalModal, setLegalModal] = useState<'privacy' | 'terms' | null>(null);
   const legalSheetRef = useRef<HTMLDivElement>(null);
@@ -238,6 +248,9 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   const [savePop, setSavePop] = useState(false);
   const [shareCopied, setShareCopied] = useState(false);
   const [soldOutDates, setSoldOutDates] = useState<ReadonlySet<string>>(() => new Set());
+  const [dayReasons, setDayReasons] = useState<ReadonlyMap<string, TourDayAvailabilityReason>>(
+    () => new Map()
+  );
   const [confirmedDepartureKeys, setConfirmedDepartureKeys] = useState<ReadonlySet<string>>(() => new Set());
   /** Soft tick so departure chips drop as cutoffs pass without a full remount. */
   const [bookingClockMs, setBookingClockMs] = useState(() => Date.now());
@@ -381,14 +394,22 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   selectedDepartureRef.current = selectedDepartureTime;
   useEffect(() => {
     const prev = selectedDepartureRef.current;
-    const next =
-      departureTimes.length === 1 ? departureTimes[0] : departureTimes.includes(prev) ? prev : '';
-    if (prev && next !== prev) {
-      setDepartureClosedNote('This departure is no longer available for online booking. Choose another time.');
-    } else if (next) {
+    if (!prev) {
+      const next = departureTimes.length === 1 ? departureTimes[0] : '';
+      if (next) setSelectedDepartureTime(next);
       setDepartureClosedNote('');
+      return;
     }
-    if (next !== prev) setSelectedDepartureTime(next);
+    if (departureTimes.includes(prev)) {
+      setDepartureClosedNote('');
+      return;
+    }
+    // Keep an explicitly requested time and require the customer to confirm a new selection.
+    if (departureTimes.length < 1) {
+      setDepartureClosedNote('');
+      return;
+    }
+    setDepartureClosedNote('That departure is not available. Choose another time to continue.');
   }, [departureTimes]);
 
   const selectedOptionApplied = useMemo(() => {
@@ -514,6 +535,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   useEffect(() => {
     setDayCapacitySnap(null);
     setSoldOutDates(new Set());
+    setDayReasons(new Map());
     setConfirmedDepartureKeys(new Set());
     setDepartureClosedNote('');
     setDayCapacityError(null);
@@ -522,6 +544,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   const reloadTourDayCapacity = useCallback(() => {
     if (!tour?.id || tour.id !== tourId) {
       setSoldOutDates(new Set());
+      setDayReasons(new Map());
       setDayCapacitySnap(null);
       setDayCapacityError(null);
       return () => {};
@@ -529,6 +552,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     // Seed / brochure listings are not in Supabase inventory — skip capacity RPCs.
     if (!isSupabaseListingId(tour.id)) {
       setSoldOutDates(new Set());
+      setDayReasons(new Map());
       setDayCapacitySnap(null);
       setDayCapacityError(null);
       setConfirmedDepartureKeys(new Set());
@@ -582,6 +606,22 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                 startTimeHm: d.startTime,
                 maxSpots: d.maxSpotsPerSlot,
               })),
+          })
+        );
+        setDayReasons(
+          buildTourDayAvailabilityReasons({
+            days: horizonDays,
+            todayIso: experienceTodayIso,
+            options: optionsSnapshot,
+            cutoffHoursBeforeStart: listingCutoffHours,
+            timeZone: departureTimezone,
+            confirmedDepartureKeys: confirmedKeys,
+            slotOverrides: tour?.listingExtras?.slotOverrides ?? null,
+            paidByDay,
+            paidBySlot,
+            capByDay,
+            fallbackCapacity: fallbackCap,
+            slotKey: tourPaidSlotKey,
           })
         );
       })
@@ -726,8 +766,8 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   const allDeparturesSoldOut = useMemo(() => {
     const day = bookingDate.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !dayCapacitySnap || !selectedOption) return false;
-    // Option selected but every departure past cutoff → treat as sold out for CTA copy.
-    if (departureTimes.length < 1) return true;
+    // Cutoff/started days have no remaining chips; occupancy sold-out is separate.
+    if (departureTimes.length < 1) return false;
     const dayCap = dayCapacitySnap.capByDay.has(day)
       ? (dayCapacitySnap.capByDay.get(day) ?? dayCapacitySnap.fallback)
       : undefined;
@@ -752,30 +792,43 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   // Phase 1167: mirror BookingPage 1103 — unknown remaining must not open checkout.
   // Phase 1230: unknown party bounds (1229) also block Continue.
   // Seed / brochure listings have no inventory RPCs — do not treat missing snap as unknown.
+  const requestedDepartureInvalid = Boolean(
+    selectedDepartureTime.trim() &&
+      departureTimes.length > 0 &&
+      bookingDate.trim() &&
+      selectedOption &&
+      !departureTimes.includes(selectedDepartureTime.trim())
+  );
   const capacityUnknown =
     Boolean(dayCapacityError) ||
     partyBounds.max < 1 ||
     (Boolean(tour?.id && isSupabaseListingId(tour.id)) &&
       Boolean(bookingDate.trim()) &&
-      selectedDaySpotsLeft == null);
+      selectedDaySpotsLeft == null &&
+      !requestedDepartureInvalid);
+
+  const selectedDayReason = useMemo(() => {
+    const day = bookingDate.trim();
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return null;
+    if (day < experienceTodayIso) return 'past' as const;
+    return dayReasons.get(day) ?? null;
+  }, [bookingDate, dayReasons, experienceTodayIso]);
 
   useEffect(() => {
     if (!selectedDepartureTime.trim() || selectedDaySpotsLeft == null) return;
-    if (selectedDaySpotsLeft < 1) {
-      setSelectedDepartureTime('');
+    if (selectedDaySpotsLeft < 1 && departureTimes.includes(selectedDepartureTime.trim())) {
+      setDepartureClosedNote('This departure is fully booked. Choose another time to continue.');
     }
-  }, [selectedDepartureTime, selectedDaySpotsLeft]);
+  }, [selectedDepartureTime, selectedDaySpotsLeft, departureTimes]);
 
-  // Eligibility can close after selection (cutoff tick / capacity reload) — drop stale date.
+  // Keep an explicit date and explain why it cannot be booked.
   useEffect(() => {
     const day = bookingDate.trim();
     if (!/^\d{4}-\d{2}-\d{2}$/.test(day)) return;
-    if (!soldOutDates.has(day)) return;
-    setBookingDate('');
-    setSelectedBookingVariant(null);
-    setSelectedDepartureTime('');
-    setBookingCardError(null);
-  }, [bookingDate, soldOutDates]);
+    const copy = tourDayAvailabilityCopy(selectedDayReason);
+    if (!copy || selectedDayReason === 'available') return;
+    setBookingCardError(copy);
+  }, [bookingDate, selectedDayReason]);
 
   const partyMaxForSelectedDay = useMemo(() => {
     if (!tour) return partyBounds.max;
@@ -785,8 +838,14 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
 
   useEffect(() => {
     if (!tour?.id) return;
+    if (checkoutFromUrl && guests > partyMaxForSelectedDay) {
+      setBookingCardError(
+        `This option allows up to ${partyMaxForSelectedDay} ${partyMaxForSelectedDay === 1 ? 'guest' : 'guests'}.`
+      );
+      return;
+    }
     setGuests((g) => Math.min(partyMaxForSelectedDay, Math.max(partyBounds.min, g)));
-  }, [tour?.id, partyBounds.min, partyMaxForSelectedDay]);
+  }, [tour?.id, partyBounds.min, partyMaxForSelectedDay, checkoutFromUrl, guests]);
 
   useEffect(() => {
     if (!user?.id || !tour?.id || !isSupabaseListingId(tour.id) || !isSupabaseConfigured()) {
@@ -1009,6 +1068,8 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
         public_description: row.public_description?.trim() || null,
         privacy_policy_text: row.privacy_policy_text,
         terms_conditions_text: row.terms_conditions_text,
+        company_legal_name: row.company_legal_name?.trim() || null,
+        business_address: row.business_address?.trim() || null,
       });
     });
   }, [tour?.supplierId]);
@@ -1187,8 +1248,34 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     return () => window.removeEventListener('popstate', onPop);
   }, []);
 
+  const checkoutHydrated = Boolean(
+    checkoutFromUrl &&
+      checkoutVariant &&
+      bookingDate.trim() === checkoutFromUrl.date &&
+      selectedBookingVariant?.id === checkoutVariant.id
+  );
+  const checkoutRequestedTime = (checkoutFromUrl?.startTime ?? '').trim();
+  const checkoutTimeKept =
+    !checkoutRequestedTime || selectedDepartureTime.trim() === checkoutRequestedTime;
+  const checkoutPartySize =
+    usesAgePricing && selectedOptionApplied
+      ? Math.max(1, totalGuestsFromMix(buildParticipantMixLines(selectedOptionApplied, participantMix)))
+      : Math.max(1, guests);
+  const checkoutCapacityReady =
+    !tour?.id ||
+    !isSupabaseListingId(tour.id) ||
+    (!dayCapacityError && selectedDaySpotsLeft != null);
+  const checkoutSelectionValid = Boolean(
+    checkoutHydrated &&
+      checkoutTimeKept &&
+      panelQuote?.ok &&
+      checkoutCapacityReady &&
+      (selectedDaySpotsLeft == null || selectedDaySpotsLeft >= checkoutPartySize) &&
+      (!checkoutRequestedTime || departureTimes.includes(checkoutRequestedTime))
+  );
+
   const checkoutUnlocked =
-    Boolean(checkoutFromUrl && checkoutVariant && canBook) &&
+    Boolean(checkoutFromUrl && checkoutVariant && canBook && checkoutSelectionValid) &&
     (!isSupabaseConfigured() ||
       Boolean(user) ||
       // Seed / brochure listings can open checkout chrome without a session; pay still gated.
@@ -1212,6 +1299,24 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
       if (!checkoutFromUrl) checkoutAuthPromptedRef.current = false;
       return;
     }
+    if (!checkoutHydrated) return;
+    if (!checkoutCapacityReady && panelQuote?.ok) return;
+    if (!checkoutSelectionValid) {
+      const quoteError = panelQuote && !panelQuote.ok ? panelQuote.error : null;
+      const reasonCopy = tourDayAvailabilityCopy(selectedDayReason);
+      setBookingCardError(
+        (selectedDayReason && selectedDayReason !== 'available' ? reasonCopy : null) ||
+          quoteError ||
+          reasonCopy ||
+          (checkoutRequestedTime && !departureTimes.includes(checkoutRequestedTime)
+            ? 'That departure is not offered. Choose another time.'
+            : 'Check your date, departure, and participants before continuing.')
+      );
+      return;
+    }
+    setBookingCardError((prev) =>
+      prev === 'Check your date, departure, and participants before continuing.' ? null : prev
+    );
     if (checkoutAuthPromptedRef.current) return;
     checkoutAuthPromptedRef.current = true;
     requestAuth({
@@ -1230,6 +1335,13 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     requestAuth,
     closeBookingModal,
     tour?.id,
+    checkoutHydrated,
+    checkoutCapacityReady,
+    checkoutSelectionValid,
+    panelQuote,
+    selectedDayReason,
+    checkoutRequestedTime,
+    departureTimes,
   ]);
 
   useEffect(() => {
@@ -1242,16 +1354,17 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
       if (checkoutFromUrl.startTime) setSelectedDepartureTime(checkoutFromUrl.startTime);
       return;
     }
-    // Invalid / unavailable checkout option — exit checkout, keep selection in React only.
+    // Invalid option IDs must not silently become the only remaining option.
     if (!checkoutVariant) {
-      setBookingCardError('That tour option is no longer available. Pick another option.');
+      setSelectedBookingVariant(null);
+      setBookingCardError('That tour option is not available. Choose a valid option.');
+      setBookingDate(checkoutFromUrl.date);
+      setGuests(checkoutFromUrl.guests);
+      if (checkoutFromUrl.mix) setParticipantMix(checkoutFromUrl.mix);
+      if (checkoutFromUrl.startTime) setSelectedDepartureTime(checkoutFromUrl.startTime);
+      setBookingVariantsOpen(true);
+      return;
     }
-    setBookingDate(checkoutFromUrl.date);
-    setGuests(checkoutFromUrl.guests);
-    if (checkoutFromUrl.mix) setParticipantMix(checkoutFromUrl.mix);
-    if (checkoutFromUrl.startTime) setSelectedDepartureTime(checkoutFromUrl.startTime);
-    setBookingVariantsOpen(true);
-    commitLocation(tourListingPath(tour.id), 'replace');
   }, [checkoutFromUrl, checkoutVariant, tour, commitLocation]);
 
   const hydratedTourIdRef = useRef<string | null>(null);
@@ -1279,14 +1392,19 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   useEffect(() => {
     if (!bookingDate.trim() || !bookingVariantsOpen) return;
     const { available, kind } = optionsForSelectedDate;
-    if (kind === 'one' && available[0] && selectedBookingVariant?.id !== available[0].id) {
+    if (
+      kind === 'one' &&
+      available[0] &&
+      selectedBookingVariant?.id !== available[0].id &&
+      !(checkoutFromUrl && !checkoutVariant)
+    ) {
       setSelectedBookingVariant(available[0]);
       if (optionUsesAgePricing(available[0].listingOption)) {
         const option = available[0].listingOption!;
         setParticipantMix((prev) => remapMixToOption(option, participantFieldOption, prev));
       }
     }
-  }, [bookingDate, bookingVariantsOpen, optionsForSelectedDate, selectedBookingVariant?.id, participantFieldOption]);
+  }, [bookingDate, bookingVariantsOpen, optionsForSelectedDate, selectedBookingVariant?.id, participantFieldOption, checkoutFromUrl, checkoutVariant]);
 
   const handleCheckoutUrlState = useCallback(
     (patch: {
@@ -1411,8 +1529,11 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   };
 
   useEffect(() => {
-    if (tour?.id && !reviewOnlyAccess) trackListingTraffic(tour.id, 'view');
-  }, [tour?.id, reviewOnlyAccess]);
+    if (tour?.id && !reviewOnlyAccess) {
+      trackListingTraffic(tour.id, 'view');
+      recordListingBrowseInterest({ listingId: tour.id, city: tour.city, family: 'tour' });
+    }
+  }, [tour?.id, tour?.city, reviewOnlyAccess]);
 
   const handleContinueToCheckout = async () => {
     if (!tour || !selectedBookingVariant) return;
@@ -1561,6 +1682,14 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
         } catch {
           /* AuthContext already has no user; the sign-in modal opens below. */
         }
+      }
+      if (panelQuote && !panelQuote.ok) {
+        setBookingCardError(panelQuote.error);
+        return;
+      }
+      if (selectedDepartureTime.trim() && !departureTimes.includes(selectedDepartureTime.trim())) {
+        setBookingCardError('That departure is not offered. Choose another time.');
+        return;
       }
       if (isSupabaseConfigured() && !userRef.current && isSupabaseListingId(tour.id)) {
         requestAuth({
@@ -1885,7 +2014,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
             <div className="tv-pdp-aside min-w-0">
               <div
                 id="tour-booking-panel"
-                className="tv-booking-sticky tv-booking-sticky--fit tv-booking-sticky--tour lg:sticky lg:top-[calc(4.75rem+env(safe-area-inset-top,0px))] h-fit scroll-mt-28"
+                className="tv-booking-sticky tv-booking-sticky--fit tv-booking-sticky--tour lg:sticky lg:top-[calc(5.75rem+env(safe-area-inset-top,0px))] h-fit scroll-mt-28"
               >
                 {!canBook ? (
                   <div>
@@ -1896,9 +2025,6 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                   </div>
                 ) : (
                   <>
-                    <p className="tv-booking-panel-kicker mb-3 text-[11px] font-semibold uppercase tracking-[0.06em] text-[#0758CB]">
-                      Book this tour
-                    </p>
                     {(() => {
                       // Phase 1560: failed quote beats “Checking offers…” (sticky parity).
                       if (selectedBookingVariant && panelQuote && !panelQuote.ok) {
@@ -1940,7 +2066,30 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                       );
                       const hasDiscount = label && price < originalPrice;
                       const currency = normalizeCurrency(tour.price?.currency);
-                      const unit = qualifier ? `From / ${qualifier}` : 'From / person';
+                      const extras = parseListingExtras(tour.listingExtras as unknown);
+                      const bookingOptions = materializedBookingOptions(extras.bookingOptions);
+                      const ageOption = bookingOptions.find((option) => optionUsesAgePricing(option)) ?? null;
+                      const ageCategories = ageOption ? activePriceCategories(ageOption) : [];
+                      const headlineUnit = ageCategories.some((category) => category.kind === 'adult')
+                        ? 'per adult'
+                        : qualifier && !/^(person|guest)$/i.test(qualifier)
+                          ? `per ${qualifier}`
+                          : 'per person';
+                      const participantSummary =
+                        ageCategories.length > 0
+                          ? ageCategories
+                              .filter((category) => !category.notPermitted && category.priceUsd > 0)
+                              .map((category) => {
+                                const ages =
+                                  category.ageMin != null && category.ageMax != null
+                                    ? ` (${category.ageMin}–${category.ageMax})`
+                                    : '';
+                                return `${category.label}${ages} ${formatMoney(category.priceUsd, currency)}`;
+                              })
+                              .join(' · ')
+                          : participantPriceSummaryFromBookingOptions(bookingOptions, (amount) =>
+                              formatMoney(amount, currency)
+                            );
                       return (
                         <div>
                           {hasDiscount ? (
@@ -1948,15 +2097,17 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                               {formatMoney(originalPrice, currency)}
                             </p>
                           ) : null}
-                          <p className="tv-booking-price text-[1.65rem] leading-none tracking-tight tabular-nums">
+                          <p className="text-xs font-medium text-ink-muted">From</p>
+                          <p className="tv-booking-price mt-1 text-[1.65rem] leading-none tracking-tight tabular-nums">
                             {formatMoney(Number(price), currency)}
                           </p>
-                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
-                            <p className="text-sm text-ink-muted">{unit}</p>
-                            {hasDiscount && label ? (
-                              <span className="rounded-md bg-[#F8EFEA] px-1.5 py-0.5 text-xs font-semibold text-[#9A3412]">{label}</span>
-                            ) : null}
-                          </div>
+                          <p className="mt-1.5 text-sm text-ink-muted">{headlineUnit}</p>
+                          {participantSummary ? (
+                            <p className="mt-1.5 text-sm text-ink-muted">{participantSummary}</p>
+                          ) : null}
+                          {hasDiscount && label ? (
+                            <span className="mt-1.5 inline-flex rounded-md bg-[#F8EFEA] px-1.5 py-0.5 text-xs font-semibold text-[#9A3412]">{label}</span>
+                          ) : null}
                         </div>
                       );
                     })()}
@@ -1977,6 +2128,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                         }}
                         options={calendarOptions}
                         soldOutDates={soldOutDates}
+                        dayReasons={dayReasons}
                         todayIso={experienceTodayIso}
                       />
                       <div id="tour-participant-field" ref={participantsRef} className="relative">
@@ -2085,6 +2237,10 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                             const departureLabel =
                               selectedDepartureTime.trim() ||
                               (departureTimes.length === 1 ? departureTimes[0] : '');
+                            const reasonCopy = tourDayAvailabilityCopy(selectedDayReason);
+                            if (reasonCopy && selectedDayReason !== 'fully_booked') {
+                              return reasonCopy;
+                            }
                             if (selectedDaySpotsLeft === 0) {
                               return spotsLeftIsDepartureCapacity && departureLabel
                                 ? `Fully booked for the ${departureLabel} departure`
@@ -2132,7 +2288,10 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                               Change
                             </button>
                           </div>
-                          {departureTimes.length > 1 && !selectedDepartureTime ? (
+                          {(departureTimes.length > 1 && !selectedDepartureTime) ||
+                          (selectedDepartureTime.trim() &&
+                            !departureTimes.includes(selectedDepartureTime.trim()) &&
+                            departureTimes.length >= 1) ? (
                             <div id="tour-departure-times">
                               <p className="text-sm font-medium text-ink mb-2">Departure time</p>
                               <div className="flex flex-wrap gap-2" role="group" aria-label="Departure time">
@@ -2202,10 +2361,10 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                               </div>
                             </div>
                           ) : null}
-                          {departureClosedNote ? (
+                          {departureClosedNote && !bookingCardError ? (
                             <p className="text-sm text-ink">{departureClosedNote}</p>
                           ) : null}
-                          {panelQuote && !panelQuote.ok ? (
+                          {panelQuote && !panelQuote.ok && !bookingCardError ? (
                             <p className="text-xs text-red-700">{panelQuote.error}</p>
                           ) : null}
                           <button
@@ -2251,22 +2410,16 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                               void handleContinueToCheckout();
                             }}
                             disabled={(() => {
-                              const partyForCap =
-                                usesAgePricing && selectedOptionApplied
-                                  ? Math.max(
-                                      1,
-                                      totalGuestsFromMix(
-                                        buildParticipantMixLines(selectedOptionApplied, participantMix)
-                                      )
-                                    )
-                                  : Math.max(1, guests);
                               // Phase 1529: quote failure stays tappable so CTA can focus the fix.
+                              const occupancySoldOut =
+                                selectedDayReason === 'fully_booked' ||
+                                allDeparturesSoldOut ||
+                                (selectedDayReason === 'available' && selectedDaySpotsLeft === 0);
                               return (
                                 variantChecking ||
                                 selfBookBlocked ||
                                 capacityUnknown ||
-                                allDeparturesSoldOut ||
-                                (selectedDaySpotsLeft != null && selectedDaySpotsLeft < partyForCap)
+                                occupancySoldOut
                               );
                             })()}
                             aria-describedby={
@@ -2285,18 +2438,10 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                                 !allDeparturesSoldOut,
                               checking: variantChecking,
                               soldOut: (() => {
-                                const partyForCap =
-                                  usesAgePricing && selectedOptionApplied
-                                    ? Math.max(
-                                        1,
-                                        totalGuestsFromMix(
-                                          buildParticipantMixLines(selectedOptionApplied, participantMix)
-                                        )
-                                      )
-                                    : Math.max(1, guests);
                                 return (
+                                  selectedDayReason === 'fully_booked' ||
                                   allDeparturesSoldOut ||
-                                  (selectedDaySpotsLeft != null && selectedDaySpotsLeft < partyForCap)
+                                  (selectedDayReason === 'available' && selectedDaySpotsLeft === 0)
                                 );
                               })(),
                               quoteInvalid: Boolean(panelQuote != null && !panelQuote.ok),
@@ -2305,6 +2450,11 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                               selfBookBlocked,
                               selfBookCheckFailed,
                               capacityUnknown,
+                              dayBlocked: Boolean(
+                                selectedDayReason &&
+                                  selectedDayReason !== 'available' &&
+                                  selectedDayReason !== 'fully_booked'
+                              ),
                             })}
                           </button>
                         </div>
@@ -2406,8 +2556,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
             <div className="tv-pdp-below mb-6 flex items-start gap-3 py-1">
               <Star size={20} className="mt-0.5 shrink-0 text-ink-faint" aria-hidden />
               <div>
-                <p className="text-sm font-bold tracking-tight text-[#111827]">No reviews yet</p>
-                <p className="mt-0.5 max-w-md text-sm leading-relaxed text-ink-muted">
+                <p className="max-w-md text-sm leading-relaxed text-ink-muted">
                   {LISTING_REVIEWS_EMPTY_COPY}
                 </p>
               </div>
@@ -2580,7 +2729,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
       </section>
 
       {supplierLegal ? (
-        <section className="border-t border-[#E8EBF0] bg-paper pb-12 pt-2">
+        <section className="tv-pdp-after-booking border-t border-[#E8EBF0] bg-paper pb-12 pt-2">
           <div className="tv-shell mx-auto px-4 sm:px-6 lg:px-8">
             <div className="tv-pdp-below">
               <TourOperatorBlock supplierLegal={supplierLegal} onOpenLegal={setLegalModal} />
@@ -2655,23 +2804,13 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                   type="button"
                   onClick={handleStickyBookCta}
                   disabled={(() => {
-                    const partyForCap =
-                      usesAgePricing && selectedOptionApplied
-                        ? Math.max(
-                            1,
-                            totalGuestsFromMix(
-                              buildParticipantMixLines(selectedOptionApplied, participantMix)
-                            )
-                          )
-                        : Math.max(1, guests);
                     // Phase 1529: quote failure stays tappable for focus (Stay 1521 parity).
                     return (
                       variantChecking ||
                       selfBookBlocked ||
+                      selectedDayReason === 'fully_booked' ||
                       allDeparturesSoldOut ||
-                      (Boolean(selectedBookingVariant) &&
-                        selectedDaySpotsLeft != null &&
-                        selectedDaySpotsLeft < partyForCap)
+                      (selectedDayReason === 'available' && selectedDaySpotsLeft === 0)
                     );
                   })()}
                   className="tv-btn-primary tv-tour-book min-h-11 shrink-0 disabled:opacity-60"
@@ -2687,20 +2826,10 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                     checking: variantChecking,
                     variantsOpen: bookingVariantsOpen,
                     soldOut: (() => {
-                      const partyForCap =
-                        usesAgePricing && selectedOptionApplied
-                          ? Math.max(
-                              1,
-                              totalGuestsFromMix(
-                                buildParticipantMixLines(selectedOptionApplied, participantMix)
-                              )
-                            )
-                          : Math.max(1, guests);
                       return (
+                        selectedDayReason === 'fully_booked' ||
                         allDeparturesSoldOut ||
-                        (Boolean(selectedBookingVariant) &&
-                          selectedDaySpotsLeft != null &&
-                          selectedDaySpotsLeft < partyForCap)
+                        (selectedDayReason === 'available' && selectedDaySpotsLeft === 0)
                       );
                     })(),
                     quoteInvalid: Boolean(selectedBookingVariant && panelQuote != null && !panelQuote.ok),
@@ -2709,6 +2838,11 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                     selfBookBlocked,
                     selfBookCheckFailed,
                     capacityUnknown,
+                    dayBlocked: Boolean(
+                      selectedDayReason &&
+                        selectedDayReason !== 'available' &&
+                        selectedDayReason !== 'fully_booked'
+                    ),
                   })}
                 </button>
               </div>

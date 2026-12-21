@@ -1254,6 +1254,17 @@ export function quoteListingBooking(input: {
     if (dayErr) return { ok: false, error: dayErr };
 
     if (option.schedules && option.schedules.length > 0) {
+      const requestedHm = (input.startTime ?? '').trim().slice(0, 5);
+      if (requestedHm) {
+        const offered = new Set<string>();
+        for (const schedule of option.schedules) {
+          if (!scheduleIsBookable(schedule) || !scheduleAppliesOnDate(schedule, date)) continue;
+          for (const time of departureTimesForScheduleOnDate(schedule, date)) offered.add(time);
+        }
+        if (!offered.has(requestedHm)) {
+          return { ok: false, error: 'That departure is not offered. Choose another time.' };
+        }
+      }
       const resolved = resolveScheduleForDate(option, date, input.startTime);
       if (!resolved) return { ok: false, error: 'Choose a departure time to continue.' };
       option = applyScheduleToOption(option, resolved, input.startTime);

@@ -538,10 +538,10 @@ export function stayMatchesCatalogFilters(tour: TourPackage, input: StayCatalogF
 export const MARKETPLACE_GRID_CLASS = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 sm:gap-5';
 
 /**
- * Homepage discovery rail — fixed compact card width, horizontal scroll
- * (touch swipe + trackpad). Prefer over stretching a sparse grid.
+ * Homepage discovery grid — wraps cleanly with one or many listings
+ * and keeps card widths consistent across traveler surfaces.
  */
-export const HOME_DISCOVERY_GRID_CLASS = 'tv-home-rail';
+export const HOME_DISCOVERY_GRID_CLASS = 'tv-home-discovery-grid';
 /** Full-width catalog after horizontal filters — denser discovery. */
 export const MARKETPLACE_BROWSE_GRID_CLASS =
   'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4';

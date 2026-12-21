@@ -196,12 +196,7 @@ export function travelerOptionPriceFacts(
       const key = `${label.toLowerCase()}|${c.priceUsd}`;
       if (seen.has(key)) continue;
       seen.add(key);
-      const ages =
-        c.ageMin != null && c.ageMax != null && c.ageMax < 120
-          ? `Ages ${c.ageMin}–${c.ageMax}`
-          : c.ageMin != null
-            ? `Ages ${c.ageMin}+`
-            : null;
+      const ages = formatPriceCategoryAgeRange(c).replace(/^Age /, 'Ages ') || null;
       facts.push({ label, amountLabel: formatAmount(c.priceUsd), ages });
     }
     const priced = cats.filter((c) => c.priceUsd > 0).map((c) => c.priceUsd);

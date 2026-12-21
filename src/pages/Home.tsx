@@ -2,7 +2,13 @@ import { ArrowRight, CalendarCheck, Compass, MapPin, Search, ShieldCheck } from 
 import { useState, useEffect, useMemo, useRef, useCallback } from 'react';
 import { getAllListings } from '../data/listings';
 import { filterCatalogByFamily, listingIsFamily } from '../lib/inventory';
-import { getDestinationsFromListings } from '../data/catalogMeta';
+import { DestinationCoverImage } from '../components/DestinationCoverImage';
+import { useDestinationProfiles } from '../hooks/useDestinationProfiles';
+import { destinationProfileBySlug } from '../lib/destination-profiles';
+import {
+  destinationPlaceCountLabel,
+  getDestinationPlacesFromListings,
+} from '../lib/destination-discovery';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { usePublishedSupplierListings } from '../hooks/usePublishedSupplierListings';
 import { TourPackage } from '../types/tour';
@@ -20,17 +26,15 @@ import {
 import {
   failCloseOrphanStayCheckout,
   HOME_DISCOVERY_GRID_CLASS,
-  matchesDestination,
 } from '../lib/marketplaceBrowse';
 import { listingHasUpcomingBookableSeason } from '../lib/booking-quote';
 import { useTravelerWishlist } from '../hooks/useTravelerWishlist';
 import { supplierPortalLandingHref } from '../lib/partnerHost';
-import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
 import { SkeletonCard, SkeletonPlaceGrid } from '../components/ui/Skeleton';
 import { USER_ERROR, userFacingError } from '../lib/userFacingError';
 import { HERO_IMG } from '../lib/heroImages';
-import { destinationCoverSrc } from '../lib/destinationCover';
+import { assignUniqueDestinationCovers } from '../lib/destinationCover';
 import { prefetchDestinationPage, prefetchPackagesPage, prefetchRentalsPage, prefetchStaysPage } from '../lib/routePrefetch';
 import { addCalendarDays } from '../lib/stayOccupancy';
 import {
@@ -117,15 +121,25 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
   const [searchFamily, setSearchFamily] = useState<'tours' | 'stays' | 'rentals'>('tours');
   const wishlist = useTravelerWishlist();
 
+  const destinationProfiles = useDestinationProfiles();
   const placeChips = useMemo(() => {
-    return getDestinationsFromListings([
+    return getDestinationPlacesFromListings([
       ...allListings,
       ...stayListings,
       ...homeRentalRows.map((row) => row.listing),
-    ])
-      .filter((d) => d.type === 'city' || d.type === 'region')
-      .slice(0, 8);
+    ]).slice(0, 8);
   }, [allListings, stayListings, homeRentalRows]);
+  const destinationCovers = useMemo(
+    () =>
+      assignUniqueDestinationCovers(
+        placeChips.map((place) => ({
+          id: place.id,
+          candidates: place.listingImages,
+          managedCover: destinationProfileBySlug(destinationProfiles, place.id)?.coverImageUrl,
+        }))
+      ),
+    [placeChips, destinationProfiles]
+  );
 
   const [interestSignals, setInterestSignals] = useState<TravelerInterestSignal[]>([]);
   useEffect(() => {
@@ -172,7 +186,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
   const toursSectionEyebrow = interestPlace ? 'Inspired by you' : 'Experiences';
   const toursSectionSubtitle = interestPlace
     ? 'Experiences you might love next.'
-    : 'Tours published by operators on Traverion.';
+    : 'Tours led by local operators, with the price shown before you book.';
   const displayedStayListings = useMemo(() => {
     const ranked = sortListingsByInterest(stayListings, (item) =>
       scoreListingFromInterest({
@@ -184,13 +198,14 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
         signals: interestSignals,
       })
     );
-    return ranked.slice(0, 8);
-  }, [stayListings, interestSignals]);
+    const seen = new Set(displayedListings.map((item) => item.id));
+    return ranked.filter((item) => !seen.has(item.id)).slice(0, 8);
+  }, [stayListings, interestSignals, displayedListings]);
   const staysSectionTitle = interestPlace ? `Stays near ${interestPlace}` : 'Places to stay';
   const staysSectionEyebrow = interestPlace ? 'Inspired by you' : 'Stays';
   const staysSectionSubtitle = interestPlace
     ? 'Places to stay near your recent discoveries.'
-    : 'Nights from operators — separate from tour departures.';
+    : 'Comfortable nights from hosts and operators in the places you are going.';
   const displayedRentalRows = useMemo(() => {
     const byId = new Map(homeRentalRows.map((row) => [row.listing.id, row]));
     const ranked = sortListingsByInterest(
@@ -205,11 +220,16 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
           signals: interestSignals,
         })
     );
+    const seen = new Set([
+      ...displayedListings.map((item) => item.id),
+      ...displayedStayListings.map((item) => item.id),
+    ]);
     return ranked
+      .filter((listing) => !seen.has(listing.id))
       .slice(0, MAX_RENTALS_HOME)
       .map((listing) => byId.get(listing.id))
       .filter((row): row is { listing: TourPackage; rental: RentalDetails } => Boolean(row));
-  }, [homeRentalRows, interestSignals]);
+  }, [homeRentalRows, interestSignals, displayedListings, displayedStayListings]);
 
   const displayedIds = useMemo(() => {
     const tourIds = displayedListings.map((t) => t.id).filter(isSupabaseListingId);
@@ -324,11 +344,11 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
   const submitSearch = (e: React.FormEvent) => {
     e.preventDefault();
     const q = searchTerm.trim();
-    if (q && searchFamily !== 'rentals') {
+    if (q) {
       recordTravelerInterest({
         kind: 'search',
         key: q,
-        family: searchFamily === 'stays' ? 'stay' : 'tour',
+        family: searchFamily === 'stays' ? 'stay' : searchFamily === 'rentals' ? 'rental' : 'tour',
       });
       setInterestSignals(readTravelerInterestSignals());
     }
@@ -393,17 +413,25 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
     <div className="min-h-screen bg-paper">
       <section className="tv-home-hero tv-page">
         <div className="page-hero-media" aria-hidden>
-          <img src={HERO_IMG.vacation} alt="" fetchPriority="high" decoding="async" width={1600} height={1067} />
+          <img
+            src={HERO_IMG.vacation}
+            alt=""
+            fetchPriority="high"
+            decoding="async"
+            loading="eager"
+            width={1600}
+            height={1067}
+          />
         </div>
         <div className="tv-home-hero__veil" aria-hidden />
         <div className="tv-home-hero__content tv-rise tv-shell page-hero-content px-4 sm:px-6 lg:px-8">
           {/* Phase 1801: brand dominates first viewport — headline must not overpower Traverion. */}
           <p className="page-hero-eyebrow font-sans text-white">Traverion</p>
           <h1 className="page-hero-title font-sans text-white">
-            Discover remarkable experiences, stays, and rentals.
+            Find tours, stays, and rentals for your next trip.
           </h1>
           <p className="page-hero-subtitle font-sans">
-            Book tours, nights, and gear directly with the people who run them.
+            Book directly with local operators, with clear prices before you pay.
           </p>
 
           {/* Mobile: vertical floating search card on the hero */}
@@ -468,11 +496,11 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
           <div className="tv-home-trust">
             <span className="tv-home-trust__item">
               <ShieldCheck aria-hidden strokeWidth={2.25} />
-              Cancellation terms on each listing
+              Clear cancellation terms on every listing
             </span>
             <span className="tv-home-trust__item">
               <CalendarCheck aria-hidden strokeWidth={2.25} />
-              Secure checkout · manage everything in My bookings
+              Secure checkout and bookings in one place
             </span>
           </div>
         </div>
@@ -482,9 +510,9 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
         <div className="tv-content">
           <div className="tv-home-destinations__intro">
             <p className="tv-eyebrow">Destinations</p>
-            <h2 className="tv-section-heading">Explore somewhere unforgettable</h2>
+            <h2 className="tv-section-heading">Places worth the journey</h2>
             <p className="tv-meta">
-              Places with published tours and stays on Traverion.
+              Countries, regions, and cities with tours, stays, and rentals ready to book.
             </p>
           </div>
           {catalogLoading ? (
@@ -498,35 +526,18 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
             />
           ) : placeChips.length > 0 ? (
             <div className="tv-dest-grid">
-              {placeChips.slice(0, 12).map((p) => {
-                const matches = [...allListings, ...stayListings].filter((t) =>
-                  matchesDestination(t, p.id, [p])
+              {placeChips.map((p) => {
+                const countLabel = destinationPlaceCountLabel(p);
+                const img = destinationCovers.get(p.id) ?? '';
+                const usedElsewhere = new Set(
+                  [...destinationCovers.entries()]
+                    .filter(([id, src]) => id !== p.id && src)
+                    .map(([, src]) => src)
                 );
-                // Prefer stay photos for country/region tiles when available so adjacent
-                // city cards (often the same tour) do not duplicate the same cover.
-                const coverCandidates =
-                  p.type === 'region'
-                    ? [
-                        ...matches.filter((t) => listingIsFamily(t, 'stay')).map((t) => t.image),
-                        ...matches.map((t) => t.image),
-                      ]
-                    : matches.map((t) => t.image);
-                const img = destinationCoverSrc(p.id, { candidates: coverCandidates });
-                const tourCount = matches.filter((t) => listingIsFamily(t, 'tour')).length;
-                const stayCount = matches.filter((t) => listingIsFamily(t, 'stay')).length;
-                const countLabel =
-                  tourCount > 0 && stayCount > 0
-                    ? `${tourCount} ${tourCount === 1 ? 'tour' : 'tours'} · ${stayCount} ${
-                        stayCount === 1 ? 'stay' : 'stays'
-                      }`
-                    : tourCount > 0
-                      ? `${tourCount} ${tourCount === 1 ? 'tour' : 'tours'}`
-                      : stayCount > 0
-                        ? `${stayCount} ${stayCount === 1 ? 'stay' : 'stays'}`
-                        : null;
+                const fallbacks = p.listingImages.filter((url) => url === img || !usedElsewhere.has(url));
                 return (
                   <button
-                    key={p.id}
+                    key={`${p.kind}-${p.id}`}
                     type="button"
                     aria-label={countLabel ? `${p.label}, ${countLabel}` : p.label}
                     onPointerEnter={prefetchDestinationPage}
@@ -542,7 +553,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
                     }}
                     className="tv-dest-tile lux-flat focus-visible:ring-2 focus-visible:ring-finland focus-visible:ring-offset-2"
                   >
-                    <img src={img} alt="" loading="lazy" decoding="async" />
+                    <DestinationCoverImage src={img} fallbacks={fallbacks} label={p.label} />
                     <span className="tv-dest-tile-label">
                       <span className="tv-dest-tile-label__name">{p.label}</span>
                       {countLabel ? (
@@ -591,6 +602,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
         </div>
       </section>
 
+      {catalogLoading || listingsError || allListings.length > 0 ? (
       <section className="tv-section tv-section-divider">
         <div className="tv-content">
           <div className="mb-4 flex items-end justify-between gap-3 sm:mb-5">
@@ -631,18 +643,6 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
                 </div>
               ))}
             </div>
-          ) : allListings.length === 0 && !listingsError ? (
-            <EmptyState
-              className="py-8 max-w-lg"
-              icon={Compass}
-              title="No tours published yet"
-              body="When an operator goes live, tours appear here."
-              action={
-                <a href={supplierPortalLandingHref()} className="tv-btn-primary inline-flex">
-                  List your tours and stays
-                </a>
-              }
-            />
           ) : allListings.length > 0 ? (
             <div className={HOME_DISCOVERY_GRID_CLASS}>
               {displayedListings.map((item, index) => (
@@ -671,7 +671,9 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
           ) : null}
         </div>
       </section>
+      ) : null}
 
+      {catalogLoading || listingsError || stayListings.length > 0 ? (
       <section className="tv-section tv-section-divider">
         <div className="tv-content">
           <div className="mb-4 flex items-end justify-between gap-3 sm:mb-5">
@@ -708,17 +710,6 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
                 </div>
               ))}
             </div>
-          ) : stayListings.length === 0 && !listingsError ? (
-            <EmptyState
-              icon={Compass}
-              title="No stays published yet"
-              body="When an operator publishes a stay, it appears here — separate from Tours."
-              action={
-                <a href={supplierPortalLandingHref()} className="tv-btn-primary inline-flex">
-                  List a stay
-                </a>
-              }
-            />
           ) : stayListings.length > 0 ? (
             <div className={HOME_DISCOVERY_GRID_CLASS}>
               {displayedStayListings.map((item, index) => (
@@ -747,18 +738,19 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
           ) : null}
         </div>
       </section>
+      ) : null}
 
       {!catalogLoading && displayedRentalRows.length > 0 ? (
         <section className="tv-section tv-section-divider" aria-labelledby="home-rentals-heading">
           <div className="tv-content">
             <div className="mb-4 flex items-end justify-between gap-3 sm:mb-5">
               <div>
-                <p className="tv-eyebrow">Explore more with Traverion</p>
+                <p className="tv-eyebrow">Rentals</p>
                 <h2 id="home-rentals-heading" className="tv-section-heading sm:text-[1.65rem]">
-                  Need to rent equipment or a vehicle?
+                  Gear and vehicles for the trip
                 </h2>
                 <p className="tv-meta mt-1.5 max-w-xl">
-                  From cameras and outdoor gear to bikes and vehicles. Find what you need for your next adventure.
+                  Bikes, cars, and equipment from local rental operators.
                 </p>
               </div>
               <button
@@ -810,29 +802,29 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
         <div className="tv-content">
           <h2 className="tv-section-heading mb-1.5 sm:text-[1.65rem]">Why book with Traverion</h2>
           <p className="tv-meta mb-5 max-w-xl leading-relaxed sm:mb-6">
-            Tours, stays, and rentals from independent operators — with clear prices before you pay.
+            Book with local operators and see the full price before you pay.
           </p>
           <ul className="tv-home-why__list">
             {[
               {
                 icon: Compass,
                 title: 'One place to explore',
-                body: 'Browse tours, stays, and rentals from operators who publish directly on Traverion.',
+                body: 'Find tours, stays, and rentals in one place, from the people who host them.',
               },
               {
                 icon: ShieldCheck,
                 title: 'Clear before you pay',
-                body: 'See the option, date, and price before checkout — including each listing’s cancellation terms.',
+                body: 'See the option, date, cancellation terms, and total before checkout.',
               },
               {
                 icon: MapPin,
                 title: 'Book the people who run it',
-                body: 'Reserve with the operators who deliver the experience, not a generic reseller catalog.',
+                body: 'Reserve directly with the operators who run the experience.',
               },
               {
                 icon: CalendarCheck,
                 title: 'My bookings stays with you',
-                body: 'Find upcoming and past bookings anytime in My bookings.',
+                body: 'Keep upcoming and past trips together in My bookings.',
               },
             ].map((item) => {
               const Icon = item.icon;

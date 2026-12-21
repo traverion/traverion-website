@@ -3,7 +3,13 @@ import { Calendar } from 'lucide-react';
 import type { ListingBookingOption } from '../types/listingExtras';
 import { monthGrid } from '../lib/stay-calendar';
 import { formatBookingDateDisplay } from '../lib/booking-flow';
-import { formatTourDayAria, tourDayState, tourMonthAvailabilityNote } from '../lib/tour-calendar';
+import {
+  formatTourDayAria,
+  tourDayIsUnbookable,
+  tourDayState,
+  tourMonthAvailabilityNote,
+  type TourDayAvailabilityReason,
+} from '../lib/tour-calendar';
 import { localYmd } from '../lib/local-ymd';
 import {
   TraverionCalendarDayButton,
@@ -20,9 +26,21 @@ type Props = {
   todayIso?: string;
   hint?: string;
   soldOutDates?: ReadonlySet<string>;
+  dayReasons?: ReadonlyMap<string, TourDayAvailabilityReason> | Record<string, TourDayAvailabilityReason>;
   /** inline keeps the month open. field opens it from the selected date. */
   presentation?: 'inline' | 'field';
 };
+
+function reasonForDay(
+  iso: string,
+  dayReasons?: ReadonlyMap<string, TourDayAvailabilityReason> | Record<string, TourDayAvailabilityReason>
+): TourDayAvailabilityReason | null {
+  if (!dayReasons) return null;
+  if (typeof (dayReasons as ReadonlyMap<string, TourDayAvailabilityReason>).get === 'function') {
+    return (dayReasons as ReadonlyMap<string, TourDayAvailabilityReason>).get(iso) ?? null;
+  }
+  return (dayReasons as Record<string, TourDayAvailabilityReason>)[iso] ?? null;
+}
 
 function visualForTourState(state: ReturnType<typeof tourDayState>): TraverionCalendarDayVisual {
   switch (state) {
@@ -30,7 +48,11 @@ function visualForTourState(state: ReturnType<typeof tourDayState>): TraverionCa
       return 'selected';
     case 'past':
     case 'closed':
+    case 'season':
+    case 'started':
+    case 'cutoff':
     case 'full':
+    case 'unavailable':
       // One muted disabled look — never strikethrough for sold-out / cutoff-closed days.
       return 'disabled';
     default:
@@ -47,6 +69,7 @@ export default function TourDatePicker({
   todayIso: todayProp,
   hint,
   soldOutDates,
+  dayReasons,
   presentation = 'inline',
 }: Props) {
   const todayIso = todayProp ?? localYmd();
@@ -70,9 +93,10 @@ export default function TourDatePicker({
             selected: value,
             options,
             soldOut: soldOutDates?.has(iso),
+            reason: reasonForDay(iso, dayReasons),
           })
         ),
-    [cells, todayIso, value, options, soldOutDates]
+    [cells, todayIso, value, options, soldOutDates, dayReasons]
   );
   const monthNote = useMemo(() => tourMonthAvailabilityNote(monthStates), [monthStates]);
 
@@ -112,7 +136,7 @@ export default function TourDatePicker({
               <p>
                 {value.trim()
                   ? `Selected · ${formatBookingDateDisplay(value)}`
-                  : 'Open days can be booked. Faded days are closed or fully booked.'}
+                  : 'Open days can be booked. Faded days are past, outside the season, past cutoff, already started, or fully booked.'}
               </p>
               {monthNote ? <p className="mt-1 text-ink-muted">{monthNote}</p> : null}
             </>
@@ -126,8 +150,9 @@ export default function TourDatePicker({
               selected: value,
               options,
               soldOut: soldOutDates?.has(iso),
+              reason: reasonForDay(iso, dayReasons),
             });
-            const disabled = state === 'past' || state === 'closed' || state === 'full';
+            const disabled = tourDayIsUnbookable(state);
             return (
               <TraverionCalendarDayButton
                 key={iso}

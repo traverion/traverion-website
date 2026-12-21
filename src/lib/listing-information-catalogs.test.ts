@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
   WHAT_TO_BRING_CATALOG,
+  accessibilityAdvisoryMessages,
   accessibilityContradictionMessages,
   normalizeWhatToBringIds,
   normalizeSpokenLanguageIds,
@@ -36,6 +37,12 @@ describe('listing information catalogs', () => {
     );
     expect(msgs.length).toBe(1);
     expect(msgs[0]).toMatch(/Wheelchair users/i);
+  });
+
+  it('warns when limited mobility is excluded while wheelchair access is claimed', () => {
+    const msgs = accessibilityAdvisoryMessages(['limited_mobility'], ['wheelchair_accessible']);
+    expect(msgs.length).toBe(1);
+    expect(accessibilityContradictionMessages(['limited_mobility'], ['wheelchair_accessible'])).toEqual([]);
   });
 });
 

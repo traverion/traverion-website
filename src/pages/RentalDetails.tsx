@@ -76,6 +76,7 @@ import {
 import { nextRentalCheckoutSearchAfterAuth } from '../lib/rentalCheckoutAuthResume';
 import { scrubListingBookingSelectionFromLocation } from '../lib/listing-booking-fresh';
 import { trackListingTraffic } from '../lib/listing-traffic';
+import { recordListingBrowseInterest } from '../lib/traveler-interest';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { isSupabaseListingId } from '../lib/discount-display';
 import { orderedPhotoUrls, photoSlotsFromTourPackage } from '../lib/listingPhotoGrid';
@@ -307,8 +308,11 @@ function RentalBody({
   }, [checkoutFromUrl, listing.id, defaultVariantId]);
 
   useEffect(() => {
-    if (listing.id && !draftPreview && !devPreview) trackListingTraffic(listing.id, 'view');
-  }, [listing.id, draftPreview, devPreview]);
+    if (listing.id && !draftPreview && !devPreview) {
+      trackListingTraffic(listing.id, 'view');
+      recordListingBrowseInterest({ listingId: listing.id, city: listing.city, family: 'rental' });
+    }
+  }, [listing.id, listing.city, draftPreview, devPreview]);
 
   const pushRentalBookingConfirm = useCallback(
     (state: RentalCheckoutState) => {

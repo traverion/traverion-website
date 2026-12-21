@@ -19,6 +19,8 @@ describe('quoteBooking age-dependent mix', () => {
       maxSpotsPerSlot: 8,
       optionInfo: 'Includes hotel pickup',
       weekdays: [true, true, true, true, true, true, true],
+      availabilityDateFrom: '2099-01-01',
+      availabilityDateTo: '2099-12-31',
     },
     'nl-pickup'
   );
@@ -67,5 +69,35 @@ describe('quoteBooking age-dependent mix', () => {
     expect(q.ok).toBe(false);
     if (q.ok) return;
     expect(q.error).toMatch(/adult/i);
+  });
+
+  it('returns an accurate error for an unknown option id', () => {
+    const q = quoteBooking({
+      tour,
+      discounts: [],
+      bookingDate: '2099-01-15',
+      guests: 1,
+      bookingOptionId: 'not-an-option',
+      todayIso: '2099-01-01',
+    });
+    expect(q.ok).toBe(false);
+    if (q.ok) return;
+    expect(q.code).toBe('option');
+    expect(q.error).toMatch(/booking option is not available/i);
+  });
+
+  it('returns a season error before an unknown departure on an out-of-season date', () => {
+    const q = quoteBooking({
+      tour,
+      discounts: [],
+      bookingDate: '2100-01-15',
+      guests: 1,
+      bookingOptionId: option.id,
+      startTime: '19:00',
+      todayIso: '2099-01-01',
+    });
+    expect(q.ok).toBe(false);
+    if (q.ok) return;
+    expect(q.code).toBe('season');
   });
 });

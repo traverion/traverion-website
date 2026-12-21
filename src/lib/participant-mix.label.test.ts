@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   formatBookingParticipantsLabel,
   formatMixSummary,
+  formatMixSummaryCompact,
   formatParticipantQuantityLabel,
 } from './participant-mix';
 
@@ -66,5 +67,34 @@ describe('formatMixSummary', () => {
         },
       ])
     ).toBe('2 Adults · 1 Child');
+  });
+
+  it('keeps configured adult and child ages on traveler mix summaries', () => {
+    expect(
+      formatMixSummaryCompact([
+        {
+          categoryId: 'a',
+          label: 'Adult',
+          kind: 'adult',
+          quantity: 2,
+          unitPrice: 149,
+          ageMin: 13,
+          ageMax: 99,
+          requiresAdult: false,
+          countsTowardCapacity: true,
+        },
+        {
+          categoryId: 'c',
+          label: 'Child',
+          kind: 'child',
+          quantity: 1,
+          unitPrice: 129,
+          ageMin: 4,
+          ageMax: 12,
+          requiresAdult: true,
+          countsTowardCapacity: true,
+        },
+      ])
+    ).toBe('2 Adults (13–99) · 1 Child (4–12)');
   });
 });

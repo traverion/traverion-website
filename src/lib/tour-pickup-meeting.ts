@@ -35,14 +35,46 @@ function listingModeIntro(style: TourPackage['experienceStartStyle']): string | 
   return null;
 }
 
-function optionModeIntro(fulfillment: ListingBookingOption['fulfillment']): string | null {
-  if (fulfillment === 'pickup') {
-    return 'This option includes pickup. Exact pickup timing appears on your booking in My bookings after you pay.';
-  }
-  if (fulfillment === 'meeting_point') {
+function optionPickupIntro(option: ListingBookingOption): string | null {
+  if (option.fulfillment === 'meeting_point') {
     return 'This option starts at a meeting point. Arrive a few minutes early.';
   }
-  return null;
+  if (option.fulfillment !== 'pickup') return null;
+  const place = option.pickupPlace.trim();
+  const radius =
+    typeof option.pickupRadiusKm === 'number' && Number.isFinite(option.pickupRadiusKm) && option.pickupRadiusKm > 0
+      ? option.pickupRadiusKm
+      : null;
+  const parts: string[] = [];
+  if (radius && place) {
+    parts.push(`Pickup is included within ${radius} km of ${place}.`);
+  } else if (place) {
+    parts.push(`Pickup is included in ${place}.`);
+  } else {
+    parts.push('This option includes pickup.');
+  }
+  if (option.pickupTiming === 'before_start' && option.pickupWindowMinutes) {
+    parts.push(`Please be ready during the ${option.pickupWindowMinutes}-minute pickup window before departure.`);
+  } else if (option.pickupTiming === 'at_start') {
+    parts.push('Pickup is at the departure time.');
+  }
+  if (option.pickupTimeConfirmation === 'day_before') {
+    parts.push('The operator confirms the pickup time the day before.');
+  } else if (option.pickupTimeConfirmation === 'at_booking') {
+    parts.push('The pickup time is confirmed at booking.');
+  }
+  if (option.dropoffMode === 'same') {
+    parts.push('Drop-off is at the same place as pickup.');
+  } else if (option.dropoffMode === 'different' && option.dropoffPlace?.trim()) {
+    parts.push(`Drop-off is at ${option.dropoffPlace.trim()}.`);
+  } else if (option.dropoffMode === 'none') {
+    parts.push('This option does not include drop-off.');
+  }
+  return parts.join(' ');
+}
+
+function optionModeIntro(option: ListingBookingOption): string | null {
+  return optionPickupIntro(option);
 }
 
 function placeLabelFor(fulfillment: ListingBookingOption['fulfillment'] | undefined): string | null {
@@ -76,20 +108,23 @@ export function resolveTourPickupMeetingDisplay(
   const listingInstructions = (tour.pickupInstructions ?? '').trim() || null;
   const listingIntro = listingModeIntro(tour.experienceStartStyle);
 
-  if (selectedOption) {
-    const place = selectedOption.pickupPlace.trim() || listingPlace;
+  const soleOption = !selectedOption && options.length === 1 ? options[0] : null;
+  const scopedOption = selectedOption ?? soleOption;
+
+  if (scopedOption) {
+    const place = scopedOption.pickupPlace.trim() || listingPlace;
     const instructions =
-      resolveOptionTravelerStartInstructions(selectedOption) || listingInstructions;
-    const modeIntro = optionModeIntro(selectedOption.fulfillment) ?? listingIntro;
-    const labeled = placeLabelFor(selectedOption.fulfillment);
+      resolveOptionTravelerStartInstructions(scopedOption) || listingInstructions;
+    const modeIntro = optionModeIntro(scopedOption) ?? listingIntro;
+    const labeled = placeLabelFor(scopedOption.fulfillment);
     return {
       visible: Boolean(modeIntro || place || instructions),
       modeIntro,
       placeLabel: place ? labeled ?? 'Location' : null,
       place,
       instructions,
-      optionScoped: true,
-      optionName: selectedOption.name.trim() || null,
+      optionScoped: Boolean(selectedOption),
+      optionName: selectedOption ? selectedOption.name.trim() || null : null,
       multiOptionHint: null,
     };
   }

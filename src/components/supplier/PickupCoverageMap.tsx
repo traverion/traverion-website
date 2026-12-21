@@ -33,15 +33,27 @@ type GoogleMapsNamespace = {
 declare global {
   interface Window {
     google?: { maps?: GoogleMapsNamespace };
+    gm_authFailure?: () => void;
   }
 }
 
 let mapsLoader: Promise<void> | null = null;
+let mapsAuthFailed = false;
+const MAPS_AUTH_FAILURE = 'traverion-maps-auth-failure';
 
 function loadGoogleMaps(key: string): Promise<void> {
+  if (mapsAuthFailed) return Promise.reject(new Error('map'));
   if (window.google?.maps?.Map) return Promise.resolve();
   if (mapsLoader) return mapsLoader;
   mapsLoader = new Promise((resolve, reject) => {
+    const previousAuthFailure = window.gm_authFailure;
+    window.gm_authFailure = () => {
+      mapsAuthFailed = true;
+      mapsLoader = null;
+      previousAuthFailure?.();
+      reject(new Error('map'));
+      window.dispatchEvent(new Event(MAPS_AUTH_FAILURE));
+    };
     const script = document.createElement('script');
     script.src = `https://maps.googleapis.com/maps/api/js?key=${encodeURIComponent(key)}&v=weekly`;
     script.async = true;
@@ -101,6 +113,11 @@ export default function PickupCoverageMap({
   const gestureRef = useRef(gestureHandling);
   const [failed, setFailed] = useState(false);
   const key = googleMapsBrowserKey();
+  useEffect(() => {
+    const onAuthFailure = () => setFailed(true);
+    window.addEventListener(MAPS_AUTH_FAILURE, onAuthFailure);
+    return () => window.removeEventListener(MAPS_AUTH_FAILURE, onAuthFailure);
+  }, []);
   const markerLat = marker?.lat;
   const markerLng = marker?.lng;
 
@@ -159,6 +176,15 @@ export default function PickupCoverageMap({
         } else if (circleRef.current) {
           circleRef.current.setMap(null);
         }
+        const node = nodeRef.current;
+        if (node) {
+          const hideBrokenMap = () => {
+            const text = node.innerText ?? '';
+            if (/something went wrong|javascript console/i.test(text)) setFailed(true);
+          };
+          hideBrokenMap();
+          window.setTimeout(hideBrokenMap, 700);
+        }
         if (markerLat != null && markerLng != null && Number.isFinite(markerLat) && Number.isFinite(markerLng)) {
           const position = { lat: markerLat, lng: markerLng };
           if (!markerRef.current) {
@@ -190,8 +216,7 @@ export default function PickupCoverageMap({
     };
   }, [key, lat, lng, markerLat, markerLng, radiusKm, draggable, pinZoom, showRadius]);
 
-  if (!key) return null;
-  if (failed) {
+  if (!key || failed) {
     return (
       <p className="text-[12px] text-ink-muted" role="status">
         {fallback ?? 'The coverage map could not be loaded. The saved center and radius are unchanged.'}

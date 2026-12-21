@@ -1134,7 +1134,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
       </MarketplaceBrowseShell>
 
       {mobileSearchOpen ? (
-        <div ref={mobileSearchSheetRef} className="tv-sheet-overlay sm:hidden">
+        <div ref={mobileSearchSheetRef} className="tv-sheet-overlay lg:hidden">
           <button type="button" tabIndex={-1} className="absolute inset-0" aria-label="Close search" onClick={closeMobileSearch} />
           <aside
             id="stays-mobile-search-dialog"

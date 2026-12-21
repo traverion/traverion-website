@@ -36,6 +36,7 @@ import PickupLocationSearch from '../checkout/PickupLocationSearch';
 import { pickupFulfillmentPatch, type VerifiedDestination } from '../../lib/destination-place';
 import { TRANSPORT_VEHICLES } from '../../lib/option-logistics';
 import { resolvedOptionGroupCapacity } from '../../lib/listing-option-validation';
+import { capacityCopyAdvisories, durationConsistencyAdvisories } from '../../lib/listing-content-advisories';
 
 const WEEKDAY_LABELS = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'];
 
@@ -78,6 +79,9 @@ type Props = {
   onListingDepartureTimezoneChange?: (timezone: string) => void;
   /** Listing default cutoff hours (0 = until departure). Shown when option inherits. */
   listingCutoffHours?: number;
+  /** Listing-level duration and description, used only for non-blocking consistency notices. */
+  listingDuration?: string;
+  listingDescription?: string;
   timezoneAutoDetected?: boolean;
   timezoneDetectedLabel?: string | null;
   /** Verified Basics destination. Used to prefill a new pickup center. Not a meeting point. */
@@ -207,6 +211,8 @@ export default function BookingOptionEditor({
   listingDepartureTimezone,
   onListingDepartureTimezoneChange,
   listingCutoffHours = 0,
+  listingDuration,
+  listingDescription,
   timezoneAutoDetected = false,
   timezoneDetectedLabel = null,
   tourDestination = null,
@@ -217,6 +223,18 @@ export default function BookingOptionEditor({
   const pricingMode = option.pricingMode === 'age_dependent' ? 'age_dependent' : 'uniform';
   const categories = option.priceCategories ?? [];
   const durParts = parseBookingOptionDuration(option.duration);
+  const contentAdvisories = [
+    ...capacityCopyAdvisories({
+      optionInfo: option.optionInfo,
+      maxPersons: option.maxPersons,
+      maxSpotsPerSlot: option.maxSpotsPerSlot,
+    }),
+    ...durationConsistencyAdvisories({
+      listingDuration,
+      optionDuration: option.duration,
+      description: listingDescription,
+    }),
+  ];
   const groupPricing =
     option.chargeModel === 'flat_group' ||
     Boolean(option.isPrivate && option.privatePricing === 'flat_group');
@@ -527,6 +545,13 @@ export default function BookingOptionEditor({
               <p className="text-right text-[11px] tabular-nums text-ink-faint">
                 {option.optionInfo.length}/{TOUR_OPTION_INFO_MAX}
               </p>
+              {contentAdvisories.length > 0 ? (
+                <ul className="space-y-1 rounded-lg border border-amber-200 bg-amber-50 px-3 py-2 text-[12px] leading-snug text-amber-950" role="status">
+                  {contentAdvisories.map((line) => (
+                    <li key={line}>{line}</li>
+                  ))}
+                </ul>
+              ) : null}
             </div>
             <div id="supplier-listing-field-option-duration" className="space-y-1.5">
               <label className="block text-[13px] font-semibold text-ink">Duration *</label>

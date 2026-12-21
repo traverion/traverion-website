@@ -30,7 +30,7 @@ export default function Footer({ onNavigate }: { onNavigate?: (page: string) => 
   };
 
   return (
-    <footer className="bg-[#071A3A] text-white">
+    <footer className="bg-[#071A3A] text-white min-h-[21.5rem]">
       <div className="tv-shell px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
         <div className="grid grid-cols-2 gap-7 md:grid-cols-4 md:gap-8 lg:gap-10">
           <div className="col-span-2 md:col-span-1">

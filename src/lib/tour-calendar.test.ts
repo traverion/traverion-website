@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ListingBookingOption } from '../types/listingExtras';
-import { tourDayState, publicTourPaidGuestsByDeparture, bookingCountsTowardPublicTourSoldOut, tourSoldOutDates, tourDateLacksCapacityForParty, tourMonthAvailabilityNote } from './tour-calendar';
+import { tourDayState, publicTourPaidGuestsByDeparture, bookingCountsTowardPublicTourSoldOut, tourSoldOutDates, tourDateLacksCapacityForParty, tourMonthAvailabilityNote, tourDayAvailabilityReason, formatTourDayAria } from './tour-calendar';
 
 function option(weekdays: boolean[], from = '2026-01-01', to = ''): ListingBookingOption {
   return {
@@ -175,15 +175,25 @@ describe('tour calendar states', () => {
     ).toBe(true);
   });
 
-  it('counts paid and authorized holds toward public tour sold-out (pending IB does not)', () => {
+  it('counts paid bookings and live checkout holds, and releases expired holds without double counting', () => {
     const now = Date.parse('2026-09-27T12:00:00.000Z');
-    // Instant Book pending no longer occupies inventory.
+    // Migration 313: a pending Instant Book hold occupies only while hold_expires_at is still ahead.
     expect(
       bookingCountsTowardPublicTourSoldOut(
         {
           status: 'pending',
           payment_status: 'pending',
           hold_expires_at: '2026-09-27T12:20:00.000Z',
+        },
+        now
+      )
+    ).toBe(true);
+    expect(
+      bookingCountsTowardPublicTourSoldOut(
+        {
+          status: 'pending',
+          payment_status: 'pending',
+          hold_expires_at: '2026-09-27T11:59:00.000Z',
         },
         now
       )
@@ -208,27 +218,35 @@ describe('tour calendar states', () => {
         now
       )
     ).toBe(false);
+    // A paid row occupies once. An expired hold on the same day does not add a second count.
     expect(
       publicTourPaidGuestsByDeparture(
         [
           {
-            status: 'pending',
-            payment_status: 'authorized',
-            hold_expires_at: '2026-09-27T12:20:00.000Z',
+            status: 'confirmed',
+            payment_status: 'paid',
+            hold_expires_at: '2026-09-27T11:00:00.000Z',
             booking_date: '2026-10-01',
-            guests: 8,
+            guests: 4,
           },
           {
             status: 'pending',
             payment_status: 'pending',
             hold_expires_at: '2026-09-27T12:20:00.000Z',
-            booking_date: '2026-10-02',
+            booking_date: '2026-10-01',
+            guests: 2,
+          },
+          {
+            status: 'pending',
+            payment_status: 'pending',
+            hold_expires_at: '2026-09-27T11:00:00.000Z',
+            booking_date: '2026-10-01',
             guests: 8,
           },
         ],
         now
       )
-    ).toEqual({ '2026-10-01': 8 });
+    ).toEqual({ '2026-10-01': 6 });
   });
 
   it('catalog date filter hides tours only when a day-level capacity override is exhausted', () => {
@@ -330,5 +348,55 @@ describe('tour calendar states', () => {
       ],
     });
     expect(bothFull.has('2026-10-01')).toBe(true);
+  });
+
+  it('distinguishes started, cutoff, season, and fully booked calendar reasons', () => {
+    const opt = option([true, true, true, true, true, true, true], '2026-12-19', '2027-04-15');
+    opt.startTime = '18:30';
+    opt.bookingCutoffHoursBeforeStart = 5;
+    const started = tourDayAvailabilityReason({
+      iso: '2026-12-21',
+      todayIso: '2026-12-21',
+      options: [opt],
+      cutoffHoursBeforeStart: 5,
+      timeZone: 'Europe/Helsinki',
+      nowMs: Date.parse('2026-12-21T21:00:00.000Z'),
+    });
+    expect(started).toBe('departure_started');
+    expect(formatTourDayAria('2026-12-21', 'started')).toMatch(/departure started/);
+
+    const cutoff = tourDayAvailabilityReason({
+      iso: '2026-12-22',
+      todayIso: '2026-12-21',
+      options: [opt],
+      cutoffHoursBeforeStart: 5,
+      timeZone: 'Europe/Helsinki',
+      nowMs: Date.parse('2026-12-22T12:00:00.000Z'),
+    });
+    expect(cutoff).toBe('cutoff_passed');
+
+    const season = tourDayAvailabilityReason({
+      iso: '2027-04-16',
+      todayIso: '2026-12-21',
+      options: [opt],
+      cutoffHoursBeforeStart: 5,
+      timeZone: 'Europe/Helsinki',
+      nowMs: Date.parse('2026-12-21T12:00:00.000Z'),
+    });
+    expect(season).toBe('outside_season');
+
+    const full = tourDayAvailabilityReason({
+      iso: '2026-12-22',
+      todayIso: '2026-12-21',
+      options: [opt],
+      cutoffHoursBeforeStart: 5,
+      timeZone: 'Europe/Helsinki',
+      nowMs: Date.parse('2026-12-21T12:00:00.000Z'),
+      paidByDay: { '2026-12-22': 16 },
+      paidBySlot: { '2026-12-22|18:30': 16 },
+      fallbackCapacity: 16,
+      slotKey: (day, hm) => `${day}|${hm}`,
+    });
+    expect(full).toBe('fully_booked');
   });
 });

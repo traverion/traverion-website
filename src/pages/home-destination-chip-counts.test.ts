@@ -10,7 +10,8 @@ import { describe, expect, it } from 'vitest';
 describe('Home destination tile counts', () => {
   it('uses matchesDestination for tour/stay counts on each chip', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'Home.tsx'), 'utf8');
-    expect(src).toMatch(/matchesDestination\(t, p\.id, \[p\]\)/);
+    expect(src).toMatch(/getDestinationPlacesFromListings/);
+    expect(src).toMatch(/destinationPlaceCountLabel/);
     expect(src).not.toMatch(/destination\.toLowerCase\(\)\.includes\(p\.label/);
   });
 });

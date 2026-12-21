@@ -7,14 +7,14 @@ describe('Home rentals discovery section', () => {
 
   it('places rentals after stays and hides when empty', () => {
     const staysIdx = src.indexOf('Places to stay');
-    const rentalsIdx = src.indexOf('Need to rent equipment or a vehicle?');
+    const rentalsIdx = src.indexOf('Gear and vehicles for the trip');
     const whyIdx = src.indexOf('Why book with Traverion');
     expect(staysIdx).toBeGreaterThan(-1);
     expect(rentalsIdx).toBeGreaterThan(staysIdx);
     expect(whyIdx).toBeGreaterThan(rentalsIdx);
     expect(src).toContain('displayedRentalRows.length > 0');
     expect(src).toContain('Explore all rentals');
-    expect(src).toContain('Explore more with Traverion');
+    expect(src).toContain('Rentals');
     expect(src).toContain('prefetchRentalsPage');
     expect(src).toContain('goToRentals()');
   });

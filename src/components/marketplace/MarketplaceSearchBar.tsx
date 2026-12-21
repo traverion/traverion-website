@@ -219,7 +219,7 @@ export function MarketplaceSearchPill({
   return (
     <form
       onSubmit={onSubmit ?? ((e) => e.preventDefault())}
-      className={`tv-hero-search hidden items-center gap-0 overflow-visible rounded-full bg-white p-1.5 ring-1 ring-black/[0.04] sm:grid ${grid} ${className}`}
+      className={`tv-hero-search hidden items-center gap-0 overflow-visible rounded-full bg-white p-1.5 ring-1 ring-black/[0.04] lg:grid ${grid} ${className}`}
       aria-label={ariaLabel ?? (isRental ? 'Search rentals' : isStay ? 'Search stays' : 'Search tours')}
     >
       <MarketplaceSearchFields family={family} values={values} onChange={onChange} idPrefix={idPrefix} />
@@ -291,7 +291,7 @@ export function MarketplaceMobileSearchTrigger({
     <button
       type="button"
       onClick={onClick}
-      className="tv-hero-search flex w-full items-center gap-3 rounded-[1.25rem] bg-white px-4 py-3.5 text-left text-ink ring-1 ring-black/[0.05] transition-transform active:scale-[0.99] sm:hidden"
+      className="tv-hero-search flex w-full items-center gap-3 rounded-[1.25rem] bg-white px-4 py-3.5 text-left text-ink ring-1 ring-black/[0.05] transition-transform active:scale-[0.99] lg:hidden"
       aria-label={ariaLabel}
       aria-haspopup="dialog"
       aria-expanded={expanded}

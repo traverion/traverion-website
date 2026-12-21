@@ -108,7 +108,7 @@ const Home = lazy(() => import('./pages/Home'));
 
 function RouteFallback() {
   return (
-    <div className="min-h-[50vh] bg-paper" aria-busy="true" aria-label="Loading">
+    <div className="min-h-[100dvh] bg-paper" aria-busy="true" aria-label="Loading">
       <div className="max-w-6xl mx-auto px-4 sm:px-6 py-16">
         <SkeletonPageHero />
         <div className="mt-10">
@@ -1142,7 +1142,7 @@ function App() {
               <UnifiedHeader currentPage={currentPage} onNavigate={handleNavigate} />
             )}
             <main id="main-content" tabIndex={-1} className="flex-grow min-w-0 outline-none">
-              <div key={currentPage} className="lux-page-enter min-h-[min(50vh,480px)]">
+              <div key={currentPage} className="lux-page-enter min-h-[100dvh]">
                 <ChunkLoadErrorBoundary resetKey={currentPage}>
                   <Suspense fallback={<RouteFallback />}>{renderPage()}</Suspense>
                 </ChunkLoadErrorBoundary>

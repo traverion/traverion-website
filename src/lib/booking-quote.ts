@@ -67,6 +67,7 @@ import {
   applyScheduleToOption,
   listingOptionHasSchedules,
   optionHasScheduleCoverageOnDate,
+  departureTimesOnDate,
   resolveScheduleForDate,
   scheduleIsBookable,
   tourSellingDeparturesOnDate,
@@ -417,10 +418,24 @@ export function quoteBooking(input: {
       return { ok: false, code: 'option', error: 'Choose a booking option to continue.' };
     }
 
-    const dayErr = optionRunsOnDate(option, date, input.startTime ?? undefined);
+    const dayErr = optionRunsOnDate(option, date);
     if (dayErr) {
       const code = dayErr.includes('week') ? 'weekday' : dayErr.includes('yet') || dayErr.includes('longer') || dayErr.includes('not available') ? 'season' : 'weekday';
       return { ok: false, code, error: dayErr };
+    }
+
+    if (listingOptionHasSchedules(option)) {
+      const requestedHm = (input.startTime ?? '').trim().slice(0, 5);
+      if (requestedHm) {
+        const offered = departureTimesOnDate(option, date);
+        if (!offered.includes(requestedHm)) {
+          return {
+            ok: false,
+            code: 'time',
+            error: 'That departure is not offered. Choose another time.',
+          };
+        }
+      }
     }
 
     if (listingOptionHasSchedules(option)) {

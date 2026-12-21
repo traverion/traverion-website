@@ -1,9 +1,35 @@
 import type { ListingBookingOption } from '../types/listingExtras';
-import { optionRunsOnDate } from './booking-quote';
+import { optionRunsOnDate, tourBookableSellingDeparturesOnDate } from './booking-quote';
 import { remainingCapacity } from './availability-ops';
 import { bookingOccupiesInventory, type InventoryHoldRow } from './booking-hold';
+import { tourSellingDeparturesOnDate } from './listing-option-schedules';
+import { confirmedDepartureKey, evaluateDepartureBookingWindow } from './last-minute-booking';
+import {
+  findSlotOverride,
+  resolveSlotCutoffHours,
+  type ListingSlotOverride,
+} from './listing-slot-overrides';
+import { normalizeBookingCutoffHours, resolveDepartureTimezone } from './tour-departure-cutoff';
 
-export type TourDayState = 'past' | 'closed' | 'full' | 'available' | 'selected';
+export type TourDayState =
+  | 'past'
+  | 'closed'
+  | 'season'
+  | 'started'
+  | 'cutoff'
+  | 'full'
+  | 'unavailable'
+  | 'available'
+  | 'selected';
+
+export type TourDayAvailabilityReason =
+  | 'available'
+  | 'past'
+  | 'outside_season'
+  | 'departure_started'
+  | 'cutoff_passed'
+  | 'fully_booked'
+  | 'unavailable_departure';
 
 export function tourDayState(params: {
   iso: string;
@@ -11,8 +37,14 @@ export function tourDayState(params: {
   selected: string;
   options: ListingBookingOption[];
   soldOut?: boolean;
+  reason?: TourDayAvailabilityReason | null;
 }): TourDayState {
   if (params.iso < params.todayIso) return 'past';
+  if (params.reason === 'outside_season') return 'season';
+  if (params.reason === 'departure_started') return 'started';
+  if (params.reason === 'cutoff_passed') return 'cutoff';
+  if (params.reason === 'unavailable_departure') return 'unavailable';
+  if (params.reason === 'fully_booked') return 'full';
   if (params.options.length === 0) {
     if (params.soldOut) return 'full';
     return params.selected === params.iso ? 'selected' : 'available';
@@ -33,17 +65,218 @@ export function formatTourDayAria(iso: string, state: TourDayState): string {
   });
   if (state === 'past') return `${human}, past`;
   if (state === 'closed') return `${human}, not offered`;
+  if (state === 'season') return `${human}, outside season`;
+  if (state === 'started') return `${human}, departure started`;
+  if (state === 'cutoff') return `${human}, booking cutoff passed`;
   if (state === 'full') return `${human}, fully booked`;
+  if (state === 'unavailable') return `${human}, unavailable`;
   if (state === 'selected') return `${human}, selected`;
   return `${human}, available`;
 }
 
+export function tourDayAvailabilityCopy(reason: TourDayAvailabilityReason | null | undefined): string | null {
+  if (reason === 'past') return 'Choose a date that is today or later.';
+  if (reason === 'outside_season') return 'This date is outside the tour season. Choose another date.';
+  if (reason === 'departure_started') {
+    return 'This departure has already started. Choose a later date or time.';
+  }
+  if (reason === 'cutoff_passed') {
+    return 'Online booking for this date has closed. Choose a later date or time.';
+  }
+  if (reason === 'fully_booked') return 'This date is fully booked. Try another date or fewer guests.';
+  if (reason === 'unavailable_departure') {
+    return 'That departure is not offered. Choose another time.';
+  }
+  return null;
+}
+
+export function tourDayIsUnbookable(state: TourDayState): boolean {
+  return (
+    state === 'past' ||
+    state === 'closed' ||
+    state === 'season' ||
+    state === 'started' ||
+    state === 'cutoff' ||
+    state === 'full' ||
+    state === 'unavailable'
+  );
+}
+
+/**
+ * Authoritative public-calendar reason for a civil day.
+ * Uses the same selling-departure, cutoff, and occupancy inputs as checkout quotes.
+ */
+export function tourDayAvailabilityReason(params: {
+  iso: string;
+  todayIso: string;
+  options: ListingBookingOption[];
+  cutoffHoursBeforeStart?: number | null;
+  timeZone?: string | null;
+  nowMs?: number;
+  confirmedDepartureKeys?: ReadonlySet<string>;
+  slotOverrides?: ListingSlotOverride[] | null;
+  paidByDay?: Record<string, number>;
+  paidBySlot?: Record<string, number>;
+  dayCapacity?: number | null;
+  fallbackCapacity?: number | null;
+  slotKey?: (day: string, startTimeHm: string) => string;
+}): TourDayAvailabilityReason {
+  if (params.iso < params.todayIso) return 'past';
+  if (params.options.length === 0) return 'available';
+  const anyOpen = params.options.some((o) => optionRunsOnDate(o, params.iso) === null);
+  if (!anyOpen) {
+    const afterSeason = params.options.every((o) => {
+      const to = String(o.availabilityDateTo ?? '').trim();
+      return Boolean(to) && params.iso > to;
+    });
+    const beforeSeason = params.options.every((o) => {
+      const from = String(o.availabilityDateFrom ?? '').trim();
+      return Boolean(from) && params.iso < from;
+    });
+    if (afterSeason || beforeSeason) return 'outside_season';
+    return 'unavailable_departure';
+  }
+
+  const selling = tourSellingDeparturesOnDate(params.options, params.iso);
+  if (selling.length < 1) return 'unavailable_departure';
+
+  const listingCutoff = normalizeBookingCutoffHours(params.cutoffHoursBeforeStart);
+  const timeZone = resolveDepartureTimezone(params.timeZone);
+  const byId = new Map(params.options.map((o) => [o.id, o]));
+  const windowResults = selling.map((d) => {
+    const hm = d.startTime.trim();
+    const option = byId.get(d.optionId);
+    const optionCutoff = normalizeBookingCutoffHours(option?.bookingCutoffHoursBeforeStart);
+    const baseline = optionCutoff > 0 ? optionCutoff : listingCutoff;
+    const cutoff = resolveSlotCutoffHours({
+      baselineCutoffHours: baseline,
+      override: findSlotOverride(params.slotOverrides ?? undefined, params.iso, hm),
+    });
+    if (!hm) {
+      return cutoff <= 0
+        ? ({ ok: true } as const)
+        : ({ ok: false, code: 'cutoff' as const, error: 'cutoff' });
+    }
+    return evaluateDepartureBookingWindow({
+      bookingDate: params.iso,
+      startTimeHm: hm,
+      cutoffHoursBeforeStart: cutoff,
+      nowMs: params.nowMs,
+      timeZone,
+      lastMinuteEnabled: option?.lastMinuteBookings === true,
+      lastMinuteUntil: option?.lastMinuteUntil,
+      confirmedPaidOnDeparture:
+        params.confirmedDepartureKeys?.has(confirmedDepartureKey(params.iso, hm, d.optionId)) === true,
+    });
+  });
+
+  const stillOpen = windowResults.filter((r) => r.ok);
+  if (stillOpen.length < 1) {
+    if (windowResults.every((r) => !r.ok && r.code === 'past_start')) return 'departure_started';
+    if (windowResults.some((r) => !r.ok && (r.code === 'cutoff' || r.code === 'past_start'))) {
+      return 'cutoff_passed';
+    }
+    return 'unavailable_departure';
+  }
+
+  const bookable = tourBookableSellingDeparturesOnDate(params.options, params.iso, {
+    cutoffHoursBeforeStart: params.cutoffHoursBeforeStart,
+    timeZone: params.timeZone,
+    nowMs: params.nowMs,
+    confirmedDepartureKeys: params.confirmedDepartureKeys,
+    slotOverrides: params.slotOverrides,
+  });
+  if (bookable.length < 1) return 'cutoff_passed';
+
+  const dayCap =
+    typeof params.dayCapacity === 'number' && Number.isFinite(params.dayCapacity)
+      ? Math.max(0, Math.floor(params.dayCapacity))
+      : null;
+  if (dayCap != null && dayCap < 1) return 'fully_booked';
+  const dayPaid = params.paidByDay?.[params.iso] ?? 0;
+  const dayLeft = dayCap != null ? Math.max(0, dayCap - dayPaid) : null;
+  if (dayLeft != null && dayLeft < 1) return 'fully_booked';
+
+  if (params.paidBySlot && params.slotKey) {
+    const anySeat = bookable.some((d) => {
+      const paid = params.paidBySlot![params.slotKey!(params.iso, d.startTime)] ?? 0;
+      const slotLeft = Math.max(0, d.maxSpotsPerSlot - paid);
+      const left = dayLeft != null ? Math.min(slotLeft, dayLeft) : slotLeft;
+      return left >= 1;
+    });
+    return anySeat ? 'available' : 'fully_booked';
+  }
+
+  if (dayCap != null) {
+    return remainingCapacity(dayCap, dayPaid) < 1 ? 'fully_booked' : 'available';
+  }
+  if (
+    params.fallbackCapacity != null &&
+    Number.isFinite(params.fallbackCapacity) &&
+    params.fallbackCapacity >= 1 &&
+    remainingCapacity(params.fallbackCapacity, dayPaid) < 1
+  ) {
+    return 'fully_booked';
+  }
+  return 'available';
+}
+
+export function buildTourDayAvailabilityReasons(params: {
+  days: Iterable<string>;
+  todayIso: string;
+  options: ListingBookingOption[];
+  cutoffHoursBeforeStart?: number | null;
+  timeZone?: string | null;
+  nowMs?: number;
+  confirmedDepartureKeys?: ReadonlySet<string>;
+  slotOverrides?: ListingSlotOverride[] | null;
+  paidByDay: Record<string, number>;
+  paidBySlot?: Record<string, number>;
+  capByDay: Map<string, number>;
+  fallbackCapacity: number | null;
+  slotKey?: (day: string, startTimeHm: string) => string;
+}): Map<string, TourDayAvailabilityReason> {
+  const out = new Map<string, TourDayAvailabilityReason>();
+  for (const iso of params.days) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(iso)) continue;
+    out.set(
+      iso,
+      tourDayAvailabilityReason({
+        iso,
+        todayIso: params.todayIso,
+        options: params.options,
+        cutoffHoursBeforeStart: params.cutoffHoursBeforeStart,
+        timeZone: params.timeZone,
+        nowMs: params.nowMs,
+        confirmedDepartureKeys: params.confirmedDepartureKeys,
+        slotOverrides: params.slotOverrides,
+        paidByDay: params.paidByDay,
+        paidBySlot: params.paidBySlot,
+        dayCapacity: params.capByDay.has(iso) ? (params.capByDay.get(iso) as number) : null,
+        fallbackCapacity: params.fallbackCapacity,
+        slotKey: params.slotKey,
+      })
+    );
+  }
+  return out;
+}
+
 /** Empty-month copy for the public tour calendar — do not call sold-out months “no departures”. */
 export function tourMonthAvailabilityNote(states: TourDayState[]): string | null {
-  const offered = states.filter((s) => s === 'available' || s === 'selected' || s === 'full');
+  const offered = states.filter(
+    (s) => s === 'available' || s === 'selected' || s === 'full' || s === 'started' || s === 'cutoff'
+  );
   if (offered.length === 0) return 'No departures this month. Try the next month.';
   const bookable = offered.some((s) => s === 'available' || s === 'selected');
-  if (!bookable) return 'All departures this month are fully booked. Try another month.';
+  if (!bookable) {
+    if (offered.every((s) => s === 'full')) {
+      return 'All departures this month are fully booked. Try another month.';
+    }
+    if (offered.every((s) => s === 'started' || s === 'cutoff')) {
+      return 'Online booking for this month has closed. Try another month.';
+    }
+    return 'No bookable departures left this month. Try another month.';
+  }
   return null;
 }
 

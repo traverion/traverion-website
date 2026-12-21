@@ -4,7 +4,7 @@
  */
 
 import type { ListingBookingOption, ListingPriceCategory } from '../types/listingExtras';
-import { activePriceCategories, optionPricingMode } from './price-categories';
+import { activePriceCategories, formatPriceCategoryAgeRange, optionPricingMode } from './price-categories';
 
 export type ParticipantMixLine = {
   categoryId: string;
@@ -86,19 +86,37 @@ export function formatMixSummary(lines: ParticipantMixLine[]): string {
   return parts.join(' · ');
 }
 
+export function formatParticipantAgeSuffix(
+  ages: Pick<ParticipantMixLine, 'ageMin' | 'ageMax'>
+): string {
+  const range = formatPriceCategoryAgeRange(ages).replace(/^Age /, '').replace(/^Up to age /, 'up to ');
+  return range ? ` (${range})` : '';
+}
+
 export function formatMixSummaryCompact(lines: ParticipantMixLine[]): string {
-  return formatMixSummary(lines);
+  const parts = lines
+    .filter((l) => l.quantity > 0)
+    .map((l) => `${formatParticipantQuantityLabel(l.quantity, l.label)}${formatParticipantAgeSuffix(l)}`);
+  return parts.join(' · ');
 }
 
 /** Human label for a booking row: prefers guest_breakdown, then Participants: note, then guest count. */
-export function formatBookingParticipantsLabel(booking: {
-  guests?: number | null;
-  guest_breakdown?: { label?: string; quantity?: number }[] | null;
-  special_requests?: string | null;
-}): string {
+export function formatBookingParticipantsLabel(
+  booking: {
+    guests?: number | null;
+    guest_breakdown?: { label?: string; quantity?: number; categoryId?: string }[] | null;
+    special_requests?: string | null;
+  },
+  categories?: Array<{ id: string; ageMin?: number | null; ageMax?: number | null }> | null
+): string {
   const fromCol = (booking.guest_breakdown ?? [])
     .filter((r) => r && typeof r.quantity === 'number' && r.quantity > 0 && r.label)
-    .map((r) => formatParticipantQuantityLabel(r.quantity!, String(r.label)));
+    .map((r) => {
+      const cat = categories?.find((c) => c.id === r.categoryId);
+      return `${formatParticipantQuantityLabel(r.quantity!, String(r.label))}${
+        cat ? formatParticipantAgeSuffix({ ageMin: cat.ageMin ?? null, ageMax: cat.ageMax ?? null }) : ''
+      }`;
+    });
   if (fromCol.length > 0) return fromCol.join(' · ');
   const notes = booking.special_requests ?? '';
   for (const line of notes.split(/\n+/)) {

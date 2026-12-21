@@ -633,7 +633,7 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
       </MarketplaceBrowseShell>
 
       {mobileSearchOpen ? (
-        <div className="tv-sheet-overlay sm:hidden">
+        <div className="tv-sheet-overlay lg:hidden">
           <button
             type="button"
             tabIndex={-1}

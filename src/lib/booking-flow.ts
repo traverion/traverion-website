@@ -38,6 +38,8 @@ export type BookingDraftV1 = {
   specialRequests: string;
   savedAt: string;
   travelerPickup?: TravelerPickupPoint | null;
+  phone?: string;
+  pickupLater?: boolean;
 };
 
 export function parseGroupSizeRange(groupSize: string | undefined): { min: number; max: number } | null {
@@ -283,6 +285,8 @@ export function loadBookingDraft(tourId: string): BookingDraftV1 | null {
       placeOfStay: typeof parsed.placeOfStay === 'string' ? parsed.placeOfStay : '',
       specialRequests: typeof parsed.specialRequests === 'string' ? parsed.specialRequests : '',
       travelerPickup: parseTravelerPickupPoint(parsed.travelerPickup),
+      phone: typeof parsed.phone === 'string' ? parsed.phone : '',
+      pickupLater: parsed.pickupLater === true,
       savedAt: parsed.savedAt ?? new Date().toISOString(),
     };
   } catch {
