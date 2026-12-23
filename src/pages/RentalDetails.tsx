@@ -860,7 +860,7 @@ function RentalBody({
           <div className="tv-pdp-aside min-w-0">
             <aside
               id="rental-booking"
-              className="tv-booking-sticky tv-booking-sticky--fit tv-booking-sticky--rental scroll-mt-28 h-fit lg:sticky lg:top-[calc(4.75rem+env(safe-area-inset-top,0px))]"
+              className="tv-booking-sticky tv-booking-sticky--fit tv-booking-sticky--rental scroll-mt-28 h-fit lg:sticky lg:top-[calc(4.05rem+env(safe-area-inset-top,0px))]"
             >
               <RentalBookingWidget
                 key={[

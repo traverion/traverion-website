@@ -42,13 +42,13 @@ function FieldShell({
     <div
       className={`relative min-w-0 transition-colors ${
         stacked
-          ? 'rounded-none px-4 py-3.5'
-          : 'rounded-full px-4 py-2.5 hover:bg-black/[0.03] focus-within:bg-black/[0.03]'
+          ? 'rounded-none px-4 py-3'
+          : 'rounded-[0.85rem] px-3.5 py-2 hover:bg-black/[0.03] focus-within:bg-black/[0.03]'
       } ${className}`}
     >
-      <div className={`flex min-w-0 items-start gap-3 ${stacked ? '' : ''}`}>
+      <div className={`flex min-w-0 items-start gap-2.5 ${stacked ? '' : ''}`}>
         {icon ? (
-          <span className="mt-0.5 flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-finland/[0.08] text-finland" aria-hidden>
+          <span className="mt-1 flex h-5 w-5 shrink-0 items-center justify-center text-finland" aria-hidden>
             {icon}
           </span>
         ) : null}
@@ -87,7 +87,7 @@ export function MarketplaceDestinationField({
   const spokenValue = value.trim() || placeholder;
   return (
     <FieldShell stacked={stacked} icon={<MapPin className="h-4 w-4" strokeWidth={2} />}>
-      <span id={labelId} className="block text-[13px] font-semibold tracking-tight text-ink">
+      <span id={labelId} className="block text-[12px] font-semibold tracking-tight text-ink">
         Where to?
       </span>
       <span id={valueId} className="sr-only">
@@ -100,7 +100,7 @@ export function MarketplaceDestinationField({
         onChange={(e) => onChange(e.target.value)}
         placeholder={placeholder}
         aria-labelledby={`${labelId} ${valueId}`}
-        className="mt-0.5 h-6 w-full border-0 bg-transparent p-0 text-[13px] text-ink placeholder:text-ink-muted focus:outline-none focus:ring-0"
+        className="mt-0.5 h-6 w-full border-0 bg-transparent p-0 text-[14px] text-ink placeholder:text-ink-muted focus:outline-none focus:ring-0"
       />
     </FieldShell>
   );
@@ -219,7 +219,7 @@ export function MarketplaceSearchPill({
   return (
     <form
       onSubmit={onSubmit ?? ((e) => e.preventDefault())}
-      className={`tv-hero-search hidden items-center gap-0 overflow-visible rounded-full bg-white p-1.5 ring-1 ring-black/[0.04] lg:grid ${grid} ${className}`}
+      className={`tv-hero-search hidden items-center gap-0 overflow-visible rounded-[1.15rem] bg-white p-1.5 ring-1 ring-black/[0.04] lg:grid ${grid} ${className}`}
       aria-label={ariaLabel ?? (isRental ? 'Search rentals' : isStay ? 'Search stays' : 'Search tours')}
     >
       <MarketplaceSearchFields family={family} values={values} onChange={onChange} idPrefix={idPrefix} />
@@ -245,7 +245,7 @@ export function MarketplaceSearchStack({
   return (
     <form
       onSubmit={onSubmit ?? ((e) => e.preventDefault())}
-      className={`tv-hero-search overflow-visible rounded-[1.25rem] bg-white ring-1 ring-black/[0.05] ${className}`}
+      className={`tv-hero-search overflow-visible rounded-[1.15rem] bg-white ring-1 ring-black/[0.05] ${className}`}
       aria-label={ariaLabel ?? (isRental ? 'Search rentals' : isStay ? 'Search stays' : 'Search tours')}
     >
       {header}
@@ -260,7 +260,7 @@ export function MarketplaceSearchStack({
         {/* Phase 1653: safe-area padding for home mobile search actions. */}
         <button
           type="submit"
-          className="flex h-12 w-full items-center justify-center gap-2 rounded-full bg-finland text-[15px] font-semibold text-white shadow-sm hover:bg-finland-dark"
+          className="flex h-12 w-full items-center justify-center gap-2 rounded-[0.85rem] bg-finland text-[15px] font-semibold text-white hover:bg-finland-dark"
         >
           <Search className="h-4 w-4" aria-hidden />
           {submitLabel}
@@ -291,13 +291,13 @@ export function MarketplaceMobileSearchTrigger({
     <button
       type="button"
       onClick={onClick}
-      className="tv-hero-search flex w-full items-center gap-3 rounded-[1.25rem] bg-white px-4 py-3.5 text-left text-ink ring-1 ring-black/[0.05] transition-transform active:scale-[0.99] lg:hidden"
+      className="tv-hero-search flex w-full items-center gap-3 rounded-[1.15rem] bg-white px-4 py-3.5 text-left text-ink ring-1 ring-black/[0.05] transition-transform active:scale-[0.99] lg:hidden"
       aria-label={ariaLabel}
       aria-haspopup="dialog"
       aria-expanded={expanded}
       aria-controls={controlsId}
     >
-      <span className="flex h-10 w-10 shrink-0 items-center justify-center rounded-full bg-finland text-white" aria-hidden>
+      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[0.7rem] bg-finland text-white" aria-hidden>
         <Search className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">

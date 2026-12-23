@@ -28,7 +28,7 @@ export const CONSUMER_PDP_MAX = '76rem';
 /** Desktop booking sidebar width. */
 export const CONSUMER_BOOKING_COL = '22.5rem';
 /** Sticky header content height (h-14) plus a small gap. */
-export const CONSUMER_HEADER_OFFSET = '4.75rem';
+export const CONSUMER_HEADER_OFFSET = '4.05rem';
 
 export const CONSUMER_PAPER = '#ffffff';
 export const CONSUMER_INK = '#1c1917';

@@ -6,15 +6,14 @@ describe('Home rentals discovery section', () => {
   const src = readFileSync(resolve(__dirname, 'Home.tsx'), 'utf8');
 
   it('places rentals after stays and hides when empty', () => {
-    const staysIdx = src.indexOf('Places to stay');
-    const rentalsIdx = src.indexOf('Gear and vehicles for the trip');
-    const whyIdx = src.indexOf('Why book with Traverion');
+    const staysIdx = src.indexOf('staysSectionTitle');
+    const rentalsIdx = src.indexOf('rentalsSectionTitle');
+    const whyIdx = src.indexOf('tv-home-why');
     expect(staysIdx).toBeGreaterThan(-1);
     expect(rentalsIdx).toBeGreaterThan(staysIdx);
     expect(whyIdx).toBeGreaterThan(rentalsIdx);
     expect(src).toContain('displayedRentalRows.length > 0');
     expect(src).toContain('Explore all rentals');
-    expect(src).toContain('Rentals');
     expect(src).toContain('prefetchRentalsPage');
     expect(src).toContain('goToRentals()');
   });

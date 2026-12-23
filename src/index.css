@@ -4507,34 +4507,28 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   --lux-duration: var(--tv-duration-ui, 200ms);
 }
 
-/* Homepage hero search — floating elevation without hard dark shadow */
+/* Homepage hero search — quiet elevation */
 .tv-hero-search {
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.05),
-    0 12px 28px -14px rgba(7, 26, 58, 0.26),
-    0 22px 48px -24px rgba(7, 26, 58, 0.22),
+    0 1px 2px rgba(15, 23, 42, 0.06),
+    0 10px 24px -16px rgba(7, 26, 58, 0.28),
     0 0 0 1px rgba(15, 23, 42, 0.06);
   transition:
-    box-shadow var(--tv-duration-ui, 200ms) var(--tv-ease),
-    transform var(--tv-duration-hover, 180ms) var(--tv-ease);
+    box-shadow var(--tv-duration-ui, 200ms) var(--tv-ease);
 }
 @media (hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference) {
   .tv-hero-search:hover:not(:focus-within) {
     box-shadow:
-      0 1px 2px rgba(15, 23, 42, 0.06),
-      0 14px 30px -14px rgba(7, 26, 58, 0.28),
-      0 24px 50px -22px rgba(7, 26, 58, 0.22),
+      0 1px 2px rgba(15, 23, 42, 0.07),
+      0 12px 26px -16px rgba(7, 26, 58, 0.3),
       0 0 0 1px rgba(15, 23, 42, 0.07);
-    transform: translateY(-1px);
   }
 }
 .tv-hero-search:focus-within {
   box-shadow:
-    0 1px 2px rgba(15, 23, 42, 0.06),
-    0 14px 32px -12px rgba(7, 26, 58, 0.3),
-    0 24px 52px -22px rgba(7, 26, 58, 0.24),
-    0 0 0 1px rgba(7, 88, 203, 0.2);
-  transform: none;
+    0 1px 2px rgba(15, 23, 42, 0.07),
+    0 12px 26px -16px rgba(7, 26, 58, 0.3),
+    0 0 0 1px rgba(7, 88, 203, 0.22);
 }
 .tv-hero-search .relative.min-w-0 {
   transition: background-color var(--tv-duration-hover, 180ms) var(--tv-ease);
@@ -5313,39 +5307,39 @@ a:focus:not(:focus-visible),
   }
 }
 .tv-page {
-  /* Matches .tv-consumer-header content row (4.75rem) + small breathing room */
-  padding-top: calc(5.15rem + env(safe-area-inset-top, 0px));
+  /* Matches .tv-consumer-header content row (4.05rem) + small breathing room */
+  padding-top: calc(4.45rem + env(safe-area-inset-top, 0px));
 }
 
-/* Consumer header — Explore / Tours / Stays (Plus Jakarta ExtraBold uppercase) */
+/* Consumer header — Explore / Tours / Stays / Rentals */
 .tv-header-nav__item {
+  position: relative;
   display: inline-flex;
   align-items: center;
   gap: 0.4rem;
-  min-height: 2.625rem;
-  border-radius: 9999px;
-  padding: 0.5rem 1.1rem;
+  min-height: 2.5rem;
+  border-radius: 0.375rem;
+  padding: 0.4rem 0.7rem;
   font-family: var(--tv-font-sans, 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif);
-  font-size: 0.875rem; /* 14px */
-  font-weight: 800;
-  letter-spacing: 0.04em;
+  font-size: 0.9375rem;
+  font-weight: 600;
+  letter-spacing: -0.012em;
   line-height: 1.2;
-  text-transform: uppercase;
+  text-transform: none;
   color: var(--tv-brand-ink, #0c1118);
   transition:
     background-color var(--tv-duration-hover, 180ms) var(--tv-ease),
     color var(--tv-duration-hover, 180ms) var(--tv-ease),
-    box-shadow var(--tv-duration-ui, 200ms) var(--tv-ease),
     transform var(--tv-duration-fast, 150ms) var(--tv-ease);
 }
 .tv-header-nav__item svg {
-  width: 0.9375rem; /* 15px — aligned with 14px ExtraBold labels */
+  width: 0.9375rem;
   height: 0.9375rem;
-  stroke-width: 2.35;
+  stroke-width: 2.15;
   flex-shrink: 0;
 }
 .tv-header-nav__item:hover {
-  background: rgba(15, 23, 42, 0.045);
+  background: rgba(15, 23, 42, 0.04);
   color: var(--tv-brand-ink, #0c1118);
 }
 .tv-header-nav__item:active {
@@ -5357,14 +5351,34 @@ a:focus:not(:focus-visible),
 }
 .tv-header-nav__item[aria-current='page'],
 .tv-header-nav__item--active {
-  background: var(--tv-brand-soft, #e8f0fc);
+  background: transparent;
   color: var(--tv-brand, #003580);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--tv-brand, #003580) 12%, transparent);
+  box-shadow: none;
+}
+.tv-header-nav__item--active::after,
+.tv-header-nav__item[aria-current='page']::after {
+  content: '';
+  position: absolute;
+  left: 0.7rem;
+  right: 0.7rem;
+  bottom: 0.18rem;
+  height: 2px;
+  border-radius: 1px;
+  background: var(--tv-brand, #003580);
 }
 .tv-header-nav__item--active:hover,
 .tv-header-nav__item[aria-current='page']:hover {
-  background: color-mix(in srgb, var(--tv-brand-soft, #e8f0fc) 70%, #fff);
+  background: transparent;
   color: var(--tv-brand-hover, #00285f);
+}
+#site-mobile-menu .tv-header-nav__item--active::after,
+#site-mobile-menu .tv-header-nav__item[aria-current='page']::after {
+  left: 0;
+  right: auto;
+  top: 0.7rem;
+  bottom: 0.7rem;
+  width: 2px;
+  height: auto;
 }
 .tv-consumer-header {
   box-shadow: 0 1px 0 rgba(28, 25, 23, 0.06);
@@ -5381,118 +5395,103 @@ a:focus:not(:focus-visible),
   }
 }
 
-/* Homepage hero — brand-first composition */
+/* Homepage hero — destination-first composition */
 .tv-home-hero {
   position: relative;
   display: flex;
   flex-direction: column;
   justify-content: flex-end;
-  min-height: min(64dvh, 34rem);
+  min-height: min(72dvh, 38rem);
   overflow: hidden;
   background: #0b1220;
   color: #fff;
 }
 @media (min-width: 640px) {
   .tv-home-hero {
-    min-height: min(60dvh, 33rem);
+    min-height: min(68dvh, 38rem);
   }
 }
 @media (min-width: 1024px) {
   .tv-home-hero {
-    min-height: min(62dvh, 36rem);
+    min-height: min(70dvh, 42rem);
   }
+}
+.tv-home-hero .page-hero-media img {
+  object-position: 62% 42%;
 }
 .tv-home-hero__veil {
   position: absolute;
   inset: 0;
   background:
-    linear-gradient(to top, rgba(0, 0, 0, 0.9) 0%, rgba(0, 0, 0, 0.48) 40%, rgba(0, 0, 0, 0.22) 100%),
-    linear-gradient(to right, rgba(0, 0, 0, 0.62) 0%, rgba(0, 0, 0, 0.28) 36%, rgba(0, 0, 0, 0.08) 58%, transparent 78%);
+    linear-gradient(to top, rgba(0, 0, 0, 0.78) 0%, rgba(0, 0, 0, 0.38) 42%, rgba(0, 0, 0, 0.16) 100%),
+    linear-gradient(to right, rgba(0, 0, 0, 0.55) 0%, rgba(0, 0, 0, 0.22) 38%, rgba(0, 0, 0, 0.06) 62%, transparent 82%);
   pointer-events: none;
 }
 .tv-home-hero__content {
   position: relative;
   z-index: 10;
   width: 100%;
-  /* Compact bottom edge under search (~28–36px) */
-  padding-bottom: 1.75rem;
+  padding-top: 2.25rem;
+  padding-bottom: 2rem;
 }
 @media (min-width: 640px) {
   .tv-home-hero__content {
-    padding-bottom: 2rem;
+    padding-top: 2.75rem;
+    padding-bottom: 2.35rem;
   }
 }
 @media (min-width: 1024px) {
   .tv-home-hero__content {
-    padding-bottom: 2.15rem;
-  }
-}
-.page-hero-content .page-hero-eyebrow {
-  font-family: var(--tv-font-display, Fraunces, Georgia, serif);
-  font-size: clamp(2.35rem, 4.8vw, 3.85rem); /* ~58–62px on large desktops */
-  font-weight: 650;
-  letter-spacing: -0.03em;
-  line-height: 1.04;
-  margin-bottom: 0.55rem;
-}
-@media (min-width: 1280px) {
-  .page-hero-content .page-hero-eyebrow {
-    font-size: clamp(3.5rem, 4vw, 4rem);
+    padding-top: 3.25rem;
+    padding-bottom: 2.6rem;
   }
 }
 .page-hero-content .page-hero-title {
-  font-family: var(--tv-font-sans, 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif);
-  font-size: clamp(1.25rem, 1.9vw, 1.75rem);
-  font-weight: 650;
-  letter-spacing: -0.024em;
-  line-height: 1.3;
-  margin-bottom: 0.5rem;
-  max-width: 44rem;
+  font-family: var(--tv-font-display, Fraunces, Georgia, serif);
+  font-size: clamp(2.15rem, 4.4vw, 3.4rem);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+  line-height: 1.08;
+  margin: 0 0 0.7rem;
+  max-width: 16ch;
 }
 .page-hero-content .page-hero-subtitle {
   font-family: var(--tv-font-sans, 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif);
-  font-size: clamp(0.9375rem, 1.15vw, 1.0625rem);
+  font-size: clamp(1rem, 1.25vw, 1.1875rem);
   font-weight: 450;
-  letter-spacing: -0.008em;
-  line-height: 1.55;
-  color: rgba(255, 255, 255, 0.9) !important;
-  margin-bottom: 1.15rem;
-  max-width: 28rem;
+  letter-spacing: -0.01em;
+  line-height: 1.5;
+  color: rgba(255, 255, 255, 0.92) !important;
+  margin: 0 0 1.5rem;
+  max-width: 32rem;
 }
 @media (min-width: 640px) {
   .page-hero-content .page-hero-subtitle {
-    margin-bottom: 1.35rem;
+    margin-bottom: 1.7rem;
   }
 }
 
-/* Hero Tours/Stays switch — restrained glass */
+/* Hero search family switch — quiet text tabs, still required for field sets */
 .tv-hero-family-tabs {
   display: flex;
   width: fit-content;
-  gap: 0.25rem;
-  border-radius: 9999px;
-  padding: 0.25rem;
-  background: rgba(255, 255, 255, 0.12);
-  backdrop-filter: blur(10px);
-  -webkit-backdrop-filter: blur(10px);
-  box-shadow:
-    inset 0 0 0 1px rgba(255, 255, 255, 0.22),
-    0 8px 24px -16px rgba(0, 0, 0, 0.45);
+  gap: 0.15rem;
+  padding: 0;
+  background: transparent;
+  box-shadow: none;
 }
 .tv-hero-family-tabs__btn {
-  min-height: 2.5rem;
+  position: relative;
+  min-height: 2.25rem;
   flex: 1 1 auto;
-  border-radius: 9999px;
-  padding: 0.45rem 1.1rem;
+  border-radius: 0.25rem;
+  padding: 0.35rem 0.7rem;
   font-size: 0.875rem;
   font-weight: 600;
   letter-spacing: -0.01em;
-  color: rgba(255, 255, 255, 0.82);
+  color: rgba(255, 255, 255, 0.88);
   transition:
-    background-color var(--tv-duration-hover, 200ms) var(--tv-ease),
-    color var(--tv-duration-hover, 200ms) var(--tv-ease),
-    box-shadow var(--tv-duration-ui, 200ms) var(--tv-ease),
-    transform var(--tv-duration-fast, 150ms) var(--tv-ease);
+    color var(--tv-duration-hover, 200ms) var(--tv-ease);
 }
 @media (min-width: 640px) {
   .tv-hero-family-tabs__btn {
@@ -5500,41 +5499,50 @@ a:focus:not(:focus-visible),
   }
 }
 .tv-hero-family-tabs__btn:hover {
-  background: rgba(255, 255, 255, 0.1);
+  background: transparent;
   color: #fff;
 }
 .tv-hero-family-tabs__btn[aria-selected='true'] {
+  background: transparent;
+  color: #fff;
+  box-shadow: none;
+}
+.tv-hero-family-tabs__btn[aria-selected='true']::after {
+  content: '';
+  position: absolute;
+  left: 0.7rem;
+  right: 0.7rem;
+  bottom: 0.15rem;
+  height: 2px;
+  border-radius: 1px;
   background: #fff;
-  color: #111827;
-  box-shadow: 0 4px 14px -6px rgba(0, 0, 0, 0.35);
 }
 .tv-hero-family-tabs__btn:active {
-  transform: scale(0.98);
+  transform: none;
 }
 .tv-hero-search-btn {
   display: inline-flex;
-  height: 3.25rem;
+  height: 3.35rem;
   align-items: center;
   justify-content: center;
   gap: 0.5rem;
-  align-self: center;
-  margin-inline: 0.25rem;
-  border-radius: 9999px;
+  align-self: stretch;
+  margin: 0.15rem;
+  border-radius: 0.85rem;
   background: #003580;
-  padding: 0 1.65rem;
+  padding: 0 1.35rem;
   font-size: 0.9375rem;
   font-weight: 650;
   letter-spacing: -0.01em;
   color: #fff;
-  box-shadow: 0 6px 16px -8px rgba(0, 53, 128, 0.55);
+  box-shadow: none;
   transition:
     background-color var(--tv-duration-hover, 180ms) var(--tv-ease),
-    box-shadow var(--tv-duration-ui, 200ms) var(--tv-ease),
     transform var(--tv-duration-fast, 150ms) var(--tv-ease);
 }
 .tv-hero-search-btn:hover {
   background: #00285f;
-  box-shadow: 0 8px 20px -8px rgba(0, 53, 128, 0.6);
+  box-shadow: none;
 }
 .tv-hero-search-btn:active {
   transform: scale(0.98);
@@ -5831,7 +5839,7 @@ a:focus:not(:focus-visible),
   border-top: 1px solid rgba(28, 25, 23, 0.06);
 }
 
-/* Destination discovery: landscape cards, start-aligned — wider, not taller */
+/* Destination discovery: layouts follow actual place count */
 .tv-dest-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -5841,16 +5849,80 @@ a:focus:not(:focus-visible),
 
 @media (min-width: 640px) {
   .tv-dest-grid {
-    grid-template-columns: repeat(auto-fill, minmax(14.5rem, 17.5rem));
+    grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: var(--tv-discover-gap, 1rem);
+  }
+  .tv-dest-grid[data-count='3'],
+  .tv-dest-grid[data-count='5'],
+  .tv-dest-grid[data-count='6'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
   }
 }
 
 @media (min-width: 1024px) {
   .tv-dest-grid {
-    grid-template-columns: repeat(auto-fill, minmax(15.5rem, 18.5rem));
+    grid-template-columns: repeat(4, minmax(0, 1fr));
     gap: 1.15rem;
   }
+  .tv-dest-grid[data-count='2'] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .tv-dest-grid[data-count='3'] {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+.tv-dest-editorial {
+  position: relative;
+  display: block;
+  width: 100%;
+  overflow: hidden;
+  border-radius: var(--tv-radius-lg, 1rem);
+  min-height: 16.5rem;
+  aspect-ratio: 16 / 8;
+  background: #0f172a;
+  text-align: left;
+}
+@media (min-width: 768px) {
+  .tv-dest-editorial {
+    min-height: 20rem;
+    aspect-ratio: 21 / 8;
+  }
+}
+.tv-dest-editorial img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+.tv-dest-editorial__copy {
+  position: absolute;
+  inset: auto 0 0 0;
+  padding: 3.5rem 1.25rem 1.15rem;
+  background: linear-gradient(
+    to top,
+    rgba(7, 26, 58, 0.82) 0%,
+    rgba(7, 26, 58, 0.28) 58%,
+    transparent 100%
+  );
+  color: #fff;
+}
+.tv-dest-editorial__name {
+  display: block;
+  font-family: 'Plus Jakarta Sans', ui-sans-serif, system-ui, sans-serif;
+  font-size: clamp(1.5rem, 2.4vw, 2.15rem);
+  font-weight: 700;
+  letter-spacing: -0.03em;
+  line-height: 1.15;
+}
+.tv-dest-editorial__meta {
+  display: block;
+  margin-top: 0.3rem;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: rgba(255, 255, 255, 0.86);
 }
 
 /* Homepage tours / stays / rentals — horizontal browse rail */
@@ -5918,26 +5990,11 @@ a:focus:not(:focus-visible),
     margin-bottom: 1.35rem;
   }
 }
-.tv-home-destinations__intro .tv-eyebrow {
-  margin-bottom: 0.45rem;
-  font-size: 0.6875rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-  color: #003580;
-}
 .tv-home-destinations__intro .tv-section-heading {
   font-size: clamp(1.35rem, 1.55vw, 1.7rem);
   font-weight: 700;
   letter-spacing: -0.025em;
   color: #0f172a;
-}
-.tv-home-destinations__intro .tv-meta {
-  margin-top: 0.45rem;
-  max-width: 32rem;
-  color: #57534e;
-  font-size: 0.875rem;
-  line-height: 1.5;
 }
 
 .tv-dest-tile {
@@ -5959,11 +6016,6 @@ a:focus:not(:focus-visible),
     transform var(--tv-duration-hover, 200ms) var(--tv-ease);
 }
 
-@media (min-width: 640px) {
-  .tv-dest-tile {
-    max-width: 18.5rem;
-  }
-}
 
 @media (hover: hover) and (pointer: fine) {
   .tv-dest-tile:hover {
@@ -6004,19 +6056,6 @@ a:focus:not(:focus-visible),
   }
 }
 
-.tv-footer-logo-glow {
-  position: absolute;
-  left: -0.35rem;
-  top: 50%;
-  width: 3.75rem;
-  height: 3.75rem;
-  transform: translateY(-50%);
-  border-radius: 9999px;
-  background: radial-gradient(circle, rgba(147, 186, 255, 0.55) 0%, rgba(7, 26, 58, 0) 68%);
-  filter: blur(10px);
-  pointer-events: none;
-}
-
 .tv-dest-tile-label {
   position: absolute;
   inset: auto 0 0 0;
@@ -6055,28 +6094,19 @@ a:focus:not(:focus-visible),
   color: rgba(255, 255, 255, 0.84);
 }
 
-/* Why book with Traverion — compact professional strip */
+/* Homepage trust benefits — three quiet columns */
 .tv-home-why__list {
   display: grid;
-  gap: 1.15rem;
+  gap: 1.35rem;
   margin: 0;
-  padding: 1.15rem 0 0;
-  border-top: 1px solid rgba(230, 234, 240, 0.95);
+  padding: 0;
   list-style: none;
 }
 
-@media (min-width: 640px) {
+@media (min-width: 768px) {
   .tv-home-why__list {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 1.25rem 1.5rem;
-    padding-top: 1.35rem;
-  }
-}
-
-@media (min-width: 1024px) {
-  .tv-home-why__list {
-    grid-template-columns: repeat(4, minmax(0, 1fr));
-    gap: 1.35rem 1.75rem;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 1.75rem 2rem;
   }
 }
 
@@ -6088,13 +6118,11 @@ a:focus:not(:focus-visible),
 
 .tv-home-why__icon {
   display: flex;
-  height: 2.35rem;
-  width: 2.35rem;
+  height: 1.25rem;
+  width: 1.25rem;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  border-radius: 0.75rem;
-  background: rgba(0, 53, 128, 0.06);
   color: #003580;
 }
 
@@ -17345,12 +17373,12 @@ details:not([open]) > :not(summary) {
   flex: 0 0 auto;
 }
 .tv-profile-trigger {
-  display: flex;
-  flex-direction: column;
+  display: inline-flex;
+  flex-direction: row;
   align-items: center;
-  gap: 0.15rem;
-  border-radius: 0.65rem;
-  padding: 0.35rem 0.4rem;
+  justify-content: center;
+  border-radius: 9999px;
+  padding: 0.2rem;
   color: #1c1917;
   transition: color 140ms ease, background-color 140ms ease;
 }
@@ -27080,6 +27108,9 @@ details:not([open]) > :not(summary) {
   grid-template-columns: repeat(auto-fill, minmax(min(100%, 15.5rem), 17.5rem));
   justify-content: start;
   gap: 0.9rem;
+}
+.tv-home-discovery-grid--single {
+  grid-template-columns: minmax(0, 22rem);
 }
 
 .tv-browse-new {

@@ -1276,7 +1276,7 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
             id="stay-booking-panel"
             role="region"
             aria-labelledby="stay-booking-panel-title"
-            className="tv-booking-sticky tv-booking-sticky--fit tv-booking-sticky--stay lg:sticky lg:top-[calc(4.75rem+env(safe-area-inset-top,0px))] h-fit scroll-mt-28"
+            className="tv-booking-sticky tv-booking-sticky--fit tv-booking-sticky--stay lg:sticky lg:top-[calc(4.05rem+env(safe-area-inset-top,0px))] h-fit scroll-mt-28"
           >
             <p id="stay-booking-panel-title" className="tv-eyebrow mb-2">
               {requestToBook ? 'Request to book' : 'Reserve'}

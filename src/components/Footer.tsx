@@ -15,7 +15,7 @@ function TikTokIcon({ className }: { className?: string }) {
 const linkClass =
   'lux-flat text-left bg-transparent border-0 cursor-pointer text-[13px] leading-snug text-[#C5D0E0] transition-colors duration-200 hover:text-white focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40 focus-visible:ring-offset-2 focus-visible:ring-offset-[#071A3A] rounded';
 
-/** Footer: Support, Company, Work With Us — partner login is on partner.traverion.com/login when live. */
+/** Footer: Explore, Support, Company, Partners. */
 export default function Footer({ onNavigate }: { onNavigate?: (page: string) => void }) {
   const travelerSite = publicSiteBaseUrl();
   const affiliateUrl = `${travelerSite}/affiliate`;
@@ -30,18 +30,17 @@ export default function Footer({ onNavigate }: { onNavigate?: (page: string) => 
   };
 
   return (
-    <footer className="bg-[#071A3A] text-white min-h-[21.5rem]">
-      <div className="tv-shell px-4 sm:px-6 lg:px-8 py-8 sm:py-10">
-        <div className="grid grid-cols-2 gap-7 md:grid-cols-4 md:gap-8 lg:gap-10">
-          <div className="col-span-2 md:col-span-1">
+    <footer className="bg-[#071A3A] text-white">
+      <div className="tv-content py-10 sm:py-12">
+        <div className="grid grid-cols-2 gap-8 md:grid-cols-4 md:gap-8 lg:grid-cols-5 lg:gap-10">
+          <div className="col-span-2 md:col-span-4 lg:col-span-1">
             <a
               href="/"
-              className="relative mb-2.5 inline-flex items-center gap-2.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
+              className="mb-3 inline-flex items-center gap-2.5 rounded focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/40"
               aria-label="Traverion home"
             >
-              <span className="tv-footer-logo-glow" aria-hidden />
-              <img src={BRAND_LOGO_SRC} alt="" className="relative h-9 w-auto object-contain sm:h-10" />
-              <span className="relative font-display text-base font-semibold tracking-tight text-white sm:text-lg">
+              <img src={BRAND_LOGO_SRC} alt="" className="h-10 w-10 object-contain" />
+              <span className="font-sans text-[1.0625rem] font-bold tracking-tight text-white">
                 Traverion
               </span>
             </a>
@@ -51,8 +50,29 @@ export default function Footer({ onNavigate }: { onNavigate?: (page: string) => 
           </div>
 
           <div>
-            <h3 className="mb-2.5 text-[13px] font-semibold tracking-tight text-white">Support</h3>
-            <ul className="space-y-1.5">
+            <h3 className="mb-3 text-[13px] font-semibold tracking-tight text-white">Explore</h3>
+            <ul className="space-y-2">
+              <li>
+                <button type="button" onClick={() => nav('packages')} className={linkClass}>
+                  Tours
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => nav('stays')} className={linkClass}>
+                  Stays
+                </button>
+              </li>
+              <li>
+                <button type="button" onClick={() => nav('rentals')} className={linkClass}>
+                  Rentals
+                </button>
+              </li>
+            </ul>
+          </div>
+
+          <div>
+            <h3 className="mb-3 text-[13px] font-semibold tracking-tight text-white">Support</h3>
+            <ul className="space-y-2">
               <li>
                 <button type="button" onClick={() => nav('contact')} className={linkClass}>
                   Contact
@@ -87,26 +107,11 @@ export default function Footer({ onNavigate }: { onNavigate?: (page: string) => 
           </div>
 
           <div>
-            <h3 className="mb-2.5 text-[13px] font-semibold tracking-tight text-white">Company</h3>
-            <ul className="space-y-1.5">
+            <h3 className="mb-3 text-[13px] font-semibold tracking-tight text-white">Company</h3>
+            <ul className="space-y-2">
               <li>
                 <button type="button" onClick={() => nav('about')} className={linkClass}>
                   About Us
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => nav('packages')} className={linkClass}>
-                  Tours
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => nav('stays')} className={linkClass}>
-                  Stays
-                </button>
-              </li>
-              <li>
-                <button type="button" onClick={() => nav('rentals')} className={linkClass}>
-                  Rentals
                 </button>
               </li>
               {/* Phase 1623: My bookings beside Tours/Stays — match primary nav wayfinding. */}
@@ -125,8 +130,13 @@ export default function Footer({ onNavigate }: { onNavigate?: (page: string) => 
           </div>
 
           <div>
-            <h3 className="mb-2.5 text-[13px] font-semibold tracking-tight text-white">Work with us</h3>
-            <ul className="space-y-1.5">
+            <h3 className="mb-3 text-[13px] font-semibold tracking-tight text-white">Partners</h3>
+            <ul className="space-y-2">
+              <li>
+                <a href={supplierPortalLandingHref()} className={`${linkClass} font-semibold text-white`}>
+                  Become a supplier
+                </a>
+              </li>
               <li>
                 <a href={affiliateUrl} className={linkClass}>
                   Become an affiliate
@@ -137,20 +147,15 @@ export default function Footer({ onNavigate }: { onNavigate?: (page: string) => 
                   Become a content creator
                 </a>
               </li>
-              <li>
-                <a href={supplierPortalLandingHref()} className={linkClass}>
-                  Become a supplier
-                </a>
-              </li>
             </ul>
           </div>
         </div>
       </div>
 
       <div className="border-t border-white/[0.08]">
-        <div className="tv-shell flex flex-col items-center justify-between gap-2.5 px-4 py-3 sm:flex-row sm:px-6 lg:px-8">
+        <div className="tv-content flex flex-col items-center justify-between gap-2.5 py-3 sm:flex-row">
           <p className="text-center text-[12px] leading-snug text-[#9AABC4] sm:text-left">
-            © 2026 Traverion – Original from Finland
+            © 2026 Traverion – Founded in Finland
           </p>
           <div className="flex items-center gap-1">
             <a

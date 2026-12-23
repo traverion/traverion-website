@@ -20,7 +20,7 @@ describe('Consumer discovery card consistency', () => {
     expect(src).toContain('displayedListings.map');
     expect(src).not.toContain('Featured tour');
     expect(src).not.toContain('h-[12rem] sm:h-[15rem]');
-    expect(src).toContain('Continue exploring');
+    expect(src).toContain('Experiences in');
     expect(src).not.toContain('Ranked from your recent browsing');
     expect(src).not.toContain('For operators');
     expect(src).toContain('assignUniqueDestinationCovers');

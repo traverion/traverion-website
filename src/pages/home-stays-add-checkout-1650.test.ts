@@ -15,7 +15,7 @@ describe('Phase 1650: Home stays search Add checkout chip', () => {
       resolve(__dirname, '../components/marketplace/MarketplaceSearchBar.tsx'),
       'utf8'
     );
-    expect(bar).toContain('label="Check-out"');
+    expect(bar).toContain("label={isRental ? 'Return' : 'Check-out'}");
     expect(bar).toContain('placeholder="Add date"');
   });
 });

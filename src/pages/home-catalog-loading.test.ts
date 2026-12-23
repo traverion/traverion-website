@@ -10,7 +10,7 @@ describe('home catalog loading failure', () => {
     const src = readFileSync(join(dir, 'Home.tsx'), 'utf8');
     const destinations = src.slice(src.indexOf('tv-home-destinations'));
     const errorAt = destinations.indexOf('Destinations unavailable');
-    const emptyAt = destinations.indexOf('Operators are listing now');
+    const emptyAt = destinations.indexOf('Destinations appear here when experiences are published.');
     expect(errorAt).toBeGreaterThan(-1);
     expect(emptyAt).toBeGreaterThan(errorAt);
     expect(destinations).toMatch(/retry=\{\{ onClick: \(\) => reloadCatalog\(\) \}\}/);

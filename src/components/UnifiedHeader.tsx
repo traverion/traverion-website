@@ -156,7 +156,7 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
       }`}
     >
       {/* 3-column grid keeps primary nav optically centered regardless of left/right widths */}
-      <div className="tv-shell grid h-[4.75rem] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3 px-4 sm:px-6">
+      <div className="tv-content grid h-[4.05rem] grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)] items-center gap-3">
           <button
             type="button"
             onClick={() => onNavigate('home')}
@@ -166,12 +166,12 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
             <img
               src={BRAND_LOGO_SRC}
               alt="TRAVERION"
-              className="h-9 w-9 object-contain"
+              className="h-10 w-10 object-contain"
               onError={(e) => {
                 e.currentTarget.style.display = 'none';
               }}
             />
-            <span className="hidden min-w-0 truncate font-sans text-[0.9375rem] font-bold tracking-tight text-[#111827] min-[400px]:inline">
+            <span className="hidden min-w-0 truncate font-sans text-[1.0625rem] font-bold tracking-tight text-[#111827] min-[400px]:inline">
               Traverion
             </span>
           </button>
@@ -309,7 +309,6 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                     <User className="h-4 w-4" />
                   </span>
                 )}
-                <span className="tv-profile-trigger__label">Profile</span>
               </button>
               {isUserMenuOpen && (
                 <div
@@ -522,7 +521,7 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
             role="dialog"
             aria-modal="true"
             aria-label="Menu"
-            className="lg:hidden fixed inset-x-0 bottom-0 top-[calc(4.75rem+env(safe-area-inset-top,0px))] z-[9998] border-t border-black/[0.06] bg-paper overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom,0px))] motion-safe:animate-fade-in-down"
+            className="lg:hidden fixed inset-x-0 bottom-0 top-[calc(4.05rem+env(safe-area-inset-top,0px))] z-[9998] border-t border-black/[0.06] bg-paper overflow-y-auto overscroll-contain pb-[max(1rem,env(safe-area-inset-bottom,0px))] motion-safe:animate-fade-in-down"
           >
             <nav className="flex flex-col space-y-1.5 p-4" aria-label="Mobile">
               <button
