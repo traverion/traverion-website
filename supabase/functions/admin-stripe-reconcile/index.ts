@@ -8,6 +8,7 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
 import { isAuthorizedServiceRoleRequest } from '../_shared/notify-customer-booking-auth.ts';
 import { reconcileStripeToTraverion, type StripeReconcileCode } from '../_shared/stripe-traverion-reconcile.ts';
+import { recordStripeProcessingFee } from '../_shared/stripe-processing-fee.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -108,7 +109,7 @@ serve(async (req) => {
 
   const fees = await admin
     .from('booking_stripe_processing_fees')
-    .select('booking_id, currency, stripe_fee_minor, commission_minor, platform_revenue_after_fee_minor, recorded_at')
+    .select('booking_id, currency, charge_currency, fee_currency, stripe_fee_minor, commission_minor, platform_revenue_after_fee_minor, exchange_rate, conversion_required, refund_fee_returned_minor, recorded_at')
     .order('recorded_at', { ascending: false })
     .limit(100);
 
@@ -151,7 +152,7 @@ async function compareBookingToStripe(admin: SupabaseClient, bookingId: string):
   if (!snapshot) return { pending: true, reason: 'snapshot_not_ready' };
   const { data: storedFee } = await admin
     .from('booking_stripe_processing_fees')
-    .select('stripe_fee_minor')
+    .select('stripe_fee_minor, fee_currency')
     .eq('booking_id', bookingId)
     .maybeSingle();
 
@@ -168,6 +169,7 @@ async function compareBookingToStripe(admin: SupabaseClient, bookingId: string):
     ? charge.balance_transaction
     : null;
   const feeMinor = typeof balance?.fee === 'number' ? balance.fee : null;
+  const feeCurrency = typeof balance?.currency === 'string' ? balance.currency : null;
   const refunded = typeof charge?.amount_refunded === 'number' ? charge.amount_refunded : 0;
   const captured = typeof charge?.amount_captured === 'number' ? charge.amount_captured : Number(intent.amount_received ?? 0);
   const compared = reconcileStripeToTraverion(
@@ -223,20 +225,70 @@ async function compareBookingToStripe(admin: SupabaseClient, bookingId: string):
   }
 
   const commissionMinor = Number(snapshot.remaining_commission_minor ?? 0);
-  const platformRevenueAfterFeeMinor = feeMinor == null ? null : commissionMinor - feeMinor;
-  if (feeMinor != null && platformRevenueAfterFeeMinor != null) {
+  let recordedFee = null as ReturnType<typeof recordStripeProcessingFee> | null;
+  if (feeMinor != null && feeCurrency) {
+    let refundFeeReturnedMinor = 0;
+    const chargeId = typeof charge?.id === 'string' ? charge.id : null;
+    if (chargeId) {
+      const refundsRes = await fetch(
+        `https://api.stripe.com/v1/refunds?charge=${encodeURIComponent(chargeId)}&limit=20`,
+        { headers: { Authorization: `Bearer ${stripeKey}` } },
+      );
+      const refundsBody = await refundsRes.json();
+      for (const refund of refundsBody?.data ?? []) {
+        const btId = typeof refund.balance_transaction === 'string' ? refund.balance_transaction : refund.balance_transaction?.id;
+        if (!btId) continue;
+        const btRes = await fetch(`https://api.stripe.com/v1/balance_transactions/${encodeURIComponent(btId)}`, {
+          headers: { Authorization: `Bearer ${stripeKey}` },
+        });
+        const bt = await btRes.json();
+        if (typeof bt?.fee === 'number') refundFeeReturnedMinor += bt.fee;
+      }
+    }
+    recordedFee = recordStripeProcessingFee({
+      chargeCurrency: String(intent.currency ?? snapshot.currency ?? ''),
+      chargeAmountMinor: Number(intent.amount ?? 0),
+      commissionMinor,
+      feeMinor,
+      feeCurrency,
+      settlementAmountMinor: typeof balance?.amount === 'number' ? balance.amount : null,
+      settlementNetMinor: typeof balance?.net === 'number' ? balance.net : null,
+      exchangeRate: typeof balance?.exchange_rate === 'number' ? balance.exchange_rate : null,
+      balanceTransactionId: typeof balance?.id === 'string' ? balance.id : null,
+      feeDetails: Array.isArray(balance?.fee_details)
+        ? balance.fee_details.map((detail: { amount?: number; currency?: string; description?: string; type?: string }) => ({
+            amount: Number(detail.amount ?? 0),
+            currency: String(detail.currency ?? feeCurrency),
+            description: detail.description ?? null,
+            type: detail.type ?? null,
+          }))
+        : [],
+      refundFeeReturnedMinor,
+    });
     const recorded = await admin.from('booking_stripe_processing_fees').upsert({
       booking_id: bookingId,
-      currency: String(intent.currency ?? snapshot.currency ?? ''),
-      stripe_fee_minor: feeMinor,
-      commission_minor: commissionMinor,
-      platform_revenue_after_fee_minor: platformRevenueAfterFeeMinor,
+      currency: recordedFee.chargeCurrency,
+      charge_currency: recordedFee.chargeCurrency,
+      fee_currency: recordedFee.feeCurrency,
+      charge_amount_minor: recordedFee.chargeAmountMinor,
+      stripe_fee_minor: recordedFee.stripeFeeMinor,
+      commission_minor: recordedFee.commissionMinor,
+      platform_revenue_after_fee_minor: recordedFee.platformRevenueAfterFeeMinor,
+      settlement_amount_minor: recordedFee.settlementAmountMinor,
+      settlement_net_minor: recordedFee.settlementNetMinor,
+      exchange_rate: recordedFee.exchangeRate,
+      balance_transaction_id: recordedFee.balanceTransactionId,
+      fee_details: recordedFee.feeDetails,
+      refund_fee_returned_minor: recordedFee.refundFeeReturnedMinor,
+      currencies_aligned: recordedFee.currenciesAligned,
+      conversion_required: recordedFee.conversionRequired,
       recorded_at: new Date().toISOString(),
     });
     if (recorded.error && !/does not exist|schema cache/i.test(recorded.error.message)) {
       return { ok: false, error: 'fee_not_recorded', codes: compared.codes, feeMinor };
     }
   }
+  const platformRevenueAfterFeeMinor = recordedFee?.platformRevenueAfterFeeMinor ?? null;
 
   return {
     ok: compared.ok,
@@ -247,6 +299,10 @@ async function compareBookingToStripe(admin: SupabaseClient, bookingId: string):
     amountMinor: intent.amount ?? null,
     refundedMinor: refunded,
     feeMinor,
+    feeCurrency,
+    chargeCurrency: intent.currency ?? null,
+    exchangeRate: recordedFee?.exchangeRate ?? null,
+    conversionRequired: recordedFee?.conversionRequired ?? null,
     commissionMinor,
     supplierMinor: Number(snapshot.remaining_supplier_minor ?? 0),
     platformRevenueAfterFeeMinor,

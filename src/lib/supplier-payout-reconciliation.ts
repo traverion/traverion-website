@@ -57,7 +57,7 @@ function majorToMinor(amount: number | string): number {
 
 function sumKnown(values: Array<number | null>): number | null {
   if (values.some((value) => value == null)) return null;
-  return values.reduce((sum, value) => sum + (value ?? 0), 0);
+  return values.reduce<number>((sum, value) => sum + (value as number), 0);
 }
 
 export function recoveryAppliedMinorForPeriod(

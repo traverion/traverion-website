@@ -6801,6 +6801,15 @@ details:not([open]) > :not(summary) {
   color: #0c1118;
   line-height: 1.2;
   text-align: right;
+}
+.tv-trip-card__price span:not(.tv-trip-card__test) {
+  display: block;
+  font-weight: 600;
+  font-size: 0.75rem;
+}
+.tv-trip-card__price span:first-child {
+  font-size: 0.9375rem;
+  font-weight: 700;
   white-space: nowrap;
 }
 .tv-trip-card__test {

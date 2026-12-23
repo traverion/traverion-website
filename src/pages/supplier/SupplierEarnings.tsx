@@ -222,7 +222,7 @@ export default function SupplierEarnings() {
   const [docKind, setDocKind] = useState<'all' | 'payouts' | 'confirmations'>('all');
   const [docYear, setDocYear] = useState('all');
   const [exportMenuOpen, setExportMenuOpen] = useState(false);
-  const [selectedPayoutItems, setSelectedPayoutItems] = useState<
+  const [, setSelectedPayoutItems] = useState<
     Awaited<ReturnType<typeof fetchSupplierPayoutPeriodItems>>
   >([]);
   const [selectedPayoutRecon, setSelectedPayoutRecon] = useState<ReturnType<typeof buildSupplierPayoutReconciliation> | null>(null);

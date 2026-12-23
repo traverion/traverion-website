@@ -39,6 +39,7 @@ import {
   stayPaidAdjacentNightCount,
 } from '../lib/booking-confirmation-copy';
 import { formatMoney } from '../lib/money';
+import { travelerBookingMoneyBreakdown } from '../lib/traveler-booking-money';
 import {
   travelerPaymentLabel,
   REFUND_DELAYED_COPY,
@@ -1250,24 +1251,33 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         </p>
                       </div>
                       <div className="tv-trip-card__aside">
-                        {(b.payment_status ?? '').toLowerCase() === 'refunded' &&
-                        Number(b.original_amount_paid ?? b.refunded_amount ?? 0) > 0 ? (
-                          <p className="tv-trip-card__price">
-                            {formatMoney(Number(b.original_amount_paid ?? b.refunded_amount), b.currency)}
-                            {showStripeTestAmountBadge(b.checkout_session_id) ? (
-                              <span className="tv-trip-card__test">{STRIPE_TEST_AMOUNT_BADGE}</span>
-                            ) : null}
-                          </p>
-                        ) : b.amount_paid != null &&
-                          Number(b.amount_paid) > 0 &&
-                          bookingPaymentWasCollected(b.payment_status) ? (
-                          <p className="tv-trip-card__price">
-                            {formatMoney(Number(b.amount_paid), b.currency)}
-                            {showStripeTestAmountBadge(b.checkout_session_id) ? (
-                              <span className="tv-trip-card__test">{STRIPE_TEST_AMOUNT_BADGE}</span>
-                            ) : null}
-                          </p>
-                        ) : null}
+                        {(() => {
+                          const money = travelerBookingMoneyBreakdown(b);
+                          if (!money || !bookingPaymentWasCollected(b.payment_status)) return null;
+                          if (money.showRefundBreakdown) {
+                            return (
+                              <p className="tv-trip-card__price">
+                                <span>Paid {money.originalMajor != null ? formatMoney(money.originalMajor, b.currency) : '—'}</span>
+                                <span>Refunded {formatMoney(money.refundedMajor, b.currency)}</span>
+                                <span>Net {money.netMajor != null ? formatMoney(money.netMajor, b.currency) : '—'}</span>
+                                {showStripeTestAmountBadge(b.checkout_session_id) ? (
+                                  <span className="tv-trip-card__test">{STRIPE_TEST_AMOUNT_BADGE}</span>
+                                ) : null}
+                              </p>
+                            );
+                          }
+                          if (money.netMajor != null && money.netMajor > 0) {
+                            return (
+                              <p className="tv-trip-card__price">
+                                {formatMoney(money.netMajor, b.currency)}
+                                {showStripeTestAmountBadge(b.checkout_session_id) ? (
+                                  <span className="tv-trip-card__test">{STRIPE_TEST_AMOUNT_BADGE}</span>
+                                ) : null}
+                              </p>
+                            );
+                          }
+                          return null;
+                        })()}
                         <span className="tv-trip-card__view" aria-hidden>
                           {open ? 'Close' : 'View booking'}
                           <ChevronDown
@@ -1553,6 +1563,20 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     />
                   ) : null}
                   <dl className={`tv-trip-card__facts ${tripDetailTab === 'messages' ? 'hidden' : ''}`}>
+                    {tripDetailTab === 'overview' && travelerBookingMoneyBreakdown(b)?.showRefundBreakdown ? (
+                    <div>
+                      <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        Payment
+                      </dt>
+                      <dd className="mt-1 text-sm font-semibold text-ink leading-snug">
+                        {(() => {
+                          const money = travelerBookingMoneyBreakdown(b);
+                          if (!money) return null;
+                          return `Paid ${money.originalMajor != null ? formatMoney(money.originalMajor, b.currency) : '—'} · Refunded ${formatMoney(money.refundedMajor, b.currency)} · Net ${money.netMajor != null ? formatMoney(money.netMajor, b.currency) : '—'}`;
+                        })()}
+                      </dd>
+                    </div>
+                    ) : null}
                     {tripDetailTab === 'overview' ? (
                     <div>
                       <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">

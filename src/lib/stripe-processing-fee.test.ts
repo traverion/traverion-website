@@ -1,0 +1,103 @@
+import { describe, expect, it } from 'vitest';
+import {
+  convertFeeMinor,
+  recordStripeProcessingFee,
+  sumFeesByCurrency,
+} from './stripe-processing-fee';
+
+describe('Stripe processing fee currency attribution', () => {
+  it('keeps an EUR fee against an EUR commission', () => {
+    const row = recordStripeProcessingFee({
+      chargeCurrency: 'EUR',
+      chargeAmountMinor: 4500,
+      commissionMinor: 675,
+      feeMinor: 167,
+      feeCurrency: 'eur',
+      settlementAmountMinor: 4500,
+      settlementNetMinor: 4333,
+      exchangeRate: null,
+    });
+    expect(row.currenciesAligned).toBe(true);
+    expect(row.platformRevenueAfterFeeMinor).toBe(508);
+    expect(row.conversionRequired).toBe(false);
+  });
+
+  it('does not subtract a EUR settlement fee from a USD commission', () => {
+    const row = recordStripeProcessingFee({
+      chargeCurrency: 'usd',
+      chargeAmountMinor: 10000,
+      commissionMinor: 1300,
+      feeMinor: 506,
+      feeCurrency: 'eur',
+      settlementAmountMinor: 9344,
+      settlementNetMinor: 8838,
+      exchangeRate: 0.934385,
+      feeDetails: [
+        { amount: 187, currency: 'eur', description: 'Stripe currency conversion fee' },
+        { amount: 319, currency: 'eur', description: 'Stripe processing fees' },
+      ],
+    });
+    expect(row.chargeCurrency).toBe('usd');
+    expect(row.feeCurrency).toBe('eur');
+    expect(row.stripeFeeMinor).toBe(506);
+    expect(row.platformRevenueAfterFeeMinor).toBeNull();
+    expect(row.conversionRequired).toBe(true);
+    expect(row.exchangeRate).toBe(0.934385);
+  });
+
+  it('records a non-returned processing fee after a full refund', () => {
+    const row = recordStripeProcessingFee({
+      chargeCurrency: 'usd',
+      chargeAmountMinor: 10000,
+      commissionMinor: 0,
+      feeMinor: 506,
+      feeCurrency: 'eur',
+      refundFeeReturnedMinor: 0,
+    });
+    expect(row.refundFeeReturnedMinor).toBe(0);
+    expect(row.stripeFeeMinor).toBe(506);
+    expect(row.platformRevenueAfterFeeMinor).toBeNull();
+  });
+
+  it('records a same-currency fee after a partial refund without changing supplier terms', () => {
+    const row = recordStripeProcessingFee({
+      chargeCurrency: 'eur',
+      chargeAmountMinor: 4500,
+      commissionMinor: 675,
+      feeMinor: 167,
+      feeCurrency: 'eur',
+      refundFeeReturnedMinor: 0,
+    });
+    expect(row.commissionMinor).toBe(675);
+    expect(row.platformRevenueAfterFeeMinor).toBe(508);
+  });
+
+  it('aggregates fees only inside one settlement currency', () => {
+    expect(
+      sumFeesByCurrency([
+        { feeCurrency: 'eur', stripeFeeMinor: 506 },
+        { feeCurrency: 'eur', stripeFeeMinor: 167 },
+        { feeCurrency: 'usd', stripeFeeMinor: 30 },
+      ])
+    ).toEqual({ eur: 673, usd: 30 });
+  });
+
+  it('refuses to convert a fee without a recorded exchange rate', () => {
+    expect(
+      convertFeeMinor({
+        feeMinor: 506,
+        feeCurrency: 'eur',
+        targetCurrency: 'usd',
+        exchangeRate: null,
+      })
+    ).toBeNull();
+    expect(
+      convertFeeMinor({
+        feeMinor: 506,
+        feeCurrency: 'eur',
+        targetCurrency: 'usd',
+        exchangeRate: 0.934385,
+      })
+    ).toBe(542);
+  });
+});

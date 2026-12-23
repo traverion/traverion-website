@@ -15,9 +15,14 @@ type Finding = {
 type ProcessingFee = {
   booking_id: string;
   currency: string;
+  charge_currency?: string | null;
+  fee_currency?: string | null;
   stripe_fee_minor: number;
   commission_minor: number;
-  platform_revenue_after_fee_minor: number;
+  platform_revenue_after_fee_minor: number | null;
+  exchange_rate?: number | null;
+  conversion_required?: boolean | null;
+  refund_fee_returned_minor?: number | null;
 };
 
 type Comparison = {
@@ -25,6 +30,10 @@ type Comparison = {
   error?: string;
   pending?: boolean;
   feeMinor?: number | null;
+  feeCurrency?: string | null;
+  chargeCurrency?: string | null;
+  exchangeRate?: number | null;
+  conversionRequired?: boolean | null;
   commissionMinor?: number;
   supplierMinor?: number;
   platformRevenueAfterFeeMinor?: number | null;
@@ -122,15 +131,15 @@ export default function AdminStripeDiscrepancySection() {
             ? result.comparison.error
             : result.comparison.pending
               ? 'Stripe fee is not available yet. Supplier earnings were not changed.'
-              : `Gross ${result.comparison.amountMinor ?? '—'} · commission ${result.comparison.commissionMinor ?? '—'} · supplier ${result.comparison.supplierMinor ?? '—'} · fee ${result.comparison.feeMinor ?? '—'} · platform after fee ${result.comparison.platformRevenueAfterFeeMinor ?? '—'}`}
+              : `Gross ${result.comparison.amountMinor ?? '—'} ${result.comparison.chargeCurrency ?? ''} · commission ${result.comparison.commissionMinor ?? '—'} · supplier ${result.comparison.supplierMinor ?? '—'} · fee ${result.comparison.feeMinor ?? '—'} ${result.comparison.feeCurrency ?? ''} · platform after fee ${result.comparison.platformRevenueAfterFeeMinor ?? (result.comparison.conversionRequired ? 'conversion required' : '—')}`}
         </p>
       ) : null}
       {(result?.processingFees ?? []).length > 0 ? (
         <ul className="mt-3 space-y-2">
           {(result?.processingFees ?? []).map((row) => (
             <li key={row.booking_id} className="rounded-lg border border-black/[0.08] px-3 py-2 text-sm">
-              <span className="font-medium text-ink">Fee {row.stripe_fee_minor}</span>
-              <span className="text-ink-muted"> · commission {row.commission_minor} · platform after fee {row.platform_revenue_after_fee_minor} · {row.currency} · booking {row.booking_id}</span>
+              <span className="font-medium text-ink">Fee {row.stripe_fee_minor} {(row.fee_currency ?? '').toUpperCase()}</span>
+              <span className="text-ink-muted"> · charge {(row.charge_currency ?? row.currency).toUpperCase()} · commission {row.commission_minor} · platform after fee {row.platform_revenue_after_fee_minor ?? (row.conversion_required ? 'conversion required' : '—')} · booking {row.booking_id}</span>
             </li>
           ))}
         </ul>
