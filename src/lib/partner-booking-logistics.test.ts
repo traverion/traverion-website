@@ -43,6 +43,25 @@ describe('partner-booking-logistics', () => {
     expect(display.instructions).toBe('Wait at lobby');
   });
 
+  it('describes deferred pickup as unconfirmed instead of the pickup area', () => {
+    const display = resolvePartnerArrivalDisplay({
+      purchaseSnapshot: {
+        listingTitle: 'Aurora',
+        optionLabel: 'Pickup',
+        meetingPoint: 'Rovaniemi',
+        pickupInstructions: 'Wait at lobby',
+        startTimeHm: '20:00',
+        capturedAt: '2026-01-01T00:00:00.000Z',
+        fulfillment: 'pickup',
+        travelerPickupDeferred: true,
+      },
+    });
+    expect(display.rail).toBe('location_needed');
+    expect(display.railLabel).toBe('Pickup location to be confirmed.');
+    expect(display.place).toBe('Pickup location to be confirmed.');
+    expect(display.needsLocation).toBe(true);
+  });
+
   it('flags location needed when pickup has no address', () => {
     const display = resolvePartnerArrivalDisplay({
       purchaseSnapshot: {

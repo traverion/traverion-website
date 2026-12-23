@@ -285,15 +285,15 @@ describe('supplier cancellation policy', () => {
     ).toBe(true);
   });
 
-  it('rejects refunded bookings as already refunded, not unpaid', () => {
+  it('allows closing a compensation-refunded reservation that is still confirmed', () => {
     expect(supplierPaidCancellationBlock({ status: 'confirmed', payment_status: 'refunded' })).toBe(
-      'refunded'
+      'none'
     );
     expect(
       supplierPaidCancellationError(
         supplierPaidCancellationBlock({ status: 'confirmed', payment_status: 'refunded' })
       )
-    ).toBe(SUPPLIER_CANCEL_ALREADY_REFUNDED);
+    ).toBe('');
     expect(supplierPaidCancellationBlock({ status: 'pending', payment_status: 'pending' })).toBe(
       'unpaid'
     );
@@ -318,34 +318,29 @@ describe('supplier cancellation policy', () => {
     expect(PARTNER_CONFIRM_UNPAID.toLowerCase()).not.toContain('refund due');
   });
 
-  it('rejects traveler self-cancel on refunded bookings as already refunded', () => {
+  it('allows traveler cancel of a compensation-refunded reservation that is still confirmed', () => {
     expect(travelerSelfCancelBlock({ status: 'confirmed', payment_status: 'refunded' })).toBe(
-      'refunded'
+      'none'
     );
     expect(
       travelerSelfCancelError(travelerSelfCancelBlock({ status: 'confirmed', payment_status: 'refunded' }))
-    ).toBe(SUPPLIER_CANCEL_ALREADY_REFUNDED);
+    ).toBe('');
     expect(travelerSelfCancelBlock({ status: 'cancelled', payment_status: 'paid' })).toBe('cancelled');
     expect(travelerSelfCancelBlock({ status: 'confirmed', payment_status: 'paid' })).toBe('none');
   });
 
-  it('skips partner status rewrite on refunded bookings as already refunded', () => {
+  it('allows partner cancel of a compensation-refunded reservation that is still confirmed', () => {
     expect(
       partnerBookingStatusRewriteBlock({ status: 'confirmed', payment_status: 'refunded' }, 'cancelled')
-    ).toBe('refunded');
-    expect(
-      travelerSelfCancelError(
-        partnerBookingStatusRewriteBlock({ status: 'confirmed', payment_status: 'refunded' }, 'cancelled')
-      )
-    ).toBe(SUPPLIER_CANCEL_ALREADY_REFUNDED);
+    ).toBe('none');
     expect(
       partnerBookingStatusRewriteBlock({ status: 'confirmed', payment_status: 'refunded' }, 'confirmed')
-    ).toBe('refunded');
+    ).toBe('none');
     expect(
       partnerBookingStatusRewriteBlock({ status: 'confirmed', payment_status: 'paid' }, 'cancelled')
     ).toBe('none');
     expect(travelerSelfCancelBlock({ status: 'confirmed', payment_status: 'refunded' })).toBe(
-      'refunded'
+      'none'
     );
   });
 });

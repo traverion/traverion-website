@@ -20,7 +20,7 @@ describe('P9.26 partner booking experience presentation', () => {
 
   it('uses guest-facing messaging labels and quiet list status tokens', () => {
     expect(primitives).toContain('Message guest');
-    expect(primitives).toContain('Guest paid');
+    expect(primitives).toContain('Original amount paid');
     expect(primitives).not.toContain('Message customer');
     expect(bookings).toContain('tour-ops-card__status--confirmed');
     expect(bookings).toContain('tour-ops-card__status--pickup-missing');

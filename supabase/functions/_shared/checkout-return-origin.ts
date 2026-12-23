@@ -5,6 +5,12 @@
  * Keep in sync with src/lib/checkout-paths.ts resolveCheckoutSiteUrl.
  */
 
+const HOSTED_CHECKOUT_ORIGINS = new Set([
+  'https://staging.traverion.com',
+  'https://www.traverion.com',
+  'https://traverion.com',
+]);
+
 const DEFAULT_LOCAL_CHECKOUT_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
@@ -28,11 +34,18 @@ export function isLoopbackHttpCheckoutOrigin(origin: string): boolean {
 export function resolveCheckoutSiteUrl(opts: {
   publicSiteUrl: string;
   returnOrigin?: string | null;
+  requestOrigin?: string | null;
   extraAllowedOrigins?: string[];
 }): string {
-  const fallback = String(opts.publicSiteUrl ?? '')
+  let fallback = String(opts.publicSiteUrl ?? '')
     .trim()
     .replace(/\/$/, '');
+  const requestOrigin = String(opts.requestOrigin ?? '')
+    .trim()
+    .replace(/\/$/, '');
+  if (HOSTED_CHECKOUT_ORIGINS.has(requestOrigin) && (!fallback || isLoopbackHttpCheckoutOrigin(fallback))) {
+    fallback = requestOrigin;
+  }
   if (!fallback) return 'http://localhost:5173';
 
   const allowed = new Set<string>([
@@ -60,6 +73,14 @@ export function resolveCheckoutSiteUrl(opts: {
   if (parsed.pathname !== '/' && parsed.pathname !== '') return fallback;
 
   const origin = `${parsed.protocol}//${parsed.host}`;
-  if (allowed.has(origin) || isLoopbackHttpCheckoutOrigin(origin)) return origin;
+  const hostedFallback = fallback.startsWith('https://') && !isLoopbackHttpCheckoutOrigin(fallback);
+  if (hostedFallback && isLoopbackHttpCheckoutOrigin(origin)) return fallback;
+  if (
+    allowed.has(origin) ||
+    HOSTED_CHECKOUT_ORIGINS.has(origin) ||
+    (!hostedFallback && isLoopbackHttpCheckoutOrigin(origin))
+  ) {
+    return origin;
+  }
   return fallback;
 }

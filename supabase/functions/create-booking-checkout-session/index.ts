@@ -240,6 +240,7 @@ serve(async (req) => {
     const publicSiteUrl = resolveCheckoutSiteUrl({
       publicSiteUrl: publicSiteUrlEnv,
       returnOrigin: typeof body.returnOrigin === 'string' ? body.returnOrigin : null,
+      requestOrigin: req.headers.get('origin'),
       extraAllowedOrigins: extraReturnOrigins,
     });
     let participantMix =

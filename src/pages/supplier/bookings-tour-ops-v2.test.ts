@@ -68,7 +68,7 @@ describe('Bookings V4 — tour ops card & detail page', () => {
       'utf8'
     );
     expect(card).toContain('Supplier earnings');
-    expect(card).toContain('Guest paid');
+    expect(card).toContain('Original amount paid');
     expect(card).toContain('Traverion commission');
     expect(card).toContain('Message guest');
     expect(card).not.toContain('Mark as reviewed');
@@ -201,14 +201,14 @@ describe('Bookings V4 — tour ops card & detail page', () => {
     expect(html).toContain('Hotel lobby');
     expect(html).toContain('08:30 pickup window');
     expect(html).toContain('Paid');
-    expect(html).toContain('Guest paid');
+    expect(html).toContain('Original amount paid');
     expect(html).toContain('€119.00');
     expect(html).toContain('Traverion commission');
     expect(html).toContain('15%');
     expect(html).toContain('−€17.85');
     expect(html).toContain('Supplier earnings');
     expect(html).toContain('€101.15');
-    expect(html).toContain('Guest paid');
+    expect(html).toContain('Original amount paid');
     expect(html).not.toContain('Mark as reviewed');
     expect(html).not.toContain('Acknowledge');
     expect(html).toContain('View details');

@@ -289,6 +289,10 @@ export function resolveBookingTiedContent(params: {
   const snapInstructions = snapshotString(snap, 'pickupInstructions');
   const travelerPickup =
     snapshotString(snap, 'fulfillment') === 'pickup' ? snapshotString(snap, 'travelerPickupAddress') : '';
+  const deferredPickup =
+    snapshotString(snap, 'fulfillment') === 'pickup' &&
+    snapshotRecord(snap)?.travelerPickupDeferred === true &&
+    !travelerPickup;
   const logisticsNote = isStay || isRental
     ? ''
     : [
@@ -352,7 +356,13 @@ export function resolveBookingTiedContent(params: {
         ]
           .filter(Boolean)
           .join(' — ') || undefined
-      : [travelerPickup || notePlace || snapPlace, noteInstructions || snapInstructions, logisticsNote]
+      : [
+          travelerPickup ||
+            notePlace ||
+            (deferredPickup ? 'Pickup location to be confirmed.' : snapPlace),
+          noteInstructions || snapInstructions,
+          logisticsNote,
+        ]
           .filter(Boolean)
           .join(' — ') ||
         undefined;

@@ -351,4 +351,29 @@ describe('resolveBookingTiedContent (Phase 1052 content-forgery fix)', () => {
     expect(result.overrides.checkInAddress).toBe('Forest Road 9');
     expect(result.overrides.checkInTime).toBe('15:00');
   });
+
+  it('uses the deferred pickup phrase instead of the listing meeting point', () => {
+    const result = resolveBookingTiedContent({
+      kind: 'booking_confirmed_paid',
+      bookingId: BOOKING_ID,
+      bookingRow: {
+        guest_name: 'Alex',
+        booking_date: '2027-01-29',
+        guests: 3,
+        purchase_snapshot: {
+          listingTitle: 'CERT payment fixture 117',
+          fulfillment: 'pickup',
+          travelerPickupDeferred: true,
+          meetingPoint: 'Rovaniemi',
+          pickupInstructions: 'Pickup window: up to 15 minutes before departure.',
+          capturedAt: '2026-12-23T00:00:00Z',
+        },
+      },
+      listingRow: { id: 'l1', title: 'CERT payment fixture 117' },
+    });
+    expect(result.ok).toBe(true);
+    if (!result.ok) return;
+    expect(result.overrides.meetingPoint).toContain('Pickup location to be confirmed.');
+    expect(result.overrides.meetingPoint).not.toContain('Rovaniemi');
+  });
 });

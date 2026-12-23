@@ -2138,7 +2138,7 @@ export default function BookingPage({
               <p className="text-[13px] font-medium text-ink break-words">
                 {pickupMode === 'pickup'
                   ? pickupLater
-                    ? 'Pickup location later'
+                    ? 'Pickup location to be confirmed.'
                     : selectedPickup?.formattedAddress || 'No pickup location selected'
                   : pickupMode === 'meet'
                     ? meetingAddress || 'Meeting point not set'

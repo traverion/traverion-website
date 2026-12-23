@@ -759,7 +759,7 @@ serve(async (req) => {
     }
 
     const bookingCols =
-      'id, listing_id, guest_email, guest_name, guests, guest_breakdown, booking_date, check_out, nights, special_requests, purchase_snapshot, status, payment_status, amount_paid, currency, checkout_session_id, payment_intent_id, refund_choice, dispute_status, booking_number, public_reference, start_time, pickup_time, created_at, hold_expires_at';
+      'id, listing_id, guest_email, guest_name, guests, guest_breakdown, booking_date, check_out, nights, special_requests, purchase_snapshot, status, payment_status, amount_paid, original_amount_paid, refunded_amount, currency, checkout_session_id, payment_intent_id, refund_choice, dispute_status, booking_number, public_reference, start_time, pickup_time, created_at, hold_expires_at';
 
     let query = admin.from('bookings').select(bookingCols, { count: 'exact' });
     if (statusFilter === 'pending') query = query.eq('status', 'pending').neq('payment_status', 'failed');
@@ -903,7 +903,7 @@ serve(async (req) => {
     const FETCH_CAP = 5000;
     const [bookingsRes, ledgerRes, earningsRes] = await Promise.all([
       admin.from('bookings').select('status, payment_status, amount_paid, currency, refund_choice').limit(FETCH_CAP),
-      admin.from('supplier_ledger_entries').select('kind, amount, currency').limit(FETCH_CAP),
+      admin.from('supplier_ledger_entries').select('kind, amount, currency, source_id').limit(FETCH_CAP),
       admin.from('supplier_earnings').select('status, amount, currency').limit(FETCH_CAP),
     ]);
     if (bookingsRes.error) return json({ error: bookingsRes.error.message }, 500);
@@ -911,6 +911,7 @@ serve(async (req) => {
     if (earningsRes.error) return json({ error: earningsRes.error.message }, 500);
 
     const bookingRows = (bookingsRes.data ?? []) as any[];
+    let missingAmountPaidCount = 0;
     const ledgerRows = (ledgerRes.data ?? []) as any[];
     const earningsRows = (earningsRes.data ?? []) as any[];
 
@@ -980,9 +981,23 @@ serve(async (req) => {
     };
     const isPlatformCommissionKind = (kind: unknown): boolean =>
       normalizePaymentStatus(kind) === 'platform_commission';
+    const ledgerSource = (row: any): string => String(row.source_id ?? '');
+    const isSupplierRefundAdjustment = (row: any): boolean =>
+      normalizePaymentStatus(row.kind) === 'adjustment' && ledgerSource(row).endsWith(':supplier');
+    const isCommissionAdjustment = (row: any): boolean => {
+      const source = ledgerSource(row);
+      return (
+        normalizePaymentStatus(row.kind) === 'adjustment' &&
+        (source.endsWith(':commission') || source.endsWith(':commission_rev'))
+      );
+    };
 
     for (const b of bookingRows) {
       const bucket = bucketFor(b.currency);
+      const paidMissingAmount =
+        isPaidPaymentStatus(b.payment_status) &&
+        (b.amount_paid == null || !Number.isFinite(Number(b.amount_paid)));
+      if (paidMissingAmount) missingAmountPaidCount += 1;
       if (isCollected(b)) {
         bucket.collected += Number(b.amount_paid ?? 0);
         bucket.collectedCount += 1;
@@ -993,10 +1008,12 @@ serve(async (req) => {
     }
     for (const row of ledgerRows) {
       if (isCollectedLedgerKind(row.kind)) continue; // supplier journal mirrors
-      if (isPlatformCommissionKind(row.kind)) {
+      if (isPlatformCommissionKind(row.kind) || isCommissionAdjustment(row)) {
         bucketFor(row.currency).platformCommission += Number(row.amount ?? 0);
         continue;
       }
+      // Partial refund supplier adjustments are already reflected in remaining Collected.
+      if (isSupplierRefundAdjustment(row)) continue;
       bucketFor(row.currency).ledgerAdjustments += Number(row.amount ?? 0);
     }
     for (const row of earningsRows) {
@@ -1013,6 +1030,7 @@ serve(async (req) => {
 
     return json({
       byCurrency,
+      missingAmountPaidCount,
       truncated:
         bookingRows.length >= FETCH_CAP || ledgerRows.length >= FETCH_CAP || earningsRows.length >= FETCH_CAP,
     });

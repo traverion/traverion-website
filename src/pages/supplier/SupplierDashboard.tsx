@@ -64,11 +64,16 @@ import { formatBookingDateDisplay } from '../../lib/booking-flow';
 import { PARTNER_INBOX_MESSAGE_FETCH_CAP } from '../../lib/partner-inbox-cap';
 import { parseListingExtras, materializedBookingOptions } from '../../types/listingExtras';
 import {
+  displayFulfillmentFromPurchase,
   displayListingTitleFromPurchase,
   displayOptionLabelFromPurchase,
   partnerOpsDepartureDisplay,
   isPurchaseSnapshot,
 } from '../../lib/purchase-snapshot';
+import {
+  purchasePickupIsDeferred,
+  travelerPickupAddressFromRecord,
+} from '../../lib/pickup-area';
 
 type AttentionTone = 'danger' | 'warn' | 'info';
 
@@ -1121,7 +1126,7 @@ export default function SupplierDashboard() {
                   );
               // Phase 1742: Today Meet line honors Pickup planner overrides (Bookings parity).
               const listing = listingsById[b.listing_id];
-              const meetingPoint =
+              const pickupCopy =
                 deskFamily === 'tour'
                   ? resolvePartnerPickupCopy({
                       purchaseSnapshot: b.purchase_snapshot,
@@ -1134,7 +1139,22 @@ export default function SupplierDashboard() {
                         : materializedBookingOptions(
                             parseListingExtras(listing?.listingExtras as unknown).bookingOptions
                           ),
-                    }).meetingPoint
+                    })
+                  : null;
+              const travelerPickup =
+                deskFamily === 'tour'
+                  ? travelerPickupAddressFromRecord({
+                      snapshot: b.purchase_snapshot,
+                      specialRequests: b.special_requests,
+                    }).trim()
+                  : '';
+              const meetingPoint =
+                deskFamily === 'tour'
+                  ? travelerPickup ||
+                    (purchasePickupIsDeferred(b.purchase_snapshot) &&
+                    displayFulfillmentFromPurchase(b.purchase_snapshot) === 'pickup'
+                      ? 'Pickup location to be confirmed.'
+                      : pickupCopy?.meetingPoint || '')
                   : isRental
                     ? (rentalSnap?.pickupAddress ?? '').trim()
                     : '';

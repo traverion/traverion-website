@@ -42,6 +42,13 @@ export function bookingConfirmationPhase(
 ): BookingConfirmationPhase {
   if (bookingIsCancelledTrip(b)) return 'cancelled';
   if (isPaidPaymentStatus(b.payment_status)) return 'confirmed';
+  // Compensation refund keeps a confirmed reservation. Payment is refunded separately.
+  if (
+    normalizePaymentStatus(b.payment_status) === 'refunded' &&
+    String(b.status ?? '').trim().toLowerCase() !== 'cancelled'
+  ) {
+    return 'confirmed';
+  }
 
   const pay = normalizePaymentStatus(b.payment_status);
   // Request-to-Book: authorized is not confirmed. Host accepted → capture still settling.

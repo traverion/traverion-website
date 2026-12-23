@@ -60,7 +60,7 @@ describe('Mission 04: rental booking ops UI (no handover)', () => {
     expect(card).toContain('Message guest');
     expect(card).toContain('summary-label">Collection');
     expect(card).toContain('summary-label">Return');
-    expect(card).toContain('Guest paid');
+    expect(card).toContain('Original amount paid');
     expect(card).not.toContain('handoverLabel');
     expect(card).not.toContain('Awaiting collection');
 

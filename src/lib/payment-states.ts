@@ -20,6 +20,8 @@ export type MoneyBookingRow = {
   status?: string | null;
   payment_status?: string | null;
   amount_paid?: number | string | null;
+  original_amount_paid?: number | string | null;
+  refunded_amount?: number | string | null;
   checkout_session_id?: string | null;
   currency?: string | null;
   refund_choice?: string | null;

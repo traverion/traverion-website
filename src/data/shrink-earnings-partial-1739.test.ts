@@ -19,7 +19,7 @@ describe('Phase 1739: shrink booking_earnings on Stripe partial refund', () => {
       resolve(__dirname, '../../supabase/functions/stripe-webhook/index.ts'),
       'utf8'
     );
-    expect(src).toContain('Phase 1739');
+    expect(src).toContain('Original capture and commission rows stay unchanged');
     expect(src).toContain("rpc('shrink_paid_booking_earnings'");
     expect(src).toContain('p_remaining: remainingPaid');
   });

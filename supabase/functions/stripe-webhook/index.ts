@@ -542,13 +542,15 @@ serve(async (req) => {
           guest_name?: string | null;
           booking_number?: number | null;
           amount_paid?: number | null;
+          original_amount_paid?: number | null;
+          refunded_amount?: number | null;
           currency?: string | null;
           status?: string | null;
           refund_choice?: string | null;
         } | null = null;
         // Phase 1758: include payment_intent_id so meta fallback can refuse a live PI mismatch.
         const refundBookingSelect =
-          'id, payment_status, payment_intent_id, status, refund_choice, listing_id, booking_date, check_out, guests, guest_email, guest_name, booking_number, amount_paid, currency';
+          'id, payment_status, payment_intent_id, status, refund_choice, listing_id, booking_date, check_out, guests, guest_email, guest_name, booking_number, amount_paid, original_amount_paid, refunded_amount, currency';
         const byPi = await admin
           .from('bookings')
           .select(refundBookingSelect)
@@ -591,10 +593,18 @@ serve(async (req) => {
         const refundAmount = amountToMajor(charge.amount_refunded ?? charge.amount ?? null);
         const currency = (charge.currency ?? 'eur').toUpperCase();
         const fullyRefunded = isStripeChargeFullyRefunded(charge);
-        const latestRefundId =
+        let latestRefundId =
           Array.isArray(charge.refunds?.data) && charge.refunds.data[0]?.id
             ? String(charge.refunds.data[0].id)
             : null;
+        if (!latestRefundId && charge.id) {
+          try {
+            const listed = await stripe.refunds.list({ charge: charge.id, limit: 1 });
+            latestRefundId = listed.data[0]?.id ?? null;
+          } catch {
+            latestRefundId = null;
+          }
+        }
 
         // B2B.9.1: already-refunded retries must still reverse earnings / close instructions.
         if (
@@ -703,19 +713,70 @@ serve(async (req) => {
           const cancelledRefundDue =
             bookingStatus === 'cancelled' && refundChoice !== 'no_refund';
           if (remainingPaid != null) {
+            const originalPaid =
+              typeof (booking as { original_amount_paid?: number | null }).original_amount_paid === 'number'
+                ? Number((booking as { original_amount_paid?: number | null }).original_amount_paid)
+                : typeof booking.amount_paid === 'number'
+                  ? booking.amount_paid
+                  : remainingPaid;
+            const refundedSoFar = Math.round((originalPaid - remainingPaid) * 100) / 100;
             const { error: partialAmtErr } = await admin
               .from('bookings')
-              .update({ amount_paid: remainingPaid })
+              .update({
+                amount_paid: remainingPaid,
+                refunded_amount: refundedSoFar > 0 ? refundedSoFar : 0,
+              })
               .eq('id', booking.id)
               .eq('payment_status', 'paid');
             if (partialAmtErr) throw new Error(partialAmtErr.message);
-            // Phase 1739: Ledger booking_earnings must mirror shrunk Collected (active paid only).
+            // Append one adjustment per Stripe refund. Original capture and commission rows stay unchanged.
             if (!cancelledRefundDue) {
-              const { error: shrinkEarnErr } = await admin.rpc('shrink_paid_booking_earnings', {
-                p_booking_id: booking.id,
-                p_remaining: remainingPaid,
-              });
-              if (shrinkEarnErr) throw new Error(shrinkEarnErr.message);
+              let refunds: { id: string; amount: number; created: number }[] = [];
+              try {
+                const listed = await stripe.refunds.list({ charge: charge.id, limit: 20 });
+                refunds = (listed.data ?? [])
+                  .filter((row) => row.status === 'succeeded' || row.status === 'pending')
+                  .map((row) => ({ id: row.id, amount: row.amount ?? 0, created: row.created ?? 0 }))
+                  .sort((a, b) => a.created - b.created);
+              } catch {
+                refunds = latestRefundId ? [{ id: latestRefundId, amount: 0, created: 0 }] : [];
+              }
+              const { data: existingAdj } = await admin
+                .from('supplier_ledger_entries')
+                .select('source_id')
+                .eq('booking_id', booking.id)
+                .eq('kind', 'adjustment');
+              const recorded = new Set(
+                (existingAdj ?? [])
+                  .map((row) => String(row.source_id ?? ''))
+                  .filter((source) => source.endsWith(':supplier'))
+                  .map((source) => source.split(':')[1] ?? '')
+              );
+              const originalMinor = Math.round(Number(originalPaid) * 100);
+              let refundedMinor = 0;
+              const pending = refunds.filter((row) => !recorded.has(row.id));
+              if (pending.length === 0) {
+                const { error: shrinkEarnErr } = await admin.rpc('shrink_paid_booking_earnings', {
+                  p_booking_id: booking.id,
+                  p_remaining: remainingPaid,
+                  p_refund_ref: latestRefundId,
+                  p_payment_intent_id: paymentIntentId,
+                });
+                if (shrinkEarnErr) throw new Error(shrinkEarnErr.message);
+              } else {
+                for (const refund of refunds) {
+                  refundedMinor += refund.amount;
+                  if (recorded.has(refund.id)) continue;
+                  const remainingMajor = Math.max(0, originalMinor - refundedMinor) / 100;
+                  const { error: shrinkEarnErr } = await admin.rpc('shrink_paid_booking_earnings', {
+                    p_booking_id: booking.id,
+                    p_remaining: remainingMajor,
+                    p_refund_ref: refund.id,
+                    p_payment_intent_id: paymentIntentId,
+                  });
+                  if (shrinkEarnErr) throw new Error(shrinkEarnErr.message);
+                }
+              }
             }
           }
           await admin.from('booking_payment_events').insert({
@@ -884,14 +945,31 @@ serve(async (req) => {
           });
         }
 
-        // Phase 1737: after Phase 1735 partials shrink amount_paid to remaining,
-        // restore gross collected (cumulative Stripe refunded = charge.amount on
-        // full refund) so Trips/Bookings do not show an understated Refunded figure.
-        const fullRefundUpdate: { payment_status: string; amount_paid?: number } = {
+        // Full refund keeps original_amount_paid immutable. amount_paid becomes
+        // net collected (zero). refunded_amount is the cumulative Stripe refund.
+        const originalPaid =
+          typeof (booking as { original_amount_paid?: number | null }).original_amount_paid === 'number'
+            ? Number((booking as { original_amount_paid?: number | null }).original_amount_paid)
+            : typeof refundAmount === 'number' && Number.isFinite(refundAmount)
+              ? refundAmount
+              : booking.amount_paid;
+        const fullRefundUpdate: {
+          payment_status: string;
+          amount_paid: number;
+          refunded_amount: number;
+          original_amount_paid?: number;
+        } = {
           payment_status: 'refunded',
+          amount_paid: 0,
+          refunded_amount:
+            typeof originalPaid === 'number' && Number.isFinite(originalPaid) ? originalPaid : 0,
         };
-        if (typeof refundAmount === 'number' && Number.isFinite(refundAmount) && refundAmount > 0) {
-          fullRefundUpdate.amount_paid = refundAmount;
+        if (
+          (booking as { original_amount_paid?: number | null }).original_amount_paid == null &&
+          typeof originalPaid === 'number' &&
+          Number.isFinite(originalPaid)
+        ) {
+          fullRefundUpdate.original_amount_paid = originalPaid;
         }
         const { data: refundedRows, error: refundErr } = await admin
           .from('bookings')
@@ -913,7 +991,8 @@ serve(async (req) => {
           }
         }
 
-        // Occupancy releases via payment_status=refunded (paid+holds rules). Do not mutate .booked.
+        // A full compensation refund does not cancel the reservation or release seats.
+        // Inventory releases only when the booking status is cancelled.
         // Always reverse earnings even when a concurrent event already flipped status
         // (idempotent RPC) so retries after partial failure cannot strand the ledger.
         const { error: reverseErr } = await admin.rpc('reverse_paid_booking_earnings', {

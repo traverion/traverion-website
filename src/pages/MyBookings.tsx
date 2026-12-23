@@ -1086,9 +1086,23 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       specialRequests: b.special_requests,
                     })
                   : '';
+              const pickupDeferred =
+                tripFulfillment === 'pickup' &&
+                !chosenPickup &&
+                Boolean(
+                  b.purchase_snapshot &&
+                    typeof b.purchase_snapshot === 'object' &&
+                    (b.purchase_snapshot as { travelerPickupDeferred?: unknown }).travelerPickupDeferred === true
+                );
               const tripPlaceHeading =
-                tripFulfillment === 'pickup' ? (chosenPickup ? 'Pickup location' : 'Pickup area') : 'Meeting point';
-              const tripPlaceValue = chosenPickup || tripMeeting;
+                tripFulfillment === 'pickup'
+                  ? pickupDeferred || chosenPickup
+                    ? 'Pickup location'
+                    : 'Pickup area'
+                  : 'Meeting point';
+              const tripPlaceValue = pickupDeferred
+                ? 'Pickup location to be confirmed.'
+                : chosenPickup || tripMeeting;
               const tripLogistics = optionLogisticsLines({
                 ...readOptionLogistics(b.purchase_snapshot),
                 fulfillment: tripFulfillment,
@@ -1107,6 +1121,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 !b.pickup_time;
               const thumb = ops?.image ?? null;
               const placeLine = (() => {
+                if (pickupDeferred) return 'Pickup location to be confirmed.';
                 if (rentalSnap?.pickupAddress?.trim()) return rentalSnap.pickupAddress.trim();
                 const snapAddr = displayCheckInAddressFromPurchase(
                   b.purchase_snapshot,
@@ -1115,7 +1130,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 if (snapAddr) return snapAddr;
                 return (ops?.city || ops?.destination || '').trim() || null;
               })();
-              const placeLabel = rentalSnap?.pickupAddress?.trim()
+              const placeLabel = pickupDeferred
+                ? 'Pickup location'
+                : rentalSnap?.pickupAddress?.trim()
                 ? 'Collection'
                 : displayCheckInAddressFromPurchase(
                       b.purchase_snapshot,
@@ -1150,7 +1167,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 if (!stay) return '';
                 const stayNights = nightsOccupiedByStay(stay.checkIn, stay.checkOut).length;
                 const n = stayPaidAdjacentNightCount({
-                  amountPaid: b.amount_paid,
+                  amountPaid: b.original_amount_paid ?? b.amount_paid,
                   nightlyAmount: b.nightly_amount,
                   cleaningFee: b.cleaning_fee,
                   paymentCollected: bookingPaymentWasCollected(b.payment_status),
@@ -1233,9 +1250,17 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         </p>
                       </div>
                       <div className="tv-trip-card__aside">
-                        {b.amount_paid != null &&
-                        Number(b.amount_paid) > 0 &&
-                        bookingPaymentWasCollected(b.payment_status) ? (
+                        {(b.payment_status ?? '').toLowerCase() === 'refunded' &&
+                        Number(b.original_amount_paid ?? b.refunded_amount ?? 0) > 0 ? (
+                          <p className="tv-trip-card__price">
+                            {formatMoney(Number(b.original_amount_paid ?? b.refunded_amount), b.currency)}
+                            {showStripeTestAmountBadge(b.checkout_session_id) ? (
+                              <span className="tv-trip-card__test">{STRIPE_TEST_AMOUNT_BADGE}</span>
+                            ) : null}
+                          </p>
+                        ) : b.amount_paid != null &&
+                          Number(b.amount_paid) > 0 &&
+                          bookingPaymentWasCollected(b.payment_status) ? (
                           <p className="tv-trip-card__price">
                             {formatMoney(Number(b.amount_paid), b.currency)}
                             {showStripeTestAmountBadge(b.checkout_session_id) ? (
@@ -1599,7 +1624,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                           <SavedStayPrice
                             snapshot={b.purchase_snapshot}
                             currency={b.currency}
-                            amountPaid={bookingPaymentWasCollected(b.payment_status) ? Number(b.amount_paid) : null}
+                            amountPaid={bookingPaymentWasCollected(b.payment_status) ? Number(b.original_amount_paid ?? b.amount_paid) : null}
                           />
                         </dd>
                       </div>
@@ -1674,6 +1699,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         </dt>
                         <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
                           {tripPlaceValue}
+                          {pickupDeferred ? null : (
                           <a
                             href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(tripPlaceValue)}`}
                             target="_blank"
@@ -1682,6 +1708,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                           >
                             Directions
                           </a>
+                          )}
                         </dd>
                         {tripLogistics.map((line) => (
                           <dd key={line} className="mt-0.5 text-sm text-ink-muted">{line}</dd>
@@ -2279,9 +2306,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         : TRAVELER_SELF_CANCEL_FULL_REFUND_POLICY;
                     })()}
                   </p>
-                  {cancelConfirm.amount_paid != null && Number(cancelConfirm.amount_paid) > 0 ? (
+                  {Number(cancelConfirm.original_amount_paid ?? cancelConfirm.amount_paid ?? 0) > 0 ? (
                     <p className="mt-2 text-sm font-semibold text-ink">
-                      Refund: {formatMoney(Number(cancelConfirm.amount_paid), cancelConfirm.currency)}
+                      Refund: {formatMoney(Number(cancelConfirm.original_amount_paid ?? cancelConfirm.amount_paid), cancelConfirm.currency)}
                     </p>
                   ) : null}
                 </div>

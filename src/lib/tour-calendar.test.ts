@@ -155,16 +155,16 @@ describe('tour calendar states', () => {
       { status: 'pending', payment_status: 'failed', booking_date: '2026-10-15', guests: 8 },
       { status: 'cancelled', payment_status: 'paid', booking_date: '2026-11-04', guests: 1 },
     ]);
-    expect(paidByDay).toEqual({ '2026-09-11': 1 });
+    expect(paidByDay).toEqual({ '2026-09-11': 1, '2026-10-15': 8 });
     expect(bookingCountsTowardPublicTourSoldOut({ status: 'confirmed', payment_status: 'refunded' })).toBe(
-      false
+      true
     );
     const sold = tourSoldOutDates({
       paidByDay,
       capByDay: new Map([['2026-10-15', 8]]),
       fallbackCapacity: 8,
     });
-    expect(sold.has('2026-10-15')).toBe(false);
+    expect(sold.has('2026-10-15')).toBe(true);
     expect(sold.has('2026-09-11')).toBe(false);
     expect(
       tourSoldOutDates({

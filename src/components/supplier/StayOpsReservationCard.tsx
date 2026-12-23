@@ -227,7 +227,7 @@ export default function StayOpsReservationCard({
               <>
                 <dl className="tour-ops-card__finance">
                   <div>
-                    <dt>Guest paid</dt>
+                    <dt>Original amount paid</dt>
                     <dd className="tabular-nums">{moneyOrPlaceholder(model.guestPaidLabel)}</dd>
                   </div>
                   <div>

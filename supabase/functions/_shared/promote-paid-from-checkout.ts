@@ -1613,6 +1613,11 @@ export async function promotePaidFromCheckoutSession(params: {
     if (snapDirty) purchaseSnapshotForPaid = snapObj;
   }
 
+  if (amountPaid == null || !Number.isFinite(amountPaid) || amountPaid < 0) {
+    await markProcessed('failed', 'checkout paid promotion missing amount');
+    return json({ success: false, error: 'checkout paid promotion missing amount' }, 500);
+  }
+
   // Phase 1513: assert inventory + mark paid in one DB transaction.
   // Phase 1535: p_assert_start_time uses quote-resolved HM when snapshot omitted time.
   const { data: promoteData, error: promoteErr } = await admin.rpc('promote_paid_checkout_booking', {

@@ -270,8 +270,8 @@ export function supplierPaidCancellationBlock(row: {
 }): SupplierPaidCancellationBlock {
   const pay = normalizePaymentStatus(row.payment_status);
   const status = (row.status ?? '').trim().toLowerCase();
-  if (pay === 'refunded') return 'refunded';
   if (status === 'cancelled') return 'cancelled';
+  if (pay === 'refunded') return 'none';
   if (!isPaidPaymentStatus(pay)) return 'unpaid';
   return 'none';
 }
@@ -300,9 +300,7 @@ export function travelerSelfCancelBlock(row: {
   status?: string | null;
   payment_status?: string | null;
 }): TravelerSelfCancelBlock {
-  const pay = normalizePaymentStatus(row.payment_status);
   const status = (row.status ?? '').trim().toLowerCase();
-  if (pay === 'refunded') return 'refunded';
   if (status === 'cancelled') return 'cancelled';
   return 'none';
 }
@@ -339,9 +337,8 @@ export function partnerBookingStatusRewriteBlock(
   },
   nextStatus: string
 ): TravelerSelfCancelBlock {
-  const pay = normalizePaymentStatus(row.payment_status);
-  if (pay === 'refunded') return 'refunded';
   const status = (row.status ?? '').trim().toLowerCase();
   if (status === 'cancelled' && nextStatus.trim().toLowerCase() === 'cancelled') return 'cancelled';
+  if (status === 'cancelled') return 'cancelled';
   return 'none';
 }

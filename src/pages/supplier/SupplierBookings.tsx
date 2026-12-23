@@ -1286,7 +1286,7 @@ export default function SupplierBookings({
         setExpandedEarningsState('missing');
         return;
       }
-      setExpandedGuestPaidLabel(formatSnapshotMinor(snap.remaining_gross_minor, snap.currency));
+      setExpandedGuestPaidLabel(formatSnapshotMinor(snap.gross_minor, snap.currency));
       setExpandedCommissionLabel(formatSnapshotMinor(snap.remaining_commission_minor, snap.currency));
       setExpandedCommissionRateLabel(formatCommissionPercentLabel(snap.commission_bps) || null);
       setExpandedEarningsLabel(formatSnapshotMinor(snap.remaining_supplier_minor, snap.currency));
@@ -2289,7 +2289,7 @@ export default function SupplierBookings({
                     state: commercialState,
                     customerPaid: financeReady
                       ? formatSnapshotMinor(
-                          commercialSnapshot.remaining_gross_minor,
+                          commercialSnapshot.gross_minor,
                           commercialSnapshot.currency
                         )
                       : customerBookingTotal(booking),
@@ -2525,7 +2525,7 @@ export default function SupplierBookings({
                     state: commercialState,
                     customerPaid: financeReady
                       ? formatSnapshotMinor(
-                          commercialSnapshot.remaining_gross_minor,
+                          commercialSnapshot.gross_minor,
                           commercialSnapshot.currency
                         )
                       : customerBookingTotal(booking),
@@ -2807,7 +2807,7 @@ export default function SupplierBookings({
                     state: commercialState,
                     customerPaid: financeReady
                       ? formatSnapshotMinor(
-                          commercialSnapshot.remaining_gross_minor,
+                          commercialSnapshot.gross_minor,
                           commercialSnapshot.currency
                         )
                       : customerBookingTotal(booking),

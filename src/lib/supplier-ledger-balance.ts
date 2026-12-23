@@ -10,7 +10,23 @@
 export type LedgerAmountRow = {
   kind: string;
   amount: number | string;
+  source_id?: string | null;
+  reason?: string | null;
 };
+
+/** Partial-refund supplier adjustment. Collected already dropped, so Available must not subtract it again. */
+export function isSupplierRefundAdjustment(row: LedgerAmountRow): boolean {
+  const source = String(row.source_id ?? '');
+  return row.kind.trim().toLowerCase() === 'adjustment' && source.endsWith(':supplier');
+}
+
+/** Partial-refund or full-refund commission adjustment. */
+export function isCommissionAdjustment(row: LedgerAmountRow): boolean {
+  const source = String(row.source_id ?? '');
+  const kind = row.kind.trim().toLowerCase();
+  if (kind !== 'adjustment') return false;
+  return source.endsWith(':commission') || source.endsWith(':commission_rev');
+}
 
 /** Journal rows that mirror Collected (paid booking or its full reversal). */
 export function isCollectedEarningKind(kind: string): boolean {
@@ -49,12 +65,23 @@ export function ledgerNetTotal(rows: LedgerAmountRow[]): number {
 export function ledgerAdjustmentTotal(rows: LedgerAmountRow[]): number {
   return rows
     .filter((row) => isSupplierAdjustmentKind(row.kind))
+    .filter((row) => !isSupplierRefundAdjustment(row) && !isCommissionAdjustment(row))
     .reduce((sum, row) => sum + Number(row.amount), 0);
 }
 
 export function ledgerPlatformCommissionTotal(rows: LedgerAmountRow[]): number {
   return rows
-    .filter((row) => isPlatformCommissionKind(row.kind))
+    .filter((row) => isPlatformCommissionKind(row.kind) || isCommissionAdjustment(row))
+    .reduce((sum, row) => sum + Number(row.amount), 0);
+}
+
+/** Running supplier entitlement: original earnings + refund adjustments + full reversals. */
+export function ledgerSupplierEntitlementTotal(rows: LedgerAmountRow[]): number {
+  return rows
+    .filter((row) => {
+      const kind = row.kind.trim().toLowerCase();
+      return kind === 'booking_earnings' || kind === 'refund' || isSupplierRefundAdjustment(row);
+    })
     .reduce((sum, row) => sum + Number(row.amount), 0);
 }
 

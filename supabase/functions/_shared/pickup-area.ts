@@ -23,6 +23,13 @@ export const PICKUP_AREA_MISSING_MESSAGE =
 
 export const PICKUP_CHOOSE_SUGGESTION_MESSAGE = 'Choose a pickup location from the suggestions.';
 
+export const PICKUP_LOCATION_TO_BE_CONFIRMED = 'Pickup location to be confirmed.';
+
+export function purchasePickupIsDeferred(snapshot: unknown): boolean {
+  if (!snapshot || typeof snapshot !== 'object') return false;
+  return (snapshot as { travelerPickupDeferred?: unknown }).travelerPickupDeferred === true;
+}
+
 export function haversineKm(a: GeoPoint, b: GeoPoint): number {
   const R = 6371;
   const rad = (deg: number) => (deg * Math.PI) / 180;

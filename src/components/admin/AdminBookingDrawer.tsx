@@ -74,6 +74,9 @@ type Detail = {
       gross_minor?: number;
       commission_minor?: number;
       supplier_minor?: number;
+      remaining_commission_minor?: number;
+      remaining_supplier_minor?: number;
+      remaining_gross_minor?: number;
       currency?: string;
       commission_bps?: number;
     } | null;
@@ -88,6 +91,7 @@ type Detail = {
     holds?: Array<{ id: string; reason_code: string; active: boolean; created_at: string; released_at: string | null }>;
     disputes?: Array<{ id: string; event_type: string; status: string; stripe_event_id?: string; created_at: string }>;
     payout_period?: { status?: string; period_key?: string } | null;
+    earning_item?: { amount_minor?: number } | null;
   };
 };
 
@@ -202,12 +206,19 @@ export default function AdminBookingDrawer({
         isStripeTestCheckoutSession(booking.checkout_session_id) || appStripeIsTestMode() ? 'test/' : ''
       }payments/${encodeURIComponent(booking.payment_intent_id)}`
     : null;
-  const mapQuery = pickupAddress || meeting;
-  const mapHref = isPurchaseSnapshot(snapshot) && Number.isFinite(snapshot.travelerPickupLat) && Number.isFinite(snapshot.travelerPickupLng)
-    ? `https://www.google.com/maps/search/?api=1&query=${snapshot.travelerPickupLat},${snapshot.travelerPickupLng}`
-    : mapQuery
-      ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`
-      : null;
+  const pickupDeferred =
+    !pickupAddress &&
+    snapshot &&
+    typeof snapshot === 'object' &&
+    (snapshot as { travelerPickupDeferred?: unknown }).travelerPickupDeferred === true;
+  const mapQuery = pickupDeferred ? '' : pickupAddress || meeting;
+  const mapHref = pickupDeferred
+    ? null
+    : isPurchaseSnapshot(snapshot) && Number.isFinite(snapshot.travelerPickupLat) && Number.isFinite(snapshot.travelerPickupLng)
+      ? `https://www.google.com/maps/search/?api=1&query=${snapshot.travelerPickupLat},${snapshot.travelerPickupLng}`
+      : mapQuery
+        ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}`
+        : null;
 
   const openRefund = (kind: 'full' | 'partial') => {
     setRefundKind(kind);
@@ -336,8 +347,11 @@ export default function AdminBookingDrawer({
                   <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">{showPickup ? 'Pickup' : 'Meeting point'}</h3>
                   <div className="mt-2 space-y-1">
                     {showPickup && pickupAddress ? <p>{pickupAddress}</p> : null}
+                    {showPickup && !pickupAddress && snapshot && typeof snapshot === 'object' && (snapshot as { travelerPickupDeferred?: unknown }).travelerPickupDeferred === true ? (
+                      <p>Pickup location to be confirmed.</p>
+                    ) : null}
                     {!showPickup && meeting ? <p>{meeting}</p> : null}
-                    {showPickup && meeting && meeting !== pickupAddress ? <p className="text-[#52525b]">Meeting note: {meeting}</p> : null}
+                    {showPickup && pickupAddress && meeting && meeting !== pickupAddress ? <p className="text-[#52525b]">Meeting note: {meeting}</p> : null}
                     {pickupInstructions ? <p className="text-[#52525b]">{pickupInstructions}</p> : null}
                     {booking.pickup_time ? <p>Pickup time {booking.pickup_time}</p> : null}
                     {mapHref ? <a className="font-semibold text-[#073b83]" href={mapHref} target="_blank" rel="noreferrer">Open map</a> : null}
@@ -349,12 +363,17 @@ export default function AdminBookingDrawer({
                 <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">Payment</h3>
                 <p className="mt-2 text-[12px] leading-relaxed text-[#52525b]">{adminPaymentExplanation(booking)}</p>
                 <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                  <div><dt className="text-[11px] text-[#71717a]">Original gross</dt><dd>{moneyMinor(snap?.gross_minor, snap?.currency || currency)}</dd></div>
                   <div><dt className="text-[11px] text-[#71717a]">Customer total</dt><dd>{total != null ? formatMoney(total, currency) : 'Not on file'}</dd></div>
                   <div><dt className="text-[11px] text-[#71717a]">Payment status</dt><dd>{payLabel}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Collected</dt><dd>{paid ? formatMoney(Number(booking.amount_paid ?? 0), currency) : 'Not collected'}</dd></div>
+                  <div><dt className="text-[11px] text-[#71717a]">Original amount paid</dt><dd>{booking.original_amount_paid != null ? formatMoney(Number(booking.original_amount_paid), currency) : booking.amount_paid != null && paid ? formatMoney(Number(booking.amount_paid), currency) : 'Not on file'}</dd></div>
+                  <div><dt className="text-[11px] text-[#71717a]">Refunded</dt><dd>{formatMoney(Number(booking.refunded_amount ?? 0), currency)}</dd></div>
+                  <div><dt className="text-[11px] text-[#71717a]">Net collected</dt><dd>{paid || (booking.payment_status ?? '').toLowerCase() === 'refunded' ? formatMoney(Number(booking.amount_paid ?? 0), currency) : 'Not collected'}</dd></div>
                   <div><dt className="text-[11px] text-[#71717a]">Still refundable</dt><dd>{remaining != null ? formatMoney(remaining, currency) : 'Not on file'}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Supplier earnings</dt><dd>{moneyMinor(snap?.supplier_minor, snap?.currency || currency)}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Traverion commission</dt><dd>{moneyMinor(snap?.commission_minor, snap?.currency || currency)}</dd></div>
+                  <div><dt className="text-[11px] text-[#71717a]">Original commission</dt><dd>{moneyMinor(snap?.commission_minor, snap?.currency || currency)}</dd></div>
+                  <div><dt className="text-[11px] text-[#71717a]">Remaining commission</dt><dd>{moneyMinor(snap?.remaining_commission_minor, snap?.currency || currency)}</dd></div>
+                  <div><dt className="text-[11px] text-[#71717a]">Original supplier earnings</dt><dd>{moneyMinor(snap?.supplier_minor, snap?.currency || currency)}</dd></div>
+                  <div><dt className="text-[11px] text-[#71717a]">Remaining supplier payable</dt><dd>{moneyMinor(snap?.remaining_supplier_minor ?? detail.investigation?.earning_item?.amount_minor, snap?.currency || currency)}</dd></div>
                   <div><dt className="text-[11px] text-[#71717a]">Payment method</dt><dd>Not stored</dd></div>
                   <div><dt className="text-[11px] text-[#71717a]">Payout period</dt><dd>{detail.investigation?.payout_period?.period_key || 'Not assigned'}</dd></div>
                 </dl>

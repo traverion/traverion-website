@@ -235,7 +235,10 @@ function confirmedPaidMailFacts(row: {
       : '';
     push('Participants', breakdown);
     const fulfillment = text('fulfillment');
-    if (fulfillment === 'pickup') push('Pickup', text('travelerPickupAddress'));
+    if (fulfillment === 'pickup') {
+      const deferred = snap?.travelerPickupDeferred === true && !text('travelerPickupAddress');
+      push('Pickup', deferred ? 'Pickup location to be confirmed.' : text('travelerPickupAddress'));
+    }
     else if (fulfillment === 'meeting_point') push('Meeting point', text('meetingPoint'));
   }
   push('Cancellation', text('cancellationPolicy') || text('cancellationLabel'));
@@ -675,7 +678,7 @@ const handler = async (req: Request): Promise<Response> => {
       const { data: bookingRowRaw } = await admin
         .from('bookings')
         .select(
-          'status, payment_status, guest_email, guest_user_id, amount_paid, total_amount, currency, guest_name, booking_date, check_out, nights, guests, guest_breakdown, booking_number, public_reference, purchase_snapshot, listing_id, paid_at, payment_intent_id, refund_choice, special_requests'
+          'status, payment_status, guest_email, guest_user_id, amount_paid, original_amount_paid, refunded_amount, total_amount, currency, guest_name, booking_date, check_out, nights, guests, guest_breakdown, booking_number, public_reference, purchase_snapshot, listing_id, paid_at, payment_intent_id, refund_choice, special_requests'
         )
         .eq('id', bookingId)
         .maybeSingle();

@@ -787,12 +787,19 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
     : stayCheckOut
       ? participantsValue
       : participantsValue;
+  const pickupDeferred =
+    !isRentalBooking &&
+    !stayCheckOut &&
+    Boolean(purchaseSnap?.travelerPickupDeferred) &&
+    !(arrival?.value ?? '').trim();
   const locationAddress = isRentalBooking
     ? (rentalSnap?.pickupAddress ?? '').trim()
     : stayCheckOut
       ? (meetingPoint || '').trim()
-      : (arrival?.value ?? '').trim();
-  const locationDirectionsHref = locationAddress
+      : pickupDeferred
+        ? 'Pickup location to be confirmed.'
+        : (arrival?.value ?? '').trim();
+  const locationDirectionsHref = locationAddress && !pickupDeferred
     ? confirmationMapHref(
         locationAddress,
         isRentalBooking
@@ -820,6 +827,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
   const hasTourPickupMap =
     !isRentalBooking &&
     !stayCheckOut &&
+    !pickupDeferred &&
     pickupMapLat != null &&
     pickupMapLng != null;
   const locationInstructions = [
@@ -1078,7 +1086,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
                     <div className="min-w-0 flex-1">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
-                        Location & directions
+                        {pickupDeferred ? 'Pickup location' : 'Location & directions'}
                       </p>
                       {locationAddress ? (
                         <p
@@ -1186,14 +1194,14 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
 
               <aside className="mt-4 min-w-0 space-y-3 lg:mt-0 lg:sticky lg:top-4 lg:self-start">
               <div className="tv-checkout-panel p-4 sm:p-5">
-              {collected && booking.amount_paid != null && (
+              {collected && (booking.original_amount_paid != null || booking.amount_paid != null) && (
                 <div className="border-b border-black/[0.08] pb-3.5">
                   <div className="flex flex-wrap items-end justify-between gap-3">
                     <div className="min-w-0">
                       <SavedStayPrice
                         snapshot={booking.purchase_snapshot}
                         currency={booking.currency}
-                        amountPaid={Number(booking.amount_paid)}
+                        amountPaid={Number(booking.original_amount_paid ?? booking.amount_paid)}
                         totalLabel="Booked total"
                       />
                       {paidNightlyBreakdown && !readStayBookingPrice(booking.purchase_snapshot) ? (
@@ -1206,11 +1214,11 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                         </p>
                       ) : null}
                       <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
-                        {cancelled ? payLabel : 'Amount paid'}
+                        {cancelled ? payLabel : 'Original amount paid'}
                       </p>
                       {/* Phase 1861: money + TEST as siblings with an explicit space (avoid “€89TEST”). */}
                       <p className="mt-1 flex flex-wrap items-baseline gap-x-2 font-sans text-2xl font-bold tabular-nums text-ink">
-                        <span>{formatMoney(Number(booking.amount_paid), booking.currency)}</span>
+                        <span>{formatMoney(Number(booking.original_amount_paid ?? booking.amount_paid), booking.currency)}</span>
                         {showStripeTestAmountBadge(booking.checkout_session_id) ? (
                           <span className="text-sm font-semibold text-amber-800">
                             {' '}
@@ -1221,6 +1229,12 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                     </div>
                     <p className="text-[13px] font-semibold text-ink">{payLabel}</p>
                   </div>
+                  {Number(booking.refunded_amount ?? 0) > 0 ? (
+                    <p className="mt-2 text-[13px] leading-snug text-ink-muted">
+                      Refunded {formatMoney(Number(booking.refunded_amount), booking.currency)}. Net collected{' '}
+                      {formatMoney(Number(booking.amount_paid ?? 0), booking.currency)}.
+                    </p>
+                  ) : null}
                   {depositDisclosure ? (
                     <p className="mt-2 text-[13px] leading-snug text-ink-muted">{depositDisclosure}</p>
                   ) : null}

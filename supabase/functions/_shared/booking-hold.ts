@@ -17,7 +17,7 @@ export type InventoryHoldRow = {
 export function bookingOccupiesInventory(row: InventoryHoldRow, nowMs: number = Date.now()): boolean {
   if ((row.status ?? '').trim().toLowerCase() === 'cancelled') return false;
   const pay = (row.payment_status ?? 'pending').trim().toLowerCase();
-  if (pay === 'paid' || pay === 'complete' || pay === 'succeeded') return true;
+  if (pay === 'paid' || pay === 'complete' || pay === 'succeeded' || pay === 'refunded') return true;
   if (pay === 'authorized' || pay === 'pending') {
     if (!row.hold_expires_at) {
       if (pay !== 'authorized') return false;

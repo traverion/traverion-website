@@ -129,6 +129,37 @@ describe('resolveBookingTiedRecipient (Phase 578 arbitrary-recipient fix)', () =
     expect(result).toEqual({ ok: false, error: 'Booking is not paid', status: 409 });
   });
 
+  it('booking_confirmed_paid keeps the original capture after a partial refund shrinks amount_paid', () => {
+    const result = resolveBookingTiedRecipient({
+      kind: 'booking_confirmed_paid',
+      bookingId: REAL_BOOKING_ID,
+      bookingRow: { ...paidRow, amount_paid: 149.5, original_amount_paid: 199.5, refunded_amount: 50 },
+      callerEmail: REAL_GUEST_EMAIL,
+      callerAmount: 1,
+      callerCurrency: 'EUR',
+    });
+    expect(result).toEqual({ ok: true, to: REAL_GUEST_EMAIL, amount: 199.5, currency: 'USD' });
+  });
+
+  it('refund_completed uses refunded_amount when the caller omits the Stripe total', () => {
+    const result = resolveBookingTiedRecipient({
+      kind: 'refund_completed',
+      bookingId: REAL_BOOKING_ID,
+      bookingRow: {
+        guest_email: REAL_GUEST_EMAIL,
+        payment_status: 'refunded',
+        amount_paid: 0,
+        original_amount_paid: 199.5,
+        refunded_amount: 199.5,
+        currency: 'eur',
+      },
+      callerEmail: REAL_GUEST_EMAIL,
+      callerAmount: undefined,
+      callerCurrency: 'EUR',
+    });
+    expect(result).toEqual({ ok: true, to: REAL_GUEST_EMAIL, amount: 199.5, currency: 'EUR' });
+  });
+
   it('booking_confirmed_paid happy path: re-derives recipient, amount, and currency from the real booking', () => {
     const result = resolveBookingTiedRecipient({
       kind: 'booking_confirmed_paid',

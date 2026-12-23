@@ -22,6 +22,7 @@ type CurrencyBucket = {
 type FinanceSummaryPayload = {
   byCurrency: Record<string, CurrencyBucket>;
   truncated: boolean;
+  missingAmountPaidCount?: number;
 };
 
 type RecordPayoutPayload = { ok: true; id: string };
@@ -327,6 +328,12 @@ export default function AdminFinancePanel() {
       {error ? (
         <NoticeCallout title="Could not load finance summary" tone="danger">
           {error}
+        </NoticeCallout>
+      ) : null}
+
+      {!loading && !error && (data?.missingAmountPaidCount ?? 0) > 0 ? (
+        <NoticeCallout title="Paid bookings missing amount paid" tone="warn">
+          {data?.missingAmountPaidCount} paid booking{data?.missingAmountPaidCount === 1 ? '' : 's'} have no amount paid on file. Those rows are excluded from Collected. Amounts are not estimated.
         </NoticeCallout>
       ) : null}
 

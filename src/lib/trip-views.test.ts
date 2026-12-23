@@ -36,23 +36,23 @@ describe('trip list views', () => {
     const refunded = { status: 'confirmed', payment_status: 'refunded', booking_date: '2026-09-05' };
     const nowMs = Date.parse(`${today}T12:00:00.000Z`);
     expect(travelerTripIsLive(refundDue)).toBe(false);
-    expect(travelerTripIsLive(refunded)).toBe(false);
+    expect(travelerTripIsLive(refunded)).toBe(true);
     expect(bookingAppearsInTravelerTrips(refundDue, nowMs)).toBe(true);
     expect(bookingAppearsInTravelerTrips(refunded, nowMs)).toBe(true);
     const failedConfirmed = { status: 'confirmed', payment_status: 'failed', booking_date: '2026-10-10' };
     expect(bookingAppearsInTravelerTrips(failedConfirmed, nowMs)).toBe(false);
   });
 
-  it('keeps refunded bookings out of Upcoming even if status is not cancelled', () => {
+  it('keeps a compensation-refunded reservation in Upcoming until it is cancelled', () => {
     const refundedStay = {
       status: 'confirmed',
       payment_status: 'refunded',
       booking_date: '2026-10-10',
     };
-    expect(bookingIsCancelledTrip(refundedStay)).toBe(true);
-    expect(bookingMatchesTripView(refundedStay, 'upcoming', today)).toBe(false);
-    expect(bookingMatchesTripView(refundedStay, 'cancelled', today)).toBe(true);
-    expect(travelerTripIsLive(refundedStay)).toBe(false);
+    expect(bookingIsCancelledTrip(refundedStay)).toBe(false);
+    expect(bookingMatchesTripView(refundedStay, 'upcoming', today)).toBe(true);
+    expect(bookingMatchesTripView(refundedStay, 'cancelled', today)).toBe(false);
+    expect(travelerTripIsLive(refundedStay)).toBe(true);
     expect(partnerBookingIsUnpaidCheckout(refundedStay)).toBe(false);
     expect(partnerBookingIsUnpaidCheckout({ status: 'pending', payment_status: 'pending' })).toBe(true);
     expect(partnerBookingIsUnpaidCheckout({ status: 'cancelled', payment_status: 'pending' })).toBe(false);
@@ -142,10 +142,10 @@ describe('trip list views', () => {
     expect(partnerBookingIsLiveTrip({ payment_status: 'paid' })).toBe(true);
   });
 
-  it('does not treat refunded, cancelled, or unpaid checkouts as partner operating work', () => {
+  it('keeps a compensation-refunded reservation as partner operating work until cancelled', () => {
     expect(
       partnerBookingIsOperatingTrip({ status: 'confirmed', payment_status: 'refunded' })
-    ).toBe(false);
+    ).toBe(true);
     expect(
       partnerBookingIsOperatingTrip({ status: 'cancelled', payment_status: 'paid' })
     ).toBe(false);
@@ -183,14 +183,14 @@ describe('trip list views', () => {
     ).toBe(false);
   });
 
-  it('does not ask the partner to look at cancelled or refunded trips', () => {
+  it('asks the partner to look at a compensation-refunded reservation that is still confirmed', () => {
     expect(
       partnerBookingNeedsLook({
         acknowledged_at: null,
         status: 'confirmed',
         payment_status: 'refunded',
       })
-    ).toBe(false);
+    ).toBe(true);
     expect(
       partnerBookingNeedsLook({
         acknowledged_at: null,
@@ -214,14 +214,14 @@ describe('trip list views', () => {
     ).toBe(false);
   });
 
-  it('does not put refunded bookings on Today or the upcoming strip', () => {
+  it('keeps a compensation-refunded reservation on Today and the upcoming strip until cancelled', () => {
     const refundedToday = {
       status: 'confirmed',
       payment_status: 'refunded',
       booking_date: '2026-10-10',
     };
-    expect(partnerBookingIsTodaySchedule(refundedToday, '2026-10-10')).toBe(false);
-    expect(partnerBookingIsUpcomingSchedule(refundedToday, '2026-09-09')).toBe(false);
+    expect(partnerBookingIsTodaySchedule(refundedToday, '2026-10-10')).toBe(true);
+    expect(partnerBookingIsUpcomingSchedule(refundedToday, '2026-09-09')).toBe(true);
     expect(
       partnerBookingIsTodaySchedule(
         { status: 'confirmed', payment_status: 'paid', booking_date: '2026-09-11' },

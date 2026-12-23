@@ -622,7 +622,7 @@ describe('booking confirmation copy', () => {
     ).toBe('cancelled');
     expect(
       bookingConfirmationPhase({ status: 'confirmed', payment_status: 'refunded', amount_paid: 189 })
-    ).toBe('cancelled');
+    ).toBe('confirmed');
     expect(
       bookingConfirmationPhase({ status: 'confirmed', payment_status: 'paid', amount_paid: 189 })
     ).toBe('confirmed');

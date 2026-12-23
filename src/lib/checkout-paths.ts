@@ -22,6 +22,12 @@ export function appendCheckoutBookingParam(path: string, bookingId: string | und
   return `${path}${path.includes('?') ? '&' : '?'}booking=${encodeURIComponent(id)}`;
 }
 
+const HOSTED_CHECKOUT_ORIGINS = new Set([
+  'https://staging.traverion.com',
+  'https://www.traverion.com',
+  'https://traverion.com',
+]);
+
 const DEFAULT_LOCAL_CHECKOUT_ORIGINS = [
   'http://localhost:5173',
   'http://127.0.0.1:5173',
@@ -84,6 +90,14 @@ export function resolveCheckoutSiteUrl(opts: {
   if (parsed.pathname !== '/' && parsed.pathname !== '') return fallback;
 
   const origin = `${parsed.protocol}//${parsed.host}`;
-  if (allowed.has(origin) || isLoopbackHttpCheckoutOrigin(origin)) return origin;
+  const hostedFallback = fallback.startsWith('https://') && !isLoopbackHttpCheckoutOrigin(fallback);
+  if (hostedFallback && isLoopbackHttpCheckoutOrigin(origin)) return fallback;
+  if (
+    allowed.has(origin) ||
+    HOSTED_CHECKOUT_ORIGINS.has(origin) ||
+    (!hostedFallback && isLoopbackHttpCheckoutOrigin(origin))
+  ) {
+    return origin;
+  }
   return fallback;
 }

@@ -6,7 +6,7 @@ import { bookingOccupiesInventory as checkoutSessionOccupiesInventory, tourCheck
 describe('booking inventory holds', () => {
   const now = Date.parse('2026-09-08T12:00:00.000Z');
 
-  it('treats paid bookings as occupying until cancelled or refunded', () => {
+  it('treats paid and compensation-refunded bookings as occupying until cancelled', () => {
     expect(
       bookingOccupiesInventory({ status: 'confirmed', payment_status: 'paid' }, now)
     ).toBe(true);
@@ -21,23 +21,26 @@ describe('booking inventory holds', () => {
     ).toBe(false);
     expect(
       bookingOccupiesInventory({ status: 'confirmed', payment_status: 'refunded' }, now)
+    ).toBe(true);
+    expect(
+      bookingOccupiesInventory({ status: 'cancelled', payment_status: 'refunded' }, now)
     ).toBe(false);
   });
 
-  it('does not let refunded or failed guests fill tour checkout capacity', () => {
+  it('lets a compensation-refunded reservation keep its seats until cancelled', () => {
     const rows = [
       { id: '5', status: 'confirmed', payment_status: 'paid', booking_date: '2026-09-11', guests: 1 },
       { id: 'refunded', status: 'confirmed', payment_status: 'refunded', booking_date: '2026-10-15', guests: 8 },
       { id: '15', status: 'pending', payment_status: 'failed', booking_date: '2026-10-15', guests: 8 },
       { id: '19', status: 'cancelled', payment_status: 'paid', booking_date: '2026-11-04', guests: 1 },
     ];
-    expect(tourCheckoutOccupiedGuests(rows, '2026-10-15', null, now)).toBe(0);
+    expect(tourCheckoutOccupiedGuests(rows, '2026-10-15', null, now)).toBe(8);
     expect(tourCheckoutOccupiedGuests(rows, '2026-11-04', null, now)).toBe(0);
     expect(tourCheckoutOccupiedGuests(rows, '2026-09-11', null, now)).toBe(1);
     expect(checkoutTourOccupiedGuests(rows, '2026-10-15', null, now)).toBe(
       tourCheckoutOccupiedGuests(rows, '2026-10-15', null, now)
     );
-    expect(partnerTourRemainingSpots(8, tourCheckoutOccupiedGuests(rows, '2026-10-15', null, now))).toBe(8);
+    expect(partnerTourRemainingSpots(8, tourCheckoutOccupiedGuests(rows, '2026-10-15', null, now))).toBe(0);
     expect(partnerTourRemainingSpots(8, tourCheckoutOccupiedGuests(rows, '2026-11-04', null, now))).toBe(8);
     expect(partnerTourRemainingSpots(8, tourCheckoutOccupiedGuests(rows, '2026-09-11', null, now))).toBe(7);
   });
@@ -247,6 +250,6 @@ describe('booking inventory holds', () => {
     ).toBe(false);
     expect(
       bookingOccupiesPublicStayCalendar({ status: 'confirmed', payment_status: 'refunded' }, now)
-    ).toBe(false);
+    ).toBe(true);
   });
 });

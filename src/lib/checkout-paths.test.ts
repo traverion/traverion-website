@@ -57,25 +57,31 @@ describe('resolveCheckoutSiteUrl', () => {
     expect(resolveCheckoutSiteUrl({ publicSiteUrl: `${prod}/` })).toBe(prod);
   });
 
-  it('allows local Vite origins so sandbox checkout returns to localhost', () => {
+  it('keeps hosted checkout on the hosted site when the return origin is loopback', () => {
     expect(
       resolveCheckoutSiteUrl({ publicSiteUrl: prod, returnOrigin: 'http://127.0.0.1:5173' })
-    ).toBe('http://127.0.0.1:5173');
+    ).toBe(prod);
     expect(
-      resolveCheckoutSiteUrl({ publicSiteUrl: prod, returnOrigin: 'http://localhost:5173/' })
-    ).toBe('http://localhost:5173');
+      resolveCheckoutSiteUrl({ publicSiteUrl: prod, returnOrigin: 'http://localhost:5184' })
+    ).toBe(prod);
   });
 
-  it('allows any loopback http port (no hardcoded 5173/5199)', () => {
+  it('allows any loopback http port only for a local sandbox site', () => {
     expect(
       resolveCheckoutSiteUrl({
         publicSiteUrl: 'http://127.0.0.1:5199',
         returnOrigin: 'http://127.0.0.1:5184',
       })
     ).toBe('http://127.0.0.1:5184');
+  });
+
+  it('returns hosted staging checkout to staging', () => {
     expect(
-      resolveCheckoutSiteUrl({ publicSiteUrl: prod, returnOrigin: 'http://localhost:5184' })
-    ).toBe('http://localhost:5184');
+      resolveCheckoutSiteUrl({
+        publicSiteUrl: prod,
+        returnOrigin: 'https://staging.traverion.com',
+      })
+    ).toBe('https://staging.traverion.com');
   });
 
   it('rejects unlisted origins (open redirect)', () => {

@@ -51,6 +51,8 @@ export type BookingRowForRecipient =
       payment_status?: string | null;
       guest_email?: string | null;
       amount_paid?: number | null;
+      original_amount_paid?: number | null;
+      refunded_amount?: number | null;
       total_amount?: number | null;
       currency?: string | null;
     }
@@ -129,13 +131,26 @@ export function resolveBookingTiedRecipient(params: {
     }
     if (kind === 'booking_confirmed_paid') {
       const dbAmount =
-        typeof bookingRow.amount_paid === 'number'
-          ? bookingRow.amount_paid
-          : typeof bookingRow.total_amount === 'number'
-            ? bookingRow.total_amount
-            : undefined;
+        typeof bookingRow.original_amount_paid === 'number'
+          ? bookingRow.original_amount_paid
+          : typeof bookingRow.amount_paid === 'number'
+            ? bookingRow.amount_paid
+            : typeof bookingRow.total_amount === 'number'
+              ? bookingRow.total_amount
+              : undefined;
       if (typeof dbAmount === 'number' && Number.isFinite(dbAmount) && dbAmount >= 0) {
         amount = dbAmount;
+      }
+    }
+    if (kind === 'refund_completed' && (typeof amount !== 'number' || !Number.isFinite(amount))) {
+      const dbRefund =
+        typeof bookingRow.refunded_amount === 'number'
+          ? bookingRow.refunded_amount
+          : typeof bookingRow.original_amount_paid === 'number'
+            ? bookingRow.original_amount_paid
+            : undefined;
+      if (typeof dbRefund === 'number' && Number.isFinite(dbRefund) && dbRefund >= 0) {
+        amount = dbRefund;
       }
     }
     if (typeof bookingRow.currency === 'string' && bookingRow.currency.trim()) {

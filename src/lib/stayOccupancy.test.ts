@@ -137,16 +137,16 @@ describe('stay occupancy', () => {
     expect(partnerStayDayKind({ occupying: false, capacity: null })).toBe('available');
   });
 
-  it('does not occupy partner stay nights after a refund', () => {
+  it('keeps partner stay nights occupied after a compensation refund until cancelled', () => {
     const refunded = { status: 'confirmed', payment_status: 'refunded' };
-    expect(partnerStayCalendarOccupiesNight(refunded)).toBe(false);
-    expect(bookingOccupiesInventory(refunded)).toBe(false);
+    expect(partnerStayCalendarOccupiesNight(refunded)).toBe(true);
+    expect(bookingOccupiesInventory(refunded)).toBe(true);
     expect(
       partnerStayDayKind({
         occupying: partnerStayCalendarOccupiesNight(refunded),
         capacity: 1,
       })
-    ).toBe('available');
+    ).toBe('occupied');
     expect(
       partnerStayCalendarOccupiesNight({ status: 'confirmed', payment_status: 'paid' })
     ).toBe(true);
@@ -169,7 +169,7 @@ describe('stay occupancy', () => {
     expect(stayAvailableForRequestedNights('2026-09-20', '2026-09-20', occupied)).toBe(false);
   });
 
-  it('lets stay checkout reuse nights after a refund, not after a live paid stay', () => {
+  it('keeps stay nights booked after a compensation refund until the reservation is cancelled', () => {
     const now = Date.parse('2026-09-09T12:00:00.000Z');
     const stayBookings = [
       {
@@ -194,7 +194,7 @@ describe('stay occupancy', () => {
         check_out: '2026-10-12',
       },
     ];
-    expect(stayCheckoutNightsAlreadyBooked(stayBookings, '2026-10-10', '2026-10-12', null, now)).toBe(false);
+    expect(stayCheckoutNightsAlreadyBooked(stayBookings, '2026-10-10', '2026-10-12', null, now)).toBe(true);
     expect(stayCheckoutNightsAlreadyBooked(stayBookings, '2026-09-20', '2026-09-22', null, now)).toBe(true);
     expect(checkoutStayNightsAlreadyBooked(stayBookings, '2026-10-10', '2026-10-12', null, now)).toBe(
       stayCheckoutNightsAlreadyBooked(stayBookings, '2026-10-10', '2026-10-12', null, now)

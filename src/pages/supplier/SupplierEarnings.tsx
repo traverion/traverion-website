@@ -95,8 +95,9 @@ function incomeDate(value: string | null | undefined): string {
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 }
 
-function ledgerKindLabel(kind: string): string {
+function ledgerKindLabel(kind: string, sourceId?: string | null): string {
   const k = kind.trim().toLowerCase();
+  const source = String(sourceId ?? '');
   if (k === 'cancellation_fee' || k === 'supplier_cancellation_fee' || k === 'cancellation_penalty') {
     return 'Cancellation fee';
   }
@@ -104,6 +105,10 @@ function ledgerKindLabel(kind: string): string {
   if (k === 'platform_commission') return 'Traverion commission';
   if (k === 'refund') return 'Earnings reversal';
   if (k === 'offset' || k === 'balance_offset') return 'Balance offset';
+  if (k === 'adjustment' && source.endsWith(':supplier')) return 'Refund adjustment';
+  if (k === 'adjustment' && (source.endsWith(':commission') || source.endsWith(':commission_rev'))) {
+    return 'Commission adjustment';
+  }
   if (k === 'adjustment') return 'Adjustment';
   if (k === 'supplier_recovery') return 'Recovery (post-payout refund)';
   return kind.replace(/_/g, ' ');
@@ -1693,7 +1698,7 @@ export default function SupplierEarnings() {
               </div>
               {bookingAdjustmentsFor(selectedEarning.bookingId).map((row) => (
                 <div key={row.id} className="flex items-baseline justify-between gap-3">
-                  <dt className="text-[#71717a]">{ledgerKindLabel(row.kind)}</dt>
+                  <dt className="text-[#71717a]">{ledgerKindLabel(row.kind, row.source_id)}</dt>
                   <dd className={`font-semibold tabular-nums ${Number(row.amount) < 0 ? 'text-red-800' : 'text-[#18181b]'}`}>
                     {formatIncomeMoney(Number(row.amount), row.currency)}
                   </dd>

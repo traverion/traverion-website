@@ -11,6 +11,7 @@ import Stripe from 'https://esm.sh/stripe@16.12.0?target=deno';
 import { resolveStripeMoneySecretFromEnv } from '../_shared/resolve-stripe-money-secret.ts';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
 import { travelerOwnsCheckoutBooking } from '../_shared/booking-traveler-ownership.ts';
+import { isAuthorizedServiceRoleRequest } from '../_shared/notify-customer-booking-auth.ts';
 import {
   isStripeChargeFullyRefunded,
   remainingPaidMajorFromCharge,
@@ -62,7 +63,12 @@ serve(async (req) => {
     const authHeader = req.headers.get('Authorization') ?? '';
     if (!authHeader) return json({ success: false, error: 'Missing Authorization header' }, 401);
 
-    const isServiceRole = authHeader === `Bearer ${serviceRoleKey}`;
+    const isServiceRole = await isAuthorizedServiceRoleRequest({
+      authHeader,
+      serviceRoleKey,
+      supabaseUrl,
+      anonKey: supabaseAnonKey,
+    });
     const admin = createClient(supabaseUrl, serviceRoleKey);
 
     let actorUserId: string | null = null;
@@ -248,7 +254,7 @@ serve(async (req) => {
         .from('booking_refund_instructions')
         .select('idempotency_key, status, kind')
         .eq('booking_id', bookingId)
-        .eq('kind', 'partial')
+        .in('kind', ['partial', 'remaining', 'full'])
         .order('created_at', { ascending: true });
       if (requestedKey) instructionQuery = instructionQuery.eq('idempotency_key', requestedKey);
       const { data: instructions, error: instructionErr } = await instructionQuery;
@@ -326,11 +332,33 @@ serve(async (req) => {
         break;
       }
       if (row?.error === 'not_claimable') {
+        // Another execution holds this booking. Wait and claim again so the
+        // caller is not left with a ready instruction that needs a manual retry.
+        const deadline = Date.now() + 20_000;
+        let waited: typeof claimObj = row;
+        while (Date.now() < deadline) {
+          await new Promise((resolve) => setTimeout(resolve, 400));
+          const again = await admin.rpc('claim_refund_instruction_for_execution', {
+            p_idempotency_key: key,
+            p_stale_after_seconds: 120,
+          });
+          if (again.error) return json({ success: false, error: again.error.message }, 500);
+          waited = again.data as typeof claimObj;
+          if (waited?.ok) {
+            claimObj = waited;
+            idempotencyKey = key;
+            break;
+          }
+          if (waited?.error && waited.error !== 'not_claimable') {
+            return json({ success: false, error: String(waited.error) }, 409);
+          }
+        }
+        if (claimObj?.ok) break;
         return json({
           success: true,
           pending: true,
-          status: row.status,
-          stripeRefundId: row.stripe_refund_id ?? null,
+          status: waited?.status ?? row.status,
+          stripeRefundId: waited?.stripe_refund_id ?? row.stripe_refund_id ?? null,
           bookingId,
           message: 'Refund already in progress',
         });

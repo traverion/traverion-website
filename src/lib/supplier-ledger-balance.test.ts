@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { ledgerAdjustmentTotal, ledgerNetTotal, supplierAvailableBalance } from './supplier-ledger-balance';
+import {
+  ledgerAdjustmentTotal,
+  ledgerNetTotal,
+  ledgerPlatformCommissionTotal,
+  ledgerSupplierEntitlementTotal,
+  supplierAvailableBalance,
+} from './supplier-ledger-balance';
 import { sumCollectedAmount } from './payment-states';
 
 describe('supplier ledger balance', () => {
@@ -38,5 +44,18 @@ describe('supplier ledger balance', () => {
     // Collected no longer includes the refunded booking's 189.
     expect(ledgerAdjustmentTotal(ledger)).toBe(-20);
     expect(supplierAvailableBalance({ collected: 634, ledger })).toBe(614);
+  });
+
+  it('keeps original earnings and appends refund adjustments without double-subtracting Available', () => {
+    const ledger = [
+      { kind: 'booking_earnings', amount: 236.3 },
+      { kind: 'platform_commission', amount: 41.7 },
+      { kind: 'adjustment', amount: -67.52, source_id: 'b1:re_partial:supplier' },
+      { kind: 'adjustment', amount: -11.92, source_id: 'b1:re_partial:commission' },
+    ];
+    expect(ledgerSupplierEntitlementTotal(ledger)).toBeCloseTo(168.78, 2);
+    expect(ledgerPlatformCommissionTotal(ledger)).toBeCloseTo(29.78, 2);
+    expect(ledgerAdjustmentTotal(ledger)).toBe(0);
+    expect(supplierAvailableBalance({ collected: 198.56, ledger })).toBe(198.56);
   });
 });

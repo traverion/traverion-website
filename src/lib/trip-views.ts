@@ -125,7 +125,7 @@ export function bookingIsCancelledTrip(b: {
 }): boolean {
   const st = (b.status ?? '').trim().toLowerCase();
   const pay = normalizePaymentStatus(b.payment_status);
-  return st === 'cancelled' || pay === 'refunded';
+  return st === 'cancelled';
 }
 
 /** Failed Stripe checkout is not a booked trip for partners / occupancy. */

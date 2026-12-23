@@ -163,6 +163,10 @@ export function resolvePartnerArrivalDisplay(params: {
     snapshot: params.purchaseSnapshot,
     specialRequests: params.specialRequests,
   }).trim();
+  const pickupDeferred =
+    params.purchaseSnapshot &&
+    typeof params.purchaseSnapshot === 'object' &&
+    (params.purchaseSnapshot as { travelerPickupDeferred?: unknown }).travelerPickupDeferred === true;
 
   const meetingPlace = (noteMeeting || copy.meetingPoint || '').trim() || null;
   let instructions = (noteInstructions || copy.pickupInstructions || '').trim();
@@ -189,6 +193,17 @@ export function resolvePartnerArrivalDisplay(params: {
   }
 
   if (fulfillment === 'pickup') {
+    if (pickupDeferred && !travelerPlace) {
+      return {
+        fulfillment,
+        rail: 'location_needed',
+        railLabel: 'Pickup location to be confirmed.',
+        sectionLabel: 'Pickup',
+        place: 'Pickup location to be confirmed.',
+        instructions: instructions || null,
+        needsLocation: true,
+      };
+    }
     if (travelerPlace) {
       return {
         fulfillment,
