@@ -8,6 +8,12 @@ import { destinationProfileBySlug } from '../lib/destination-profiles';
 import { getDestinationPlacesFromListings } from '../lib/destination-discovery';
 import { homepageDestinationPlaces, sharedListingCity } from '../lib/homeDestinationDiscovery';
 import { buildHomePreviewCatalog, readHomePreviewMode } from '../lib/homePreviewCatalog';
+import {
+  buildCardPreviewCatalog,
+  buildCardPreviewDiscounts,
+  buildCardPreviewReviews,
+  readCardPreviewMode,
+} from '../lib/cardPreviewCatalog';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { usePublishedSupplierListings } from '../hooks/usePublishedSupplierListings';
 import { TourPackage } from '../types/tour';
@@ -68,7 +74,14 @@ interface HomeProps {
 
 export default function Home({ onTourSelect, onNavigate }: HomeProps) {
   const previewMode = readHomePreviewMode();
-  const previewCatalog = previewMode ? buildHomePreviewCatalog(previewMode) : null;
+  const cardPreview = readCardPreviewMode();
+  const previewCatalog = cardPreview
+    ? buildCardPreviewCatalog()
+    : previewMode
+      ? buildHomePreviewCatalog(previewMode)
+      : null;
+  const previewDiscounts = cardPreview ? buildCardPreviewDiscounts() : null;
+  const previewReviews = cardPreview ? buildCardPreviewReviews() : null;
   const { listings: supplierListings, error: liveListingsError, reload: reloadCatalog } = usePublishedSupplierListings({
     emptyOnFirstError: false,
   });
@@ -238,8 +251,11 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
     return [...new Set([...tourIds, ...stayIds, ...rentalIds])];
   }, [displayedListings, displayedStayListings, displayedRentalRows]);
   const displayedIdsKey = useMemo(() => displayedIds.join(','), [displayedIds]);
-  const discountsForDisplayedCatalog =
-    discountsLoadedForKey === displayedIdsKey ? discountsByListing : null;
+  const discountsForDisplayedCatalog = previewDiscounts
+    ? previewDiscounts
+    : discountsLoadedForKey === displayedIdsKey
+      ? discountsByListing
+      : null;
 
   useEffect(() => {
     if (!isSupabaseConfigured() || !displayedIdsKey) {
@@ -609,7 +625,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
             />
           ) : null}
           {catalogLoading && allListings.length === 0 ? (
-            <div className={HOME_DISCOVERY_GRID_CLASS} aria-busy="true" aria-label="Loading tours">
+            <div className={`${HOME_DISCOVERY_GRID_CLASS} tv-home-discovery-grid--rail`} aria-busy="true" aria-label="Loading tours">
               {Array.from({ length: 4 }, (_, i) => (
                 <div key={i}>
                   <SkeletonCard />
@@ -618,7 +634,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
             </div>
           ) : allListings.length > 0 ? (
             <div
-              className={`${HOME_DISCOVERY_GRID_CLASS}${
+              className={`${HOME_DISCOVERY_GRID_CLASS} tv-home-discovery-grid--rail${
                 displayedListings.length === 1 ? ' tv-home-discovery-grid--single' : ''
               }`}
             >
@@ -629,7 +645,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
                   index={index}
                   onSelect={() => openListing(item)}
                   discountsByListing={discountsForDisplayedCatalog}
-                  reviewAggregate={reviewAggregates.get(item.id)}
+                  reviewAggregate={previewReviews?.get(item.id) ?? reviewAggregates.get(item.id)}
                   tagLabels={TAG_LABELS}
                   size="compact"
                   showTagPills
@@ -677,7 +693,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
             />
           ) : null}
           {catalogLoading && stayListings.length === 0 ? (
-            <div className={HOME_DISCOVERY_GRID_CLASS} aria-busy="true" aria-label="Loading stays">
+            <div className={`${HOME_DISCOVERY_GRID_CLASS} tv-home-discovery-grid--rail`} aria-busy="true" aria-label="Loading stays">
               {Array.from({ length: 3 }, (_, i) => (
                 <div key={i}>
                   <SkeletonCard />
@@ -686,7 +702,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
             </div>
           ) : stayListings.length > 0 ? (
             <div
-              className={`${HOME_DISCOVERY_GRID_CLASS}${
+              className={`${HOME_DISCOVERY_GRID_CLASS} tv-home-discovery-grid--rail${
                 displayedStayListings.length === 1 ? ' tv-home-discovery-grid--single' : ''
               }`}
             >
@@ -697,7 +713,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
                   index={index}
                   onSelect={() => openListing(item)}
                   discountsByListing={discountsForDisplayedCatalog}
-                  reviewAggregate={reviewAggregates.get(item.id)}
+                  reviewAggregate={previewReviews?.get(item.id) ?? reviewAggregates.get(item.id)}
                   tagLabels={{}}
                   size="compact"
                   showTagPills={false}
@@ -739,7 +755,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
               ) : null}
             </div>
             <div
-              className={`${HOME_DISCOVERY_GRID_CLASS}${
+              className={`${HOME_DISCOVERY_GRID_CLASS} tv-home-discovery-grid--rail${
                 displayedRentalRows.length === 1 ? ' tv-home-discovery-grid--single' : ''
               }`}
             >
@@ -752,7 +768,7 @@ export default function Home({ onTourSelect, onNavigate }: HomeProps) {
                     index={index}
                     onSelect={() => openListing(row.listing)}
                     discountsByListing={null}
-                    reviewAggregate={reviewAggregates.get(row.listing.id)}
+                    reviewAggregate={previewReviews?.get(row.listing.id) ?? reviewAggregates.get(row.listing.id)}
                     tagLabels={{}}
                     size="compact"
                     showTagPills={false}

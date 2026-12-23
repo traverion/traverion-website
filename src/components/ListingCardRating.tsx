@@ -18,53 +18,32 @@ type Props = {
 };
 
 /**
- * Honest ratings on cards: Supabase listings use real review aggregates when available;
- * otherwise "New" instead of a placeholder score.
- * Duration lives on the browse card meta line — do not duplicate it here.
+ * Honest ratings on cards: show a score only when genuine reviews exist.
+ * Empty, loading, and zero-review listings omit the rating row entirely.
  */
 export function ListingCardRating({ tour, aggregate, compact }: Props) {
   const isDb = isSupabaseListingId(tour.id);
-  const hasReal = isDb && aggregate && aggregate.count > 0;
-  const knownEmpty = isDb && aggregate && aggregate.count === 0;
-  const showSeedRating = SHOW_SEED_LISTINGS && !isDb;
-  const textSize = compact ? 'text-xs' : 'text-sm';
+  const hasReal = Boolean(aggregate && aggregate.count > 0 && aggregate.rating > 0);
+  const showSeedRating = Boolean(
+    SHOW_SEED_LISTINGS && !isDb && !aggregate && tour.reviews > 0 && tour.rating > 0
+  );
+  const textSize = compact ? 'text-[0.8125rem]' : 'text-sm';
 
-  if (isDb && aggregate === undefined) {
-    return null;
-  }
+  if (!hasReal && !showSeedRating) return null;
+
+  const rating = hasReal ? aggregate!.rating : tour.rating;
+  const count = hasReal ? aggregate!.count : tour.reviews;
 
   return (
     <div
       className={`flex items-center font-medium ${textSize} text-ink`}
-      aria-label={
-        hasReal
-          ? `${aggregate.rating} out of 5 from ${aggregate.count} review${aggregate.count === 1 ? '' : 's'}`
-          : showSeedRating
-            ? `${tour.rating} out of 5 from ${tour.reviews} review${tour.reviews === 1 ? '' : 's'}`
-            : knownEmpty
-              ? 'New'
-              : undefined
-      }
+      aria-label={`${rating} out of 5 from ${count} review${count === 1 ? '' : 's'}`}
     >
-      {hasReal ? (
-        <>
-          <Star
-            className={`mr-0.5 fill-[var(--tv-star,#C9A227)] text-[var(--tv-star,#C9A227)] ${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'}`}
-          />
-          <strong className="font-bold text-ink">{aggregate.rating}</strong>
-          <span className="ml-1 font-medium text-ink-muted">({aggregate.count})</span>
-        </>
-      ) : showSeedRating ? (
-        <>
-          <Star
-            className={`mr-0.5 fill-[var(--tv-star,#C9A227)] text-[var(--tv-star,#C9A227)] ${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'}`}
-          />
-          <strong className="font-bold text-ink">{tour.rating}</strong>
-          <span className="ml-1 text-ink-muted">({tour.reviews})</span>
-        </>
-      ) : knownEmpty ? (
-        <span className={`tv-browse-new ${compact ? 'max-w-[9rem] truncate' : ''}`}>New</span>
-      ) : null}
+      <Star
+        className={`mr-0.5 fill-[var(--tv-star,#C9A227)] text-[var(--tv-star,#C9A227)] ${compact ? 'h-3.5 w-3.5' : 'h-4 w-4'}`}
+      />
+      <strong className="font-semibold text-ink">{rating}</strong>
+      <span className="ml-1 font-normal text-ink-muted">({count})</span>
     </div>
   );
 }

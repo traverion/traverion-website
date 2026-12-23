@@ -39,9 +39,17 @@ describe('Consumer discovery card consistency', () => {
     expect(src).toContain('fill-white');
     expect(src).toContain('fill-transparent');
     expect(src).toContain('drop-shadow-[0_1px_2px_rgba(0,0,0,0.65)]');
-    expect(src).toContain('hover:scale-105');
     expect(src).not.toContain('rounded-full bg-white/92');
     expect(src).not.toContain('fill-finland text-finland');
+  });
+
+  it('traveler cards use listing links and omit redundant badges', () => {
+    const src = readFileSync(resolve(__dirname, '../components/PublicListingBrowseCard.tsx'), 'utf8');
+    expect(src).toContain('travelerListingPath');
+    expect(src).toContain('ListingCardGallery');
+    expect(src).not.toContain('tv-browse-chip');
+    expect(src).not.toContain('Mobile ticket');
+    expect(src).toContain('Free cancellation');
   });
 
   it('Packages passes search date into card pricing', () => {

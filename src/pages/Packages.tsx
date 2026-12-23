@@ -21,7 +21,13 @@ import { fetchAvailabilityByListingId, fetchPublishedTourPaidGuests, fetchPublis
 import { parseListingExtras, materializedBookingOptions } from '../types/listingExtras';
 import { SkeletonCardGrid } from '../components/ui/Skeleton';
 import { PublicListingBrowseCard } from '../components/PublicListingBrowseCard';
-import { MarketplaceBrowseShell, MarketplaceFamilySwitch, MarketplaceSortSelect } from '../components/marketplace/MarketplaceBrowseShell';
+import {
+  buildCardPreviewCatalog,
+  buildCardPreviewDiscounts,
+  buildCardPreviewReviews,
+  readCardPreviewMode,
+} from '../lib/cardPreviewCatalog';
+import { MarketplaceBrowseShell, MarketplaceSortSelect } from '../components/marketplace/MarketplaceBrowseShell';
 import {
   MarketplaceFilterChip,
   MarketplaceFilterChipRow,
@@ -37,7 +43,6 @@ import {
   MarketplaceSearchFields,
   MarketplaceSearchPill,
 } from '../components/marketplace/MarketplaceSearchBar';
-import { supplierPortalLandingHref } from '../lib/partnerHost';
 import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
 import { USER_ERROR, userFacingError } from '../lib/userFacingError';
@@ -51,8 +56,8 @@ import {
   DURATION_FILTER_CHIPS,
   languageLabel,
   listingBrowseAmount,
-  MARKETPLACE_BROWSE_GRID_CLASS,
-  marketplaceFamilySwitchPath,
+  listingIsPrivateOnly,
+  marketplaceResultsGridClass,
   marketplaceWhereDisplay,
   parseCalendarDateParam,
   parseDurationFilterId,
@@ -61,12 +66,20 @@ import {
   parseRatingFilterId,
   RATING_FILTER_CHIPS,
   tourMatchesCatalogFilters,
-  toursBrowseFilteredEmptyBody,
   type DurationFilterId,
   type MarketplaceSortOption,
   type PriceChipId,
   type RatingFilterId,
 } from '../lib/marketplaceBrowse';
+import {
+  browseEmptyDestinationBody,
+  browseFilteredEmptyBody,
+  browseFilteredEmptyTitle,
+  browseResultsCountLabel,
+  browseResultsHeading,
+} from '../lib/browseResultsCopy';
+import { buildSearchPreviewTours, readSearchPreviewCount } from '../lib/searchPreviewCatalog';
+import { listingShowsFreeCancellation } from '../lib/listingTruth';
 
 const TAG_LABELS: Record<string, string> = {
   'free-cancellation': 'Free cancellation',
@@ -80,7 +93,7 @@ const TOUR_SORT_OPTIONS = [
   { id: 'recommended', label: 'Recommended' },
   { id: 'price-asc', label: 'Price: low to high' },
   { id: 'price-desc', label: 'Price: high to low' },
-  { id: 'rating', label: 'Guest rating' },
+  { id: 'rating', label: 'Highest rated' },
   { id: 'duration', label: 'Duration' },
 ];
 
@@ -178,7 +191,16 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
   useDialogFocus(mobileSearchOpen, mobileSearchSheetRef, closeMobileSearch);
   const { listings: supplierListings, error: listingsLoadError, reload: reloadSupplierListings } =
     usePublishedSupplierListings({ emptyOnFirstError: false });
-  const catalogLoading = isSupabaseConfigured() && supplierListings === null && !listingsLoadError;
+  const [cardPreview] = useState(() => readCardPreviewMode());
+  const [searchPreview] = useState(() => readSearchPreviewCount());
+  const previewDiscounts = cardPreview ? buildCardPreviewDiscounts() : null;
+  const previewReviews = cardPreview ? buildCardPreviewReviews() : null;
+  const catalogLoading =
+    !cardPreview &&
+    !searchPreview &&
+    isSupabaseConfigured() &&
+    supplierListings === null &&
+    !listingsLoadError;
   const [discountsByListing, setDiscountsByListing] = useState<Map<
     string,
     import('../data/supabase-discounts').ListingDiscount[]
@@ -276,22 +298,30 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
       duration: durationFilter,
       language: languageFilter,
     });
-    const newUrl = `${window.location.pathname}${query}`;
+    const extras: string[] = [];
+    if (cardPreview) extras.push('cardPreview=grid');
+    if (searchPreview) extras.push(`searchPreview=${searchPreview}`);
+    const previewQuery = extras.length ? `${query ? `${query}&` : '?'}${extras.join('&')}` : query;
+    const newUrl = `${window.location.pathname}${previewQuery}`;
     if (window.location.pathname + window.location.search !== newUrl) {
       window.history.replaceState({}, '', newUrl);
     }
-  }, [searchTerm, selectedDestination, selectedTags, sortBy, priceRange, filterDate, filterGuests, privateOnly, ratingFilter, durationFilter, languageFilter]);
+  }, [cardPreview, searchPreview, searchTerm, selectedDestination, selectedTags, sortBy, priceRange, filterDate, filterGuests, privateOnly, ratingFilter, durationFilter, languageFilter]);
 
   const allListings = useMemo(() => {
     let base;
-    if (isSupabaseConfigured()) {
+    if (searchPreview) {
+      base = buildSearchPreviewTours(searchPreview);
+    } else if (cardPreview) {
+      base = buildCardPreviewCatalog();
+    } else if (isSupabaseConfigured()) {
       // Phase 1356 / Stays parity: never invent browse catalog from localStorage while live fetch is pending or failed.
       base = supplierListings !== null ? [...supplierListings] : [];
     } else {
       base = [...getAllListings({ includeSeed: false, includeHolidayPackages: false })];
     }
     return filterCatalogByFamily(base, 'tour');
-  }, [supplierListings]);
+  }, [cardPreview, searchPreview, supplierListings]);
 
   // Phase 1275: chips / languages / JSON-LD must not advertise destinations that only
   // have season-ended tours (card filter already uses listingHasUpcomingBookableSeason).
@@ -504,6 +534,23 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
     () => catalogHasParseableDurations(seasonLiveListings),
     [seasonLiveListings]
   );
+  const showFreeCancellationFilter = useMemo(
+    () => seasonLiveListings.some((tour) => listingShowsFreeCancellation(tour)),
+    [seasonLiveListings]
+  );
+  const showPrivateFilter = useMemo(
+    () => seasonLiveListings.some((tour) => listingIsPrivateOnly(tour)),
+    [seasonLiveListings]
+  );
+  const extraTagOptions = useMemo(
+    () =>
+      TAG_OPTIONS.filter(
+        (tag) =>
+          tag.id !== 'free-cancellation' &&
+          seasonLiveListings.some((tour) => tour.tags?.includes(tag.id))
+      ),
+    [seasonLiveListings]
+  );
 
   // Hidden filters must not keep filtering — that would be a UI-only illusion.
   useEffect(() => {
@@ -515,6 +562,16 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
       setLanguageFilter('');
     }
   }, [languageOptions.length, languageFilter]);
+
+  useEffect(() => {
+    if (!showFreeCancellationFilter && selectedTags.includes('free-cancellation')) {
+      setSelectedTags((prev) => prev.filter((tag) => tag !== 'free-cancellation'));
+    }
+  }, [showFreeCancellationFilter, selectedTags]);
+
+  useEffect(() => {
+    if (!showPrivateFilter && privateOnly) setPrivateOnly(false);
+  }, [showPrivateFilter, privateOnly]);
 
   // Phase 1363: hidden destination chips must not keep filtering (language/duration parity).
   useEffect(() => {
@@ -535,6 +592,21 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
     },
     [reviewAggregates]
   );
+  const showRatingFilter = useMemo(
+    () =>
+      seasonLiveListings.some((tour) => {
+        if (isSupabaseListingId(tour.id)) {
+          const agg = reviewAggregates.get(tour.id);
+          return Boolean(agg && agg.count > 0);
+        }
+        return tour.reviews > 0 && tour.rating > 0;
+      }),
+    [seasonLiveListings, reviewAggregates]
+  );
+
+  useEffect(() => {
+    if (!showRatingFilter && ratingFilter !== 'all') setRatingFilter('all');
+  }, [showRatingFilter, ratingFilter]);
 
   const ratingSortScore = useCallback(
     (tour: TourPackage) => {
@@ -631,9 +703,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
     matchingExceptCapacityCount > 0 &&
     knownSoldOutForDate > 0;
 
-  const hasActiveFilters =
-    searchTerm.trim() !== '' ||
-    selectedDestination !== 'all' ||
+  const hasRestrictiveTourFilters =
     selectedTags.length > 0 ||
     priceRange !== 'all' ||
     filterDate !== '' ||
@@ -642,6 +712,11 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
     ratingFilter !== 'all' ||
     durationFilter !== 'all' ||
     Boolean(languageFilter && languageFilter !== 'all');
+
+  const hasActiveFilters =
+    searchTerm.trim() !== '' ||
+    selectedDestination !== 'all' ||
+    hasRestrictiveTourFilters;
 
   const clearAllFilters = () => {
     setSearchTerm('');
@@ -750,31 +825,19 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
   const resultTitle = showCatalogLoading ? (
     <span aria-live="polite">Loading tours</span>
   ) : (
-    <>
-      {filteredPackages.length} {filteredPackages.length === 1 ? 'tour' : 'tours'}
-      {destLabel ? ` in ${destLabel}` : ''}
-      {waitingOnDateCapacity ||
-      (searchTerm.trim() !== '' && searchTerm !== deferredSearch)
-        ? ' · Updating…'
-        : ''}
-    </>
+    browseResultsHeading('tours', destLabel)
   );
+  const resultCount = showCatalogLoading
+    ? null
+    : `${browseResultsCountLabel('tours', filteredPackages.length)}${
+        waitingOnDateCapacity || (searchTerm.trim() !== '' && searchTerm !== deferredSearch)
+          ? ' · Updating…'
+          : ''
+      }`;
+  const showSort = filteredPackages.length > 1;
 
   const filterPanel = (
     <>
-      <MarketplaceFilterSection title="Destination">
-        <MarketplaceFilterChipRow>
-          {destinationOptions.map((chip) => (
-            <MarketplaceFilterChip
-              key={chip.id}
-              pressed={selectedDestination === chip.id}
-              onClick={() => setSelectedDestination(chip.id)}
-            >
-              {chip.label}
-            </MarketplaceFilterChip>
-          ))}
-        </MarketplaceFilterChipRow>
-      </MarketplaceFilterSection>
       <MarketplaceFilterSection
         title="Price"
         hint={!catalogCurrency ? 'Amounts in each tour’s own currency' : undefined}
@@ -791,6 +854,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
           ))}
         </MarketplaceFilterChipRow>
       </MarketplaceFilterSection>
+      {showRatingFilter ? (
       <MarketplaceFilterSection title="Rating">
         <MarketplaceFilterChipRow>
           {RATING_FILTER_CHIPS.map((chip) => (
@@ -804,6 +868,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
           ))}
         </MarketplaceFilterChipRow>
       </MarketplaceFilterSection>
+      ) : null}
       {showDurationFilter ? (
         <MarketplaceFilterSection title="Duration">
           <MarketplaceFilterChipRow>
@@ -840,12 +905,27 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
           </MarketplaceFilterChipRow>
         </MarketplaceFilterSection>
       ) : null}
-      <MarketplaceFilterSection title="Details">
+      {showFreeCancellationFilter ? (
+        <MarketplaceFilterSection title="Free cancellation">
+          <MarketplaceFilterChipRow>
+            <MarketplaceFilterChip
+              pressed={selectedTags.includes('free-cancellation')}
+              onClick={() => toggleTag('free-cancellation')}
+            >
+              Free cancellation
+            </MarketplaceFilterChip>
+          </MarketplaceFilterChipRow>
+        </MarketplaceFilterSection>
+      ) : null}
+      {showPrivateFilter || extraTagOptions.length > 0 ? (
+      <MarketplaceFilterSection title="Filters">
         <MarketplaceFilterChipRow>
+          {showPrivateFilter ? (
           <MarketplaceFilterChip pressed={privateOnly} onClick={() => setPrivateOnly((v) => !v)}>
             Private tours
           </MarketplaceFilterChip>
-          {TAG_OPTIONS.map((tag) => (
+          ) : null}
+          {extraTagOptions.map((tag) => (
             <MarketplaceFilterChip
               key={tag.id}
               pressed={selectedTags.includes(tag.id)}
@@ -856,21 +936,18 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
           ))}
         </MarketplaceFilterChipRow>
       </MarketplaceFilterSection>
+      ) : null}
     </>
   );
 
-  const sortControl = (
+  const sortControl = showSort ? (
     <MarketplaceSortSelect
       value={sortBy}
       onChange={(v) => setSortBy(parseMarketplaceSort(v))}
-      options={TOUR_SORT_OPTIONS}
+      options={TOUR_SORT_OPTIONS.filter((opt) => opt.id !== 'rating' || showRatingFilter)}
     />
-  );
+  ) : null;
 
-  const destSummary =
-    selectedDestination !== 'all'
-      ? destinationOptions.find((c) => c.id === selectedDestination)?.label ?? selectedDestination
-      : null;
   const priceSummary = priceRange !== 'all' ? priceChips.find((c) => c.id === priceRange)?.label ?? priceRange : null;
   const ratingSummary =
     ratingFilter !== 'all' ? RATING_FILTER_CHIPS.find((c) => c.id === ratingFilter)?.label ?? ratingFilter : null;
@@ -878,31 +955,41 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
     durationFilter !== 'all' ? DURATION_FILTER_CHIPS.find((c) => c.id === durationFilter)?.label ?? durationFilter : null;
   const languageSummary =
     languageFilter && languageFilter !== 'all' ? languageLabel(languageFilter) || languageFilter : null;
-  const detailsActive = privateOnly || selectedTags.length > 0;
-  const detailsSummary = detailsActive
+  const extraFiltersActive = privateOnly || extraTagOptions.some((tag) => selectedTags.includes(tag.id));
+  const extraFiltersSummary = extraFiltersActive
     ? [
         privateOnly ? 'Private' : null,
-        selectedTags.length ? `${selectedTags.length} tag${selectedTags.length === 1 ? '' : 's'}` : null,
+        extraTagOptions.filter((tag) => selectedTags.includes(tag.id)).length
+          ? `${extraTagOptions.filter((tag) => selectedTags.includes(tag.id)).length} selected`
+          : null,
       ]
         .filter(Boolean)
         .join(' · ')
     : null;
+  const freeCancelActive = selectedTags.includes('free-cancellation');
 
   const desktopFilters = (
     <MarketplaceSecondaryFilterRow sortControl={sortControl}>
-      <MarketplaceFilterMenu label="Destination" closeOnSelect summary={destSummary} active={selectedDestination !== 'all'}>
-        <MarketplaceFilterChipRow>
-          {destinationOptions.map((chip) => (
-            <MarketplaceFilterChip
-              key={chip.id}
-              pressed={selectedDestination === chip.id}
-              onClick={() => setSelectedDestination(chip.id)}
-            >
-              {chip.label}
-            </MarketplaceFilterChip>
-          ))}
-        </MarketplaceFilterChipRow>
-      </MarketplaceFilterMenu>
+      {showPrivateFilter || extraTagOptions.length > 0 ? (
+        <MarketplaceFilterMenu label="Filters" summary={extraFiltersSummary} active={extraFiltersActive}>
+          <MarketplaceFilterChipRow>
+            {showPrivateFilter ? (
+              <MarketplaceFilterChip pressed={privateOnly} onClick={() => setPrivateOnly((v) => !v)}>
+                Private tours
+              </MarketplaceFilterChip>
+            ) : null}
+            {extraTagOptions.map((tag) => (
+              <MarketplaceFilterChip
+                key={tag.id}
+                pressed={selectedTags.includes(tag.id)}
+                onClick={() => toggleTag(tag.id)}
+              >
+                {tag.label}
+              </MarketplaceFilterChip>
+            ))}
+          </MarketplaceFilterChipRow>
+        </MarketplaceFilterMenu>
+      ) : null}
       <MarketplaceFilterMenu label="Price" closeOnSelect summary={priceSummary} active={priceRange !== 'all'}>
         <MarketplaceFilterChipRow>
           {priceChips.map((chip) => (
@@ -916,6 +1003,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
           ))}
         </MarketplaceFilterChipRow>
       </MarketplaceFilterMenu>
+      {showRatingFilter ? (
       <MarketplaceFilterMenu label="Rating" closeOnSelect summary={ratingSummary} active={ratingFilter !== 'all'}>
         <MarketplaceFilterChipRow>
           {RATING_FILTER_CHIPS.map((chip) => (
@@ -929,6 +1017,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
           ))}
         </MarketplaceFilterChipRow>
       </MarketplaceFilterMenu>
+      ) : null}
       {showDurationFilter ? (
         <MarketplaceFilterMenu label="Duration" closeOnSelect summary={durationSummary} active={durationFilter !== 'all'}>
           <MarketplaceFilterChipRow>
@@ -970,22 +1059,23 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
           </MarketplaceFilterChipRow>
         </MarketplaceFilterMenu>
       ) : null}
-      <MarketplaceFilterMenu label="More" summary={detailsSummary} active={detailsActive}>
-        <MarketplaceFilterChipRow>
-          <MarketplaceFilterChip pressed={privateOnly} onClick={() => setPrivateOnly((v) => !v)}>
-            Private tours
-          </MarketplaceFilterChip>
-          {TAG_OPTIONS.map((tag) => (
-            <MarketplaceFilterChip
-              key={tag.id}
-              pressed={selectedTags.includes(tag.id)}
-              onClick={() => toggleTag(tag.id)}
-            >
-              {tag.label}
+      {showFreeCancellationFilter ? (
+        <MarketplaceFilterMenu
+          label="Free cancellation"
+          closeOnSelect
+          summary={freeCancelActive ? 'Yes' : null}
+          active={freeCancelActive}
+        >
+          <MarketplaceFilterChipRow>
+            <MarketplaceFilterChip pressed={!freeCancelActive} onClick={() => freeCancelActive && toggleTag('free-cancellation')}>
+              Any
             </MarketplaceFilterChip>
-          ))}
-        </MarketplaceFilterChipRow>
-      </MarketplaceFilterMenu>
+            <MarketplaceFilterChip pressed={freeCancelActive} onClick={() => !freeCancelActive && toggleTag('free-cancellation')}>
+              Free cancellation
+            </MarketplaceFilterChip>
+          </MarketplaceFilterChipRow>
+        </MarketplaceFilterMenu>
+      ) : null}
     </MarketplaceSecondaryFilterRow>
   );
 
@@ -994,36 +1084,11 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
       <MarketplaceBrowseShell
         headingId="tours-heading"
         resultTitle={resultTitle}
-        familyNav={
-          <MarketplaceFamilySwitch
-            current="tours"
-            onTours={() => undefined}
-            onStays={() => {
-              if (!onNavigate) return;
-              const next = marketplaceFamilySwitchPath('stays', {
-                q: searchTerm,
-                destination: selectedDestination !== 'all' ? selectedDestination : undefined,
-                date: filterDate,
-                guests: filterGuests,
-              });
-              window.history.pushState({}, '', next);
-              onNavigate('stays');
-            }}
-            onRentals={() => {
-              if (!onNavigate) return;
-              const next = marketplaceFamilySwitchPath('rentals', {
-                q: searchTerm,
-                destination: selectedDestination !== 'all' ? selectedDestination : undefined,
-                date: filterDate,
-              });
-              window.history.pushState({}, '', next);
-              onNavigate('rentals');
-            }}
-          />
-        }
+        resultCount={resultCount}
         search={
           <MarketplaceSearchPill
             family="tours"
+            compact
             values={searchValues}
             onChange={patchDraftSearch}
             onSubmit={(e) => {
@@ -1071,7 +1136,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
               </button>
             ) : null}
             <button type="button" onClick={closeMobileFilters} className="tv-btn-primary flex-1">
-              Show {filteredPackages.length}
+              Show results
             </button>
           </>
         }
@@ -1156,7 +1221,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
           ) : null
         }
       >
-        {listingsLoadError && isSupabaseConfigured() ? (
+        {listingsLoadError && isSupabaseConfigured() && !cardPreview && !searchPreview ? (
           <ErrorState
             className="mb-6 py-6"
             title="Tours unavailable"
@@ -1187,7 +1252,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
         ) : dateCapacityError && filterDate && dateCapacityLoadedFor !== dateCapacityBrowseKey ? null : allListings.length > 0 &&
           filteredPackages.length > 0 ? (
           <>
-            <div className={MARKETPLACE_BROWSE_GRID_CLASS}>
+            <div className={marketplaceResultsGridClass(filteredPackages.length)}>
               {filteredPackages.map((tour, index) => (
                 <PublicListingBrowseCard
                   key={tour.id}
@@ -1195,12 +1260,14 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
                   index={index}
                   onSelect={() => handleTourSelect(tour)}
                   discountsByListing={
-                    discountsLoadedForKey === supabaseListingIdsKey ? discountsByListing : null
+                    previewDiscounts ??
+                    (discountsLoadedForKey === supabaseListingIdsKey ? discountsByListing : null)
                   }
-                  reviewAggregate={reviewAggregates.get(tour.id)}
+                  reviewAggregate={previewReviews?.get(tour.id) ?? reviewAggregates.get(tour.id)}
                   tagLabels={TAG_LABELS}
                   size="compact"
                   hideFamilyChip
+                  layout={filteredPackages.length === 1 ? 'featured' : 'grid'}
                   browseDateIso={filterDate || undefined}
                   partySize={
                     (() => {
@@ -1220,9 +1287,6 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
                 />
               ))}
             </div>
-            <p className="mt-8 text-sm text-ink-faint max-w-lg">
-              Showing published tours from independent operators.
-            </p>
           </>
         ) : listingsLoadError || dateCapacityError ? null : (
           <div className="rounded-2xl bg-paper-raised px-6 py-2 shadow-soft ring-1 ring-black/[0.06] sm:px-8">
@@ -1230,11 +1294,13 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
               <EmptyState
                 className="py-8 sm:py-10 max-w-lg"
                 icon={Search}
-                title={emptyDueToSoldOutDate ? 'Fully booked for that date' : 'No tours match'}
+                title={emptyDueToSoldOutDate ? 'Fully booked for that date' : browseFilteredEmptyTitle('tours')}
                 body={
                   emptyDueToSoldOutDate
                     ? 'Tours that match your other filters are sold out or do not have enough spots left for your party. Try another date or fewer guests.'
-                    : toursBrowseFilteredEmptyBody(searchTerm.trim() !== '')
+                    : destLabel && !hasRestrictiveTourFilters
+                      ? browseEmptyDestinationBody(destLabel)
+                      : browseFilteredEmptyBody()
                 }
                 action={
                   emptyDueToSoldOutDate ? (
@@ -1248,7 +1314,7 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
                         }}
                         className="tv-btn-primary"
                       >
-                        Try another date
+                        Change dates
                       </button>
                       {hasActiveFilters ? (
                         <button type="button" onClick={clearAllFilters} className="tv-btn-ghost">
@@ -1256,11 +1322,28 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
                         </button>
                       ) : null}
                     </div>
-                  ) : hasActiveFilters ? (
-                    <button type="button" onClick={clearAllFilters} className="tv-btn-primary">
-                      Clear filters
-                    </button>
-                  ) : undefined
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {hasActiveFilters ? (
+                        <button type="button" onClick={clearAllFilters} className="tv-btn-primary">
+                          Clear filters
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="tv-btn-secondary"
+                        onClick={() => {
+                          if (window.matchMedia('(max-width: 1023px)').matches) setMobileSearchOpen(true);
+                          else document.getElementById('tours-date')?.focus();
+                        }}
+                      >
+                        Change dates
+                      </button>
+                      <button type="button" className="tv-btn-ghost" onClick={() => onNavigate?.('home')}>
+                        Explore other destinations
+                      </button>
+                    </div>
+                  )
                 }
               />
             ) : (
@@ -1268,18 +1351,15 @@ export default function Packages({ onTourSelect, onNavigate }: PackagesProps) {
                 className="py-8 sm:py-10 max-w-lg"
                 icon={Compass}
                 title="No tours published yet"
-                body="Live tours from independent operators will appear here. If you run tours, you can list yours today."
+                body="Tours will appear here when operators publish them."
                 action={
                   <div className="flex flex-wrap gap-2">
-                    <a href={supplierPortalLandingHref()} className="tv-btn-primary inline-flex">
-                      List your tours
-                    </a>
                     {/* Phase 1694: traveler escapes when the catalog is empty. */}
+                    <button type="button" onClick={() => onNavigate?.('home')} className="tv-btn-primary">
+                      Explore other destinations
+                    </button>
                     <button type="button" onClick={() => onNavigate?.('stays')} className="tv-btn-ghost">
                       Browse stays
-                    </button>
-                    <button type="button" onClick={() => onNavigate?.('home')} className="tv-btn-ghost">
-                      Back to home
                     </button>
                   </div>
                 }

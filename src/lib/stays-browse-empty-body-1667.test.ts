@@ -8,6 +8,7 @@ describe('Phase 1667: Stays empty body distinguishes text search', () => {
     const lib = readFileSync(resolve(__dirname, 'marketplaceBrowse.ts'), 'utf8');
     expect(lib).toContain('Phase 1667');
     expect(lib).toContain('staysBrowseFilteredEmptyBody');
-    expect(stays).toContain('staysBrowseFilteredEmptyBody(q.trim() !== \'\')');
+    expect(stays).toContain('browseFilteredEmptyBody()');
+    expect(stays).toContain('browseFilteredEmptyTitle(\'stays\')');
   });
 });

@@ -543,8 +543,15 @@ export const MARKETPLACE_GRID_CLASS = 'grid grid-cols-1 sm:grid-cols-2 lg:grid-c
  */
 export const HOME_DISCOVERY_GRID_CLASS = 'tv-home-discovery-grid';
 /** Full-width catalog after horizontal filters — denser discovery. */
-export const MARKETPLACE_BROWSE_GRID_CLASS =
-  'grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3.5 sm:gap-4';
+export const MARKETPLACE_BROWSE_GRID_CLASS = 'tv-marketplace-browse-grid';
+
+/** Search-results grid that adapts to 1 / 2 / 3 / 4+ listings without filler cards. */
+export function marketplaceResultsGridClass(count: number): string {
+  if (count === 1) return 'tv-marketplace-results tv-marketplace-results--one';
+  if (count === 2) return 'tv-marketplace-results tv-marketplace-results--two';
+  if (count === 3) return 'tv-marketplace-results tv-marketplace-results--three';
+  return 'tv-marketplace-results';
+}
 
 /** Carry where/when/who when switching Tours ↔ Stays browse without inventing extra filters. */
 export function marketplaceFamilySwitchPath(

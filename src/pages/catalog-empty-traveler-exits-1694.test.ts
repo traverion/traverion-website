@@ -8,7 +8,7 @@ describe('Phase 1694: Catalog-empty offers traveler escapes', () => {
     const stays = readFileSync(resolve(__dirname, 'Stays.tsx'), 'utf8');
     expect(tours).toContain('Phase 1694');
     expect(stays).toContain('Phase 1694');
-    expect(tours).toMatch(/No tours published yet[\s\S]*Browse stays[\s\S]*Back to home/);
-    expect(stays).toMatch(/No stays published yet[\s\S]*Browse tours[\s\S]*Back to home/);
+    expect(tours).toMatch(/No tours published yet[\s\S]*Explore other destinations[\s\S]*Browse stays/);
+    expect(stays).toMatch(/No stays published yet[\s\S]*Explore other destinations[\s\S]*Browse tours/);
   });
 });

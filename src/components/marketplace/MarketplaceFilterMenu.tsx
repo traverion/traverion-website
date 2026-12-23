@@ -24,17 +24,27 @@ export function MarketplaceFilterMenu({
 }: Props) {
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
+  const triggerRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLDivElement>(null);
   const panelId = useId();
 
-  const close = useCallback(() => setOpen(false), []);
+  const close = useCallback(() => {
+    setOpen(false);
+    triggerRef.current?.focus();
+  }, []);
 
   useEffect(() => {
     if (!open) return;
+    const first = panelRef.current?.querySelector<HTMLElement>('button, [href], input, select, textarea');
+    first?.focus();
     const onPointer = (e: MouseEvent) => {
       if (!rootRef.current?.contains(e.target as Node)) close();
     };
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') close();
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        close();
+      }
     };
     document.addEventListener('mousedown', onPointer);
     document.addEventListener('keydown', onKey);
@@ -49,11 +59,20 @@ export function MarketplaceFilterMenu({
   return (
     <div className="relative" ref={rootRef}>
       <button
+        ref={triggerRef}
         type="button"
         aria-expanded={open}
         aria-controls={panelId}
         aria-haspopup="dialog"
         onClick={() => setOpen((v) => !v)}
+        onKeyDown={(e) => {
+          if (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ') {
+            if (!open) {
+              e.preventDefault();
+              setOpen(true);
+            }
+          }
+        }}
         className={`lux-flat inline-flex min-h-10 items-center gap-1.5 rounded-full px-3.5 py-2 text-sm font-medium transition-colors duration-150 ${
           active || open
             ? 'bg-finland text-white shadow-sm ring-2 ring-finland/35'
@@ -70,6 +89,7 @@ export function MarketplaceFilterMenu({
       </button>
       {open ? (
         <div
+          ref={panelRef}
           id={panelId}
           role="dialog"
           aria-label={label}
@@ -82,6 +102,24 @@ export function MarketplaceFilterMenu({
                 }
               : undefined
           }
+          onKeyDown={(e) => {
+            const items = [...(panelRef.current?.querySelectorAll<HTMLElement>('button') ?? [])];
+            if (items.length === 0) return;
+            const index = items.indexOf(document.activeElement as HTMLElement);
+            if (e.key === 'ArrowDown' || e.key === 'ArrowRight') {
+              e.preventDefault();
+              items[(index + 1 + items.length) % items.length]?.focus();
+            } else if (e.key === 'ArrowUp' || e.key === 'ArrowLeft') {
+              e.preventDefault();
+              items[(index - 1 + items.length) % items.length]?.focus();
+            } else if (e.key === 'Home') {
+              e.preventDefault();
+              items[0]?.focus();
+            } else if (e.key === 'End') {
+              e.preventDefault();
+              items[items.length - 1]?.focus();
+            }
+          }}
         >
           <p className="mb-3 text-[12px] font-semibold tracking-tight text-ink-muted">{label}</p>
           {children}

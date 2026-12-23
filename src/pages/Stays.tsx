@@ -15,7 +15,6 @@ import ErrorState from '../components/ErrorState';
 import NoticeCallout from '../components/NoticeCallout';
 import { SkeletonCardGrid } from '../components/ui/Skeleton';
 import { USER_ERROR, userFacingError } from '../lib/userFacingError';
-import { supplierPortalLandingHref } from '../lib/partnerHost';
 import { STRIPE_CHECKOUT_CANCELLED_STAY_COPY, readStripeCheckoutReturnBanner } from '../lib/booking-confirmation-copy';
 import { addCalendarDays, stayAvailableForRequestedNights, nightsOccupiedByStay } from '../lib/stayOccupancy';
 import { fetchPublishedStayOccupiedRanges, fetchPublishedStayBlockedNights } from '../data/supabase-bookings';
@@ -26,7 +25,7 @@ import { fetchDiscountsByListingIds } from '../data/supabase-discounts';
 import { getReviewAggregatesForListingIds } from '../data/supabase-reviews';
 import { formatMoney, normalizeCurrency } from '../lib/money';
 import { recordTravelerInterest } from '../lib/traveler-interest';
-import { MarketplaceBrowseShell, MarketplaceFamilySwitch, MarketplaceSortSelect } from '../components/marketplace/MarketplaceBrowseShell';
+import { MarketplaceBrowseShell, MarketplaceSortSelect } from '../components/marketplace/MarketplaceBrowseShell';
 import {
   MarketplaceActiveChip,
   MarketplaceFilterChip,
@@ -48,21 +47,27 @@ import {
   collectStayAmenities,
   collectStayPropertyTypes,
   listingBrowseAmount,
-  MARKETPLACE_BROWSE_GRID_CLASS,
+  marketplaceResultsGridClass,
   parseMarketplaceSort,
   parsePriceChipId,
   parseRatingFilterId,
-  marketplaceFamilySwitchPath,
   marketplaceWhereDisplay,
   parseCalendarDateParam,
   RATING_FILTER_CHIPS,
   stayMatchesCatalogFilters,
-  staysBrowseFilteredEmptyBody,
   type MarketplaceSearchValues,
   type MarketplaceSortOption,
   type PriceChipId,
   type RatingFilterId,
 } from '../lib/marketplaceBrowse';
+import {
+  browseEmptyDestinationBody,
+  browseFilteredEmptyBody,
+  browseFilteredEmptyTitle,
+  browseResultsCountLabel,
+  browseResultsHeading,
+} from '../lib/browseResultsCopy';
+import { buildSearchPreviewStays, readSearchPreviewCount } from '../lib/searchPreviewCatalog';
 
 type Props = {
   onStaySelect: (stay: TourPackage) => void;
@@ -74,7 +79,7 @@ const STAY_SORT_OPTIONS = [
   { id: 'recommended', label: 'Recommended' },
   { id: 'price-asc', label: 'Price: low to high' },
   { id: 'price-desc', label: 'Price: high to low' },
-  { id: 'rating', label: 'Guest rating' },
+  { id: 'rating', label: 'Highest rated' },
 ];
 
 function parseStaysSearch(search: string) {
@@ -117,7 +122,9 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
     url.searchParams.delete('payment');
     window.history.replaceState({}, '', `${url.pathname}${url.search}`);
   }, []);
-  const catalogLoading = isSupabaseConfigured() && supplierListings === null && !error;
+  const [searchPreview] = useState(() => readSearchPreviewCount());
+  const catalogLoading =
+    !searchPreview && isSupabaseConfigured() && supplierListings === null && !error;
   const [q, setQ] = useState(initial.q);
   const [selectedDestination, setSelectedDestination] = useState(initial.destination);
   const [checkIn, setCheckIn] = useState(initial.checkIn);
@@ -199,13 +206,15 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
     if (selectedAmenities.length) p.set('amenities', selectedAmenities.join(','));
     if (sortBy !== 'recommended') p.set('sort', sortBy);
     if (ratingFilter !== 'all') p.set('rating', ratingFilter);
+    if (searchPreview) p.set('searchPreview', searchPreview);
     const next = p.toString() ? `/stays?${p.toString()}` : '/stays';
     if (window.location.pathname + window.location.search !== next) {
       window.history.replaceState({}, '', next);
     }
-  }, [q, selectedDestination, checkIn, checkOut, guests, propertyType, priceRange, selectedAmenities, sortBy, ratingFilter]);
+  }, [q, selectedDestination, checkIn, checkOut, guests, propertyType, priceRange, selectedAmenities, sortBy, ratingFilter, searchPreview]);
 
   const stays = useMemo(() => {
+    if (searchPreview) return filterCatalogByFamily(buildSearchPreviewStays(searchPreview), 'stay');
     if (isSupabaseConfigured()) {
       // Phase 1356 / Stays parity: never invent browse catalog from localStorage while live fetch is pending or failed.
       if (supplierListings !== null) return filterCatalogByFamily(supplierListings, 'stay');
@@ -215,7 +224,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
       getAllListings({ includeSeed: false, includeHolidayPackages: false }),
       'stay'
     );
-  }, [supplierListings]);
+  }, [searchPreview, supplierListings]);
 
   const dateFilterActive = Boolean(checkIn && checkOut && checkOut > checkIn);
 
@@ -666,12 +675,23 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
   const resultTitle = catalogLoading ? (
     <span aria-live="polite">Loading stays</span>
   ) : (
-    <>
-      {filtered.length} {filtered.length === 1 ? 'stay' : 'stays'}
-      {destLabel ? ` in ${destLabel}` : ''}
-      {waitingOnOccupancy ? ' · Updating…' : ''}
-    </>
+    browseResultsHeading('stays', destLabel)
   );
+  const resultCount = catalogLoading
+    ? null
+    : `${browseResultsCountLabel('stays', filtered.length)}${waitingOnOccupancy ? ' · Updating…' : ''}`;
+  const showSort = filtered.length > 1;
+  const showRatingFilter = stays.some((stay) => {
+    if (isSupabaseListingId(stay.id)) {
+      const agg = reviewAggregates.get(stay.id);
+      return Boolean(agg && agg.count > 0);
+    }
+    return stay.reviews > 0 && stay.rating > 0;
+  });
+
+  useEffect(() => {
+    if (!showRatingFilter && ratingFilter !== 'all') setRatingFilter('all');
+  }, [showRatingFilter, ratingFilter]);
 
   const filterPanel = (
     <>
@@ -709,6 +729,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
           ))}
         </MarketplaceFilterChipRow>
       </MarketplaceFilterSection>
+      {showRatingFilter ? (
       <MarketplaceFilterSection title="Rating">
         <MarketplaceFilterChipRow>
           {RATING_FILTER_CHIPS.map((chip) => (
@@ -722,6 +743,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
           ))}
         </MarketplaceFilterChipRow>
       </MarketplaceFilterSection>
+      ) : null}
       {amenityOptions.length > 0 ? (
         <MarketplaceFilterSection title="Amenities">
           <MarketplaceFilterChipRow>
@@ -740,13 +762,13 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
     </>
   );
 
-  const sortControl = (
+  const sortControl = showSort ? (
     <MarketplaceSortSelect
       value={sortBy}
       onChange={(v) => setSortBy(parseMarketplaceSort(v) === 'duration' ? 'recommended' : parseMarketplaceSort(v))}
-      options={STAY_SORT_OPTIONS}
+      options={STAY_SORT_OPTIONS.filter((opt) => opt.id !== 'rating' || showRatingFilter)}
     />
-  );
+  ) : null;
 
   const typeSummary = propertyType !== 'all' && propertyType ? propertyType : null;
   const priceSummary = priceRange !== 'all' ? priceChips.find((c) => c.id === priceRange)?.label ?? priceRange : null;
@@ -792,6 +814,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
           ))}
         </MarketplaceFilterChipRow>
       </MarketplaceFilterMenu>
+      {showRatingFilter ? (
       <MarketplaceFilterMenu label="Rating" closeOnSelect summary={ratingSummary} active={ratingFilter !== 'all'}>
         <MarketplaceFilterChipRow>
           {RATING_FILTER_CHIPS.map((chip) => (
@@ -805,6 +828,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
           ))}
         </MarketplaceFilterChipRow>
       </MarketplaceFilterMenu>
+      ) : null}
       {amenityOptions.length > 0 ? (
         <MarketplaceFilterMenu
           label="Amenities"
@@ -832,37 +856,11 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
       <MarketplaceBrowseShell
         headingId="stays-heading"
         resultTitle={resultTitle}
-        familyNav={
-          <MarketplaceFamilySwitch
-            current="stays"
-            onStays={() => undefined}
-            onTours={() => {
-              if (!onNavigate) return;
-              const next = marketplaceFamilySwitchPath('tours', {
-                q,
-                destination: selectedDestination !== 'all' ? selectedDestination : undefined,
-                date: checkIn,
-                guests,
-              });
-              window.history.pushState({}, '', next);
-              onNavigate('packages');
-            }}
-            onRentals={() => {
-              if (!onNavigate) return;
-              const next = marketplaceFamilySwitchPath('rentals', {
-                q,
-                destination: selectedDestination !== 'all' ? selectedDestination : undefined,
-                date: checkIn,
-                checkout: checkOut,
-              });
-              window.history.pushState({}, '', next);
-              onNavigate('rentals');
-            }}
-          />
-        }
+        resultCount={resultCount}
         search={
           <MarketplaceSearchPill
             family="stays"
+            compact
             values={searchValues}
             onChange={patchDraftSearch}
             onSubmit={(e) => {
@@ -916,7 +914,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
               </button>
             ) : null}
             <button type="button" onClick={closeMobileFilters} className="tv-btn-primary flex-1">
-              Show {filtered.length}
+              Show results
             </button>
           </>
         }
@@ -998,7 +996,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
             </NoticeCallout>
           </div>
         ) : null}
-        {error ? (
+        {error && !searchPreview ? (
           <ErrorState
             className="mb-6"
             title="Stays unavailable"
@@ -1027,7 +1025,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
         {catalogLoading ? (
           <SkeletonCardGrid count={6} />
         ) : occupancyError && dateFilterActive && occupancyLoadedForBrowseKey !== occupancyBrowseKey ? null : filtered.length > 0 ? (
-          <div className={MARKETPLACE_BROWSE_GRID_CLASS}>
+          <div className={marketplaceResultsGridClass(filtered.length)}>
             {filtered.map((item, index) => {
               const guestN = Number.parseInt(guests, 10) || 1;
               const stayQuote =
@@ -1045,6 +1043,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
                   tagLabels={{}}
                   showTagPills={false}
                   size="compact"
+                  layout={filtered.length === 1 ? 'featured' : 'grid'}
                   stayDatesSelected={dateFilterActive}
                   stayStayTotal={
                     stayQuote?.ok
@@ -1071,18 +1070,15 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
                 className="py-8 sm:py-10 max-w-lg"
                 icon={Compass}
                 title="No stays published yet"
-                body="When an operator publishes a stay, it appears here. Traverion does not invent sample apartments."
+                body="Stays will appear here when operators publish them."
                 action={
                   <div className="flex flex-wrap gap-2">
-                    <a href={supplierPortalLandingHref()} className="tv-btn-primary inline-flex">
-                      List a stay
-                    </a>
                     {/* Phase 1694: traveler escapes when the catalog is empty. */}
+                    <button type="button" onClick={() => onNavigate?.('home')} className="tv-btn-primary">
+                      Explore other destinations
+                    </button>
                     <button type="button" onClick={() => onNavigate?.('packages')} className="tv-btn-ghost">
                       Browse tours
-                    </button>
-                    <button type="button" onClick={() => onNavigate?.('home')} className="tv-btn-ghost">
-                      Back to home
                     </button>
                   </div>
                 }
@@ -1091,13 +1087,21 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
               <EmptyState
                 className="py-8 sm:py-10 max-w-lg"
                 icon={Search}
-                title={emptyDueToOccupiedNights ? 'Fully booked for those nights' : 'No stays match'}
+                title={emptyDueToOccupiedNights ? 'Fully booked for those nights' : browseFilteredEmptyTitle('stays')}
                 body={
                   emptyDueToOccupiedNights
                     ? 'Stays that match your other filters are occupied or blocked for those nights. Try other dates or clear filters.'
                     : dateFilterActive
                       ? 'No stays are free for those nights — or the stay has a longer minimum. Try other dates or clear filters.'
-                      : staysBrowseFilteredEmptyBody(q.trim() !== '')
+                      : destLabel &&
+                          propertyType === 'all' &&
+                          priceRange === 'all' &&
+                          selectedAmenities.length === 0 &&
+                          ratingFilter === 'all' &&
+                          !dateFilterActive &&
+                          !guests
+                        ? browseEmptyDestinationBody(destLabel)
+                        : browseFilteredEmptyBody()
                 }
                 action={
                   emptyDueToOccupiedNights || dateFilterActive ? (
@@ -1113,7 +1117,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
                         }}
                         className="tv-btn-primary"
                       >
-                        Try other dates
+                        Change dates
                       </button>
                       {hasActiveFilters ? (
                         <button type="button" onClick={clearAllFilters} className="tv-btn-ghost">
@@ -1121,11 +1125,28 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
                         </button>
                       ) : null}
                     </div>
-                  ) : hasActiveFilters ? (
-                    <button type="button" onClick={clearAllFilters} className="tv-btn-primary">
-                      Clear filters
-                    </button>
-                  ) : undefined
+                  ) : (
+                    <div className="flex flex-wrap gap-2">
+                      {hasActiveFilters ? (
+                        <button type="button" onClick={clearAllFilters} className="tv-btn-primary">
+                          Clear filters
+                        </button>
+                      ) : null}
+                      <button
+                        type="button"
+                        className="tv-btn-secondary"
+                        onClick={() => {
+                          if (window.matchMedia('(max-width: 1023px)').matches) setMobileSearchOpen(true);
+                          else document.getElementById('stays-date')?.focus();
+                        }}
+                      >
+                        Change dates
+                      </button>
+                      <button type="button" className="tv-btn-ghost" onClick={() => onNavigate?.('home')}>
+                        Explore other destinations
+                      </button>
+                    </div>
+                  )
                 }
               />
             )}

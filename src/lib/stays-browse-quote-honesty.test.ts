@@ -12,7 +12,7 @@ describe('Stays browse card quote honesty (Phase 1559)', () => {
   it('hides catalog nightly when dates selected but stayStayTotal is null', () => {
     expect(card).toContain('Phase 1559');
     expect(card).toMatch(/stayQuoteUnavailable[\s\S]*Price unavailable for these dates/);
-    expect(card).toMatch(/stayQuoteUnavailable \? \(\s*<span className="font-bold tracking-tight text-ink">—<\/span>/);
+    expect(card).toMatch(/stayQuoteUnavailable \|\| priceUnavailable \? \(\s*<span className="tv-browse-card__amount">—<\/span>/);
   });
 
   it('Stays passes stayDatesSelected when check-in/out are set', () => {

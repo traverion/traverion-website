@@ -4,6 +4,7 @@ import { Filter, X } from 'lucide-react';
 type Props = {
   headingId: string;
   resultTitle: ReactNode;
+  resultCount?: ReactNode;
   familyNav?: ReactNode;
   search: ReactNode;
   mobileSearch: ReactNode;
@@ -17,7 +18,7 @@ type Props = {
   /** Desktop secondary filter row (popovers) — replaces the left sidebar. */
   desktopFilters?: ReactNode;
   filterFooter?: ReactNode;
-  sortControl: ReactNode;
+  sortControl?: ReactNode;
   activeChips?: ReactNode;
   children: ReactNode;
 };
@@ -25,6 +26,7 @@ type Props = {
 export function MarketplaceBrowseShell({
   headingId,
   resultTitle,
+  resultCount,
   familyNav,
   search,
   mobileSearch,
@@ -51,8 +53,8 @@ export function MarketplaceBrowseShell({
 
   return (
     <div className="min-h-screen bg-paper tv-page">
-      <div className="tv-shell px-4 sm:px-6 lg:px-8 pt-5 sm:pt-7 pb-12">
-        <div className="mb-5 space-y-3">
+      <div className="tv-content pt-4 sm:pt-5 pb-12">
+        <div className="mb-3 space-y-2.5">
           {familyNav}
           {mobileSearch}
           {search}
@@ -67,7 +69,7 @@ export function MarketplaceBrowseShell({
               <Filter className="w-4 h-4" />
               Filters{filterCount > 0 ? ` · ${filterCount}` : ''}
             </button>
-            <div className="min-w-0 flex-1">{sortControl}</div>
+            {sortControl ? <div className="min-w-0 flex-1">{sortControl}</div> : null}
           </div>
         </div>
 
@@ -76,11 +78,18 @@ export function MarketplaceBrowseShell({
         {activeChips}
 
         <section className="min-w-0" aria-labelledby={headingId}>
-          <div className="mb-5 relative z-10 flex flex-wrap items-center justify-between gap-3">
-            <h1 id={headingId} className="tv-page-title !text-[1.15rem] sm:!text-[1.35rem]">
-              {resultTitle}
-            </h1>
-            {!desktopFilters ? <div className="hidden lg:block shrink-0">{sortControl}</div> : null}
+          <div className="mb-4 relative z-10 flex flex-wrap items-end justify-between gap-3">
+            <div>
+              <h1 id={headingId} className="tv-section-heading">
+                {resultTitle}
+              </h1>
+              {resultCount ? (
+                <p className="mt-1 text-sm text-ink-muted tabular-nums" aria-live="polite">
+                  {resultCount}
+                </p>
+              ) : null}
+            </div>
+            {!desktopFilters && sortControl ? <div className="hidden lg:block shrink-0">{sortControl}</div> : null}
           </div>
           {children}
         </section>

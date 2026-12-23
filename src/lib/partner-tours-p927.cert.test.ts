@@ -31,7 +31,7 @@ describe('P9.27 premium tour pages & booking form', () => {
 
   it('refines tour browse presentation without inventing catalog copy', () => {
     expect(packages).toContain('hideFamilyChip');
-    expect(packages).toContain('Live tours from independent operators will appear here');
+    expect(packages).toContain('Tours will appear here when operators publish them.');
     expect(packages).not.toContain('Traverion does not show a demo catalog');
     expect(card).toContain('hideFamilyChip');
   });

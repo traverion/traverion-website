@@ -1,16 +1,18 @@
-import { memo } from 'react';
-import { Heart, MapPin, Users, BedDouble } from 'lucide-react';
+import { memo, useRef } from 'react';
+import { Heart } from 'lucide-react';
 import { prefetchListingDetailsPage } from '../lib/routePrefetch';
 import type { TourPackage } from '../types/tour';
 import type { ListingDiscount } from '../data/supabase-discounts';
 import { getDisplayPriceForTour, isSupabaseListingId } from '../lib/discount-display';
-import { listingHeroImageSrc } from '../lib/listingPhotoGrid';
+import { listingCardPhotoUrls } from '../lib/listingCardPhotos';
 import { listingShowsFreeCancellation } from '../lib/listingTruth';
 import { formatTourDurationDisplay, materializedBookingOptions, parseListingExtras } from '../types/listingExtras';
 import { listingHasUpcomingBookableSeason } from '../lib/booking-quote';
 import { listingIsFamily } from '../lib/inventory';
 import { formatMoney, normalizeCurrency } from '../lib/money';
 import { isListingVisibleToTravelers } from '../lib/product-workflows';
+import { travelerListingPath } from '../lib/travelerListingPath';
+import { ListingCardGallery } from './ListingCardGallery';
 import { ListingCardRating } from './ListingCardRating';
 
 export type PublicListingBrowseCardProps = {
@@ -20,9 +22,9 @@ export type PublicListingBrowseCardProps = {
   discountsByListing: Map<string, ListingDiscount[]> | null;
   reviewAggregate?: { rating: number; count: number };
   tagLabels: Record<string, string>;
-  /** Shorter image for dense rows (e.g. “Recommended”). */
+  /** Kept for call-site compatibility. Card photography is always 4:3. */
   size?: 'default' | 'compact';
-  /** Extra tag chips under the rating (excluding common promo tags). */
+  /** Extra tag chips are no longer rendered on traveler cards. */
   showTagPills?: boolean;
   /** Home search results: small “View details” affordance. */
   showViewDetailsHint?: boolean;
@@ -59,10 +61,21 @@ export type PublicListingBrowseCardProps = {
   } | null;
   /** Hide the generic “Tour” chip on tour catalog pages (family already clear). */
   hideFamilyChip?: boolean;
+  /** Single-result desktop presentation. Grid cards stay the Phase 1C layout. */
+  layout?: 'grid' | 'featured';
 };
 
+function splitRentalPriceLabel(label: string | null): { amount: string; unit: string } | null {
+  if (!label) return null;
+  const parts = label.split(' / ');
+  if (parts.length === 2 && parts[0] && parts[1]) {
+    return { amount: parts[0], unit: `per ${parts[1]}` };
+  }
+  return { amount: label, unit: '' };
+}
+
 /**
- * Customer-facing browse card: hero image, location, title, reviews/rating, duration, from-price.
+ * Customer-facing browse card: photography, location, title, metadata, rating, from-price.
  */
 export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
   tour,
@@ -70,18 +83,15 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
   onSelect,
   discountsByListing,
   reviewAggregate,
-  tagLabels,
-  size = 'default',
-  showTagPills = false,
-  showViewDetailsHint = false,
   stayStayTotal = null,
   stayDatesSelected = false,
   wishlist = null,
   browseDateIso = '',
   partySize,
   rentalBrowse = null,
-  hideFamilyChip = false,
+  layout = 'grid',
 }: PublicListingBrowseCardProps) {
+  const consumedClick = useRef(false);
   // Defense in depth: unpublished listings must not appear on traveler browse surfaces.
   if (!isListingVisibleToTravelers(tour.status)) return null;
   const isStay = listingIsFamily(tour, 'stay');
@@ -104,7 +114,7 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
   const extras = parseListingExtras(tour.listingExtras);
   const stay = isStay ? extras.stay : undefined;
   const stayNightly = stay?.nightlyPriceUsd && stay.nightlyPriceUsd > 0 ? stay.nightlyPriceUsd : fromAmount;
-  const unitLabel = isStay ? 'night' : qualifier ? `per ${qualifier}` : 'per person';
+  const unitLabel = isStay ? 'per night' : qualifier ? `per ${qualifier}` : 'per person';
   const locationLine =
     [tour.city, tour.country].filter(Boolean).join(', ') || tour.destination || 'Various locations';
   const bookingOpts = isStay ? [] : materializedBookingOptions(extras.bookingOptions);
@@ -135,13 +145,18 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
         pickupIncluded ? 'Pickup included' : pickupOrMeet ? 'Pickup or meet' : meetingOnly ? 'Meeting point' : null,
         privateOnly ? 'Private' : null,
       ].filter(Boolean);
-  const metaLine = tourBits.join(' · ');
-  const extraTags =
-    tour.tags?.filter((t) => t !== 'free-cancellation' && t !== 'bestseller') ?? [];
-  const heroSrc = listingHeroImageSrc(tour.image);
+  const stayBits = [propertyType || null, guestLabel, bedroomLabel].filter(Boolean);
+  const metaLine = isStay
+    ? stayBits.join(' · ')
+    : isRental
+      ? [rentalBrowse.badge, rentalBrowse.meta].filter(Boolean).join(' · ')
+      : tourBits.join(' · ');
+  const photos = listingCardPhotoUrls(tour);
   const showWishlist = Boolean(wishlist && isSupabaseListingId(tour.id));
   // Phase 1559: dates selected + no successful stay total → hide catalog nightly.
   const stayQuoteUnavailable = isStay && stayDatesSelected && !stayStayTotal;
+  const rentalPrice = splitRentalPriceLabel(rentalBrowse?.priceLabel ?? null);
+  const href = travelerListingPath(tour);
   const priceAria = isRental
     ? rentalBrowse?.priceLabel
       ? `From ${rentalBrowse.priceLabel}`
@@ -158,12 +173,15 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
           ? `From ${formatMoney(fromAmount, currency)} ${unitLabel}, ${label}`
           : `From ${formatMoney(originalPrice, currency)} ${unitLabel}`;
 
+  const featured = layout === 'featured';
+  const viewLabel = isRental ? 'View rental' : isStay ? 'View stay' : 'View experience';
+
   return (
-    <article className="tv-browse-card group relative">
+    <article className={`tv-browse-card group relative${featured ? ' tv-browse-card--featured' : ''}`}>
       {showWishlist && wishlist ? (
         <button
           type="button"
-          className="tv-browse-card__save lux-flat absolute top-2 right-2 z-10 inline-flex min-h-11 min-w-11 items-center justify-center bg-transparent p-0 text-white transition-transform duration-150 hover:scale-105 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 focus-visible:ring-offset-2 focus-visible:ring-offset-transparent disabled:opacity-60 motion-safe:active:scale-95 motion-reduce:transition-none motion-reduce:hover:scale-100"
+          className="tv-browse-card__save lux-flat"
           aria-label={wishlist.saved ? `Remove ${tour.title} from saved` : `Save ${tour.title}`}
           aria-pressed={wishlist.saved}
           disabled={wishlist.busy}
@@ -182,164 +200,96 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
           />
         </button>
       ) : null}
-      <button
-        type="button"
-        onClick={onSelect}
-        onKeyDown={(e) => {
-          if (e.key === 'Enter' || e.key === ' ') {
+      <a
+        href={href}
+        onClick={(e) => {
+          if (consumedClick.current) {
             e.preventDefault();
-            onSelect();
+            consumedClick.current = false;
+            return;
           }
+          if (e.metaKey || e.ctrlKey || e.shiftKey || e.altKey || e.button !== 0) return;
+          e.preventDefault();
+          onSelect();
         }}
         onPointerEnter={() => prefetchListingDetailsPage(isRental ? 'rental' : isStay ? 'stay' : 'tour')}
-        className="tv-browse-card__surface group lux-flat block w-full overflow-hidden bg-white text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-finland focus-visible:ring-offset-2"
+        className="tv-browse-card__surface group lux-flat block w-full text-left focus:outline-none focus-visible:ring-2 focus-visible:ring-finland focus-visible:ring-offset-2"
         style={{ animationDelay: `${Math.min(index * 35, 240)}ms` }}
         aria-label={`View ${tour.title}. ${priceAria}`}
       >
-        <div
-          className={`tv-browse-card__media relative overflow-hidden bg-[linear-gradient(145deg,#e8eef6_0%,#f4f6f9_48%,#dde6f1_100%)] ${
-            size === 'compact' ? 'aspect-[5/4]' : 'aspect-[4/3]'
-          }`}
-        >
-          {heroSrc ? (
-            <img
-              src={heroSrc}
-              alt=""
-              loading={index < (size === 'compact' ? 4 : 2) ? 'eager' : 'lazy'}
-              fetchPriority={index === 0 ? 'high' : 'low'}
-              decoding="async"
-              width={size === 'compact' ? 640 : 800}
-              height={size === 'compact' ? 512 : 600}
-              sizes="(max-width: 640px) 92vw, (max-width: 1024px) 44vw, 280px"
-              className="h-full w-full object-cover"
-              onError={(e) => {
-                e.currentTarget.style.display = 'none';
-              }}
-            />
+        <div className="tv-browse-card__media">
+          <ListingCardGallery
+            photos={photos}
+            title={tour.title}
+            eager={index < 4}
+            onConsumedClick={() => {
+              consumedClick.current = true;
+            }}
+          />
+          {!isRental && listingShowsFreeCancellation(tour) ? (
+            <span className="tv-browse-card__offer">Free cancellation</span>
           ) : null}
-          <div className="absolute top-2.5 left-2.5 flex flex-wrap gap-1.5 pr-12">
-            {isRental ? (
-              <span className="tv-browse-chip">{rentalBrowse.badge}</span>
-            ) : isStay ? (
-              propertyType ? <span className="tv-browse-chip">{propertyType}</span> : null
-            ) : hideFamilyChip ? null : (
-              <span className="tv-browse-chip">Tour</span>
-            )}
-            {isRental && rentalBrowse.preview ? (
-              <span className="tv-browse-chip tv-browse-chip--accent">Preview</span>
-            ) : null}
-            {!isRental && listingShowsFreeCancellation(tour) ? (
-              <span className="tv-browse-chip tv-browse-chip--success">Free cancellation</span>
-            ) : null}
-          </div>
-            {!isRental && hasDiscount && label ? (
-            <div className="absolute bottom-2.5 left-2.5">
-              <span className="tv-browse-chip bg-[var(--tv-discount-bg,#F8EFEA)] text-[var(--tv-discount-fg,#9A3412)] shadow-none ring-0">
-                {label}
-              </span>
-            </div>
+          {isRental && rentalBrowse.preview ? (
+            <span className="tv-browse-card__offer">Preview</span>
           ) : null}
         </div>
-        <div className={size === 'compact' ? 'p-3' : 'px-3.5 py-3'}>
-          <p className="tv-meta flex items-center gap-1 truncate">
-            <MapPin className="h-3 w-3 shrink-0 text-finland/80" aria-hidden strokeWidth={2} />
-            <span className="truncate">{locationLine}</span>
-          </p>
-          <h3 title={tour.title} className="tv-card-title mt-1 line-clamp-2 break-words [overflow-wrap:anywhere]">
+        <div className="tv-browse-card__body">
+          <p className="tv-browse-card__location">{locationLine}</p>
+          <h3 title={tour.title} className="tv-browse-card__title">
             {tour.title}
           </h3>
-          <div className="mt-1.5">
-            <ListingCardRating tour={tour} aggregate={reviewAggregate} compact />
-          </div>
-          {isStay && (guestLabel || bedroomLabel) ? (
-            <p className="tv-meta mt-1.5 flex flex-wrap items-center gap-x-2.5 gap-y-0.5">
-              {guestLabel ? (
-                <span className="inline-flex items-center gap-1">
-                  <Users className="h-3 w-3 shrink-0 opacity-70" aria-hidden strokeWidth={2} />
-                  {guestLabel}
-                </span>
-              ) : null}
-              {bedroomLabel ? (
-                <span className="inline-flex items-center gap-1">
-                  <BedDouble className="h-3 w-3 shrink-0 opacity-70" aria-hidden strokeWidth={2} />
-                  {bedroomLabel}
-                </span>
-              ) : null}
-            </p>
-          ) : isRental && rentalBrowse.meta ? (
-            <p className="tv-meta mt-1 truncate">{rentalBrowse.meta}</p>
-          ) : metaLine ? (
-            <p className="tv-meta mt-1 truncate">{metaLine}</p>
-          ) : null}
-          {/* Phase 1803: price row — clearer From + amount hierarchy on browse cards. */}
-          <p
-            className={`mt-2.5 flex flex-wrap items-baseline gap-x-1.5 gap-y-0.5 tabular-nums ${
-              isStay && stayStayTotal ? 'text-lg' : 'text-[1.0625rem] sm:text-lg'
-            }`}
-            aria-label={priceAria}
-          >
+          {metaLine ? <p className="tv-browse-card__meta">{metaLine}</p> : null}
+          <ListingCardRating tour={tour} aggregate={reviewAggregate} compact />
+          <p className="tv-browse-card__price" aria-label={priceAria}>
             {isRental ? (
-              rentalBrowse.priceLabel ? (
+              rentalPrice ? (
                 <>
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">From</span>
-                  <span className="font-bold tracking-tight text-ink">{rentalBrowse.priceLabel}</span>
+                  <span className="tv-browse-card__from">From</span>
+                  <span className="tv-browse-card__amount">{rentalPrice.amount}</span>
+                  {rentalPrice.unit ? <span className="tv-browse-card__unit">{rentalPrice.unit}</span> : null}
                 </>
               ) : (
-                <span className="font-bold tracking-tight text-ink">—</span>
+                <span className="tv-browse-card__amount">—</span>
               )
             ) : offersUnknown ? (
-              <span className="text-[13px] font-medium text-ink-faint">Checking offers…</span>
+              <span className="tv-browse-card__pending">Checking offers…</span>
             ) : isStay && stayStayTotal ? (
               <>
-                <span className="font-bold tracking-tight text-ink">
+                <span className="tv-browse-card__amount">
                   {formatMoney(stayStayTotal.total, stayStayTotal.currency)}
                 </span>
-                <span className="text-[13px] font-medium text-ink-muted">
+                <span className="tv-browse-card__unit">
                   total · {stayStayTotal.nights} night{stayStayTotal.nights === 1 ? '' : 's'}
                 </span>
-                <span className="w-full text-xs font-medium text-ink-faint">
-                  {formatMoney(stayNightly, currency)} / night
+                <span className="tv-browse-card__unit w-full">
+                  {formatMoney(stayNightly, currency)} per night
                 </span>
               </>
             ) : stayQuoteUnavailable || priceUnavailable ? (
-              <span className="font-bold tracking-tight text-ink">—</span>
+              <span className="tv-browse-card__amount">—</span>
             ) : (
               <>
-                {isStay ? null : (
-                  <span className="text-[11px] font-semibold uppercase tracking-wide text-ink-muted">From</span>
-                )}
+                {isStay ? null : <span className="tv-browse-card__from">From</span>}
                 {showStrikethrough && !isStay ? (
-                  <span className="text-sm font-medium text-ink-faint line-through">
-                    {formatMoney(originalPrice, currency)}
-                  </span>
+                  <span className="tv-browse-card__was">{formatMoney(originalPrice, currency)}</span>
                 ) : null}
                 <span
-                  className={`font-bold tracking-tight tabular-nums ${
-                    hasDiscount && !isStay ? 'text-[var(--tv-discount-fg,#9A3412)]' : 'text-ink'
+                  className={`tv-browse-card__amount${
+                    hasDiscount && !isStay ? ' is-discounted' : ''
                   }`}
                 >
                   {formatMoney(isStay ? stayNightly : fromAmount, currency)}
                 </span>
-                <span className="text-[13px] font-medium text-ink-muted">
-                  {isStay ? `/ ${unitLabel}` : unitLabel}
-                </span>
+                <span className="tv-browse-card__unit">{unitLabel}</span>
+                {hasDiscount && label && !isStay ? (
+                  <span className="tv-browse-card__deal">{label}</span>
+                ) : null}
               </>
             )}
           </p>
-          {showTagPills && extraTags.length > 0 ? (
-            <div className="mt-2 flex flex-wrap gap-1.5">
-              {extraTags.slice(0, 3).map((tagId) => (
-                <span key={tagId} className="tv-browse-chip tv-browse-chip--tag">
-                  {tagLabels[tagId] ?? tagId}
-                </span>
-              ))}
-            </div>
-          ) : null}
-          {showViewDetailsHint ? (
-            <p className="mt-2 text-sm font-medium text-finland">View details</p>
-          ) : null}
+          {featured ? <span className="tv-browse-card__cta">{viewLabel}</span> : null}
         </div>
-      </button>
+      </a>
     </article>
   );
 });

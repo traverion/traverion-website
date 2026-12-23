@@ -17,7 +17,7 @@ describe('Route prefetch performance', () => {
   it('browse cards prefetch the matching detail chunk for tours and stays', () => {
     const card = readFileSync(resolve(__dirname, '../components/PublicListingBrowseCard.tsx'), 'utf8');
     expect(card).toContain('prefetchListingDetailsPage');
-    expect(card).toContain("isStay ? 'stay' : 'tour'");
+    expect(card).toContain("isRental ? 'rental' : isStay ? 'stay' : 'tour'");
   });
 
   it('partner section prefetch respects the same Save-Data / 2G gate', () => {

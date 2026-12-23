@@ -25,6 +25,8 @@ type Props = {
   trailing?: ReactNode;
   ariaLabel?: string;
   className?: string;
+  /** Compact results-page search. Homepage keeps the larger hero pill. */
+  compact?: boolean;
 };
 
 function FieldShell({
@@ -206,6 +208,7 @@ export function MarketplaceSearchPill({
   trailing,
   ariaLabel,
   className = '',
+  compact = false,
 }: Props) {
   const isStay = family === 'stays';
   const isRental = family === 'rentals';
@@ -219,7 +222,11 @@ export function MarketplaceSearchPill({
   return (
     <form
       onSubmit={onSubmit ?? ((e) => e.preventDefault())}
-      className={`tv-hero-search hidden items-center gap-0 overflow-visible rounded-[1.15rem] bg-white p-1.5 ring-1 ring-black/[0.04] lg:grid ${grid} ${className}`}
+      className={`${
+        compact
+          ? 'tv-results-search hidden items-center gap-0 overflow-visible lg:grid'
+          : 'tv-hero-search hidden items-center gap-0 overflow-visible rounded-[1.15rem] bg-white p-1.5 ring-1 ring-black/[0.04] lg:grid'
+      } ${grid} ${className}`}
       aria-label={ariaLabel ?? (isRental ? 'Search rentals' : isStay ? 'Search stays' : 'Search tours')}
     >
       <MarketplaceSearchFields family={family} values={values} onChange={onChange} idPrefix={idPrefix} />
@@ -291,13 +298,13 @@ export function MarketplaceMobileSearchTrigger({
     <button
       type="button"
       onClick={onClick}
-      className="tv-hero-search flex w-full items-center gap-3 rounded-[1.15rem] bg-white px-4 py-3.5 text-left text-ink ring-1 ring-black/[0.05] transition-transform active:scale-[0.99] lg:hidden"
+      className="tv-results-search-summary flex w-full items-center gap-3 rounded-[0.9rem] bg-white px-3.5 py-2.5 text-left text-ink lg:hidden"
       aria-label={ariaLabel}
       aria-haspopup="dialog"
       aria-expanded={expanded}
       aria-controls={controlsId}
     >
-      <span className="flex h-9 w-9 shrink-0 items-center justify-center rounded-[0.7rem] bg-finland text-white" aria-hidden>
+      <span className="flex h-8 w-8 shrink-0 items-center justify-center text-finland" aria-hidden>
         <Search className="h-4 w-4" />
       </span>
       <span className="min-w-0 flex-1">

@@ -13,14 +13,21 @@ import {
 import { rentalCategoryTitle, rentalFromPrice, rentalItemLabel } from '../lib/rental-presentation';
 import { formatMoney } from '../lib/money';
 import {
-  MARKETPLACE_BROWSE_GRID_CLASS,
+  marketplaceResultsGridClass,
   buildPriceChips,
-  marketplaceFamilySwitchPath,
   matchesPriceChip,
   parsePriceChipId,
   type MarketplaceSearchValues,
   type PriceChipId,
 } from '../lib/marketplaceBrowse';
+import {
+  browseEmptyDestinationBody,
+  browseFilteredEmptyBody,
+  browseFilteredEmptyTitle,
+  browseResultsCountLabel,
+  browseResultsHeading,
+} from '../lib/browseResultsCopy';
+import { buildSearchPreviewRentals, readSearchPreviewCount } from '../lib/searchPreviewCatalog';
 import { PublicListingBrowseCard } from '../components/PublicListingBrowseCard';
 import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
@@ -30,7 +37,6 @@ import { isSupabaseListingId } from '../lib/discount-display';
 import { isSupabaseConfigured } from '../lib/supabase';
 import {
   MarketplaceBrowseShell,
-  MarketplaceFamilySwitch,
   MarketplaceSortSelect,
 } from '../components/marketplace/MarketplaceBrowseShell';
 import {
@@ -120,6 +126,7 @@ function durationMeta(rental: RentalDetails): string {
 
 export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
   const start = initialSearch();
+  const [searchPreview] = useState(() => readSearchPreviewCount());
   const [rows, setRows] = useState<Row[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -151,6 +158,19 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
       setLoading(true);
       setError(null);
       try {
+        if (searchPreview) {
+          const next: Row[] = [];
+          for (const listing of buildSearchPreviewRentals(searchPreview)) {
+            const rental =
+              normalizeRentalDetails(listing.listingExtras?.rental) ?? normalizeRentalDetails(listing.listingExtras);
+            if (rental) next.push({ listing, rental });
+          }
+          if (!cancelled) {
+            setRows(next);
+            setLoading(false);
+          }
+          return;
+        }
         const listings = await fetchAllListings();
         const previews = await loadRentalDevPreviews();
         if (cancelled) return;
@@ -174,7 +194,7 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
     return () => {
       cancelled = true;
     };
-  }, [reloadKey]);
+  }, [reloadKey, searchPreview]);
 
   const rentalIdsKey = useMemo(
     () =>
@@ -236,12 +256,13 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
     if (duration !== 'any') p.set('duration', duration);
     if (price !== 'all') p.set('price', price);
     if (sort !== 'recommended') p.set('sort', sort);
+    if (searchPreview) p.set('searchPreview', searchPreview);
     const next = p.toString();
     const url = next ? `/rentals?${next}` : '/rentals';
     if (window.location.pathname === '/rentals' && `${window.location.pathname}${window.location.search}` !== url) {
       window.history.replaceState({}, '', url);
     }
-  }, [where, date, checkout, category, duration, price, sort]);
+  }, [where, date, checkout, category, duration, price, sort, searchPreview]);
 
   const priceChips = useMemo(() => buildPriceChips('EUR', formatMoney), []);
 
@@ -298,13 +319,31 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
   }, [rows, where, category, duration, price, date, checkout, sort]);
 
   const extraFilterCount = (category ? 1 : 0) + (duration !== 'any' ? 1 : 0) + (price !== 'all' ? 1 : 0);
+  const destLabel = where.trim() || null;
   const resultTitle = loading ? (
-    <span className="inline-block h-7 w-36 animate-pulse rounded-md bg-black/[0.06]" aria-hidden />
-  ) : filtered.length === 1 ? (
-    '1 rental'
+    <span aria-live="polite">Loading rentals</span>
   ) : (
-    `${filtered.length} rentals`
+    browseResultsHeading('rentals', destLabel)
   );
+  const resultCount = loading ? null : browseResultsCountLabel('rentals', filtered.length);
+  const showSort = filtered.length > 1;
+  const availableCategories = useMemo(() => {
+    const ids = new Set(rows.map((row) => row.rental.category).filter(Boolean));
+    return Object.values(RENTAL_CATEGORY_CONFIG).filter((item) => ids.has(item.id));
+  }, [rows]);
+  const showDurationFilter = useMemo(() => {
+    const hour = rows.some((row) => rentalListingOffersUnit(row.rental, 'hour'));
+    const day = rows.some((row) => rentalListingOffersUnit(row.rental, 'day'));
+    return hour && day;
+  }, [rows]);
+
+  useEffect(() => {
+    if (category && !availableCategories.some((item) => item.id === category)) setCategory('');
+  }, [availableCategories, category]);
+
+  useEffect(() => {
+    if (!showDurationFilter && duration !== 'any') setDuration('any');
+  }, [showDurationFilter, duration]);
 
   const whenLabel = date
     ? checkout && checkout !== date
@@ -318,7 +357,7 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
     setPrice('all');
   };
 
-  const sortControl = (
+  const sortControl = showSort ? (
     <MarketplaceSortSelect
       value={sort}
       onChange={(next) => setSort(readSort(next))}
@@ -328,14 +367,14 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
         { id: 'price-desc', label: 'Price: high to low' },
       ]}
     />
-  );
+  ) : null;
 
   const categoryChips = (
     <MarketplaceFilterChipRow>
       <MarketplaceFilterChip pressed={!category} onClick={() => setCategory('')}>
         All
       </MarketplaceFilterChip>
-      {Object.values(RENTAL_CATEGORY_CONFIG).map((item) => (
+      {availableCategories.map((item) => (
         <MarketplaceFilterChip
           key={item.id}
           pressed={category === item.id}
@@ -375,24 +414,30 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
 
   const filterPanel = (
     <>
-      <MarketplaceFilterSection title="Category">{categoryChips}</MarketplaceFilterSection>
+      {availableCategories.length > 1 ? (
+        <MarketplaceFilterSection title="Category">{categoryChips}</MarketplaceFilterSection>
+      ) : null}
       <MarketplaceFilterSection title="Price" hint="Starting rate">
         {priceChipRow}
       </MarketplaceFilterSection>
-      <MarketplaceFilterSection title="Duration">{durationChips}</MarketplaceFilterSection>
+      {showDurationFilter ? (
+        <MarketplaceFilterSection title="Duration">{durationChips}</MarketplaceFilterSection>
+      ) : null}
     </>
   );
 
   const desktopFilters = (
     <MarketplaceSecondaryFilterRow sortControl={sortControl}>
-      <MarketplaceFilterMenu
-        label="Category"
-        summary={category ? RENTAL_CATEGORY_CONFIG[category].title : null}
-        active={Boolean(category)}
-        closeOnSelect
-      >
-        {categoryChips}
-      </MarketplaceFilterMenu>
+      {availableCategories.length > 1 ? (
+        <MarketplaceFilterMenu
+          label="Category"
+          summary={category ? RENTAL_CATEGORY_CONFIG[category].title : null}
+          active={Boolean(category)}
+          closeOnSelect
+        >
+          {categoryChips}
+        </MarketplaceFilterMenu>
+      ) : null}
       <MarketplaceFilterMenu
         label="Price"
         summary={price === 'all' ? null : priceChips.find((chip) => chip.id === price)?.label}
@@ -401,44 +446,29 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
       >
         {priceChipRow}
       </MarketplaceFilterMenu>
-      <MarketplaceFilterMenu
-        label="Duration"
-        summary={duration === 'day' ? 'Daily' : duration === 'hour' ? 'Hourly' : null}
-        active={duration !== 'any'}
-        closeOnSelect
-      >
-        {durationChips}
-      </MarketplaceFilterMenu>
+      {showDurationFilter ? (
+        <MarketplaceFilterMenu
+          label="Duration"
+          summary={duration === 'day' ? 'Daily' : duration === 'hour' ? 'Hourly' : null}
+          active={duration !== 'any'}
+          closeOnSelect
+        >
+          {durationChips}
+        </MarketplaceFilterMenu>
+      ) : null}
     </MarketplaceSecondaryFilterRow>
   );
-
-  const goFamily = (target: 'tours' | 'stays' | 'rentals', page: string) => {
-    if (!onNavigate || target === 'rentals') return;
-    const next = marketplaceFamilySwitchPath(target, {
-      q: where,
-      date,
-      checkout,
-    });
-    window.history.pushState({}, '', next);
-    onNavigate(page);
-  };
 
   return (
     <>
       <MarketplaceBrowseShell
         headingId="rentals-heading"
         resultTitle={resultTitle}
-        familyNav={
-          <MarketplaceFamilySwitch
-            current="rentals"
-            onTours={() => goFamily('tours', 'packages')}
-            onStays={() => goFamily('stays', 'stays')}
-            onRentals={() => undefined}
-          />
-        }
+        resultCount={resultCount}
         search={
           <MarketplaceSearchPill
             family="rentals"
+            compact
             values={searchValues}
             onChange={patchDraftSearch}
             onSubmit={(event) => {
@@ -490,7 +520,7 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
               onClick={() => setMobileFiltersOpen(false)}
               className="tv-btn-primary flex-1"
             >
-              Show {filtered.length}
+              Show results
             </button>
           </>
         }
@@ -536,11 +566,26 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
                   onRemove={() => setPrice('all')}
                 />
               ) : null}
+              <button
+                type="button"
+                onClick={() => {
+                  setWhere('');
+                  setDraftWhere('');
+                  setDate('');
+                  setDraftDate('');
+                  setCheckout('');
+                  setDraftCheckout('');
+                  clearFilters();
+                }}
+                className="lux-flat rounded-full bg-finland px-3 py-1.5 text-xs font-semibold text-white shadow-sm ring-1 ring-finland/30"
+              >
+                Clear all
+              </button>
             </div>
           ) : null
         }
       >
-        {rows.some((row) => isRentalDevPreviewId(row.listing.id)) ? (
+        {!searchPreview && rows.some((row) => isRentalDevPreviewId(row.listing.id)) ? (
           <p className="mb-4 rounded-xl bg-[#F4F6F8] px-3.5 py-2.5 text-sm text-ink-muted" role="note">
             Development preview. These sample rentals stay on this computer. They are not public listings and cannot be booked.
           </p>
@@ -556,16 +601,16 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
         ) : rows.length === 0 ? (
           <EmptyState
             icon={KeyRound}
-            title="No rentals are published yet"
-            body="Operators are preparing equipment listings. Online payment for rentals stays closed until bookings are ready."
+            title="No rentals published yet"
+            body="Rentals will appear here when operators publish them."
             action={
               onNavigate ? (
                 <div className="flex flex-wrap justify-center gap-2">
-                  <button type="button" className="tv-btn-secondary" onClick={() => onNavigate('packages')}>
-                    Browse tours
+                  <button type="button" className="tv-btn-primary" onClick={() => onNavigate('home')}>
+                    Explore other destinations
                   </button>
-                  <button type="button" className="tv-btn-secondary" onClick={() => onNavigate('stays')}>
-                    Browse stays
+                  <button type="button" className="tv-btn-ghost" onClick={() => onNavigate('packages')}>
+                    Browse tours
                   </button>
                 </div>
               ) : undefined
@@ -574,13 +619,17 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
         ) : filtered.length === 0 ? (
           <EmptyState
             icon={Search}
-            title="No rentals match these filters"
-            body="Try another destination, date, or category. Only published rentals are shown."
+            title={browseFilteredEmptyTitle('rentals')}
+            body={
+              destLabel && extraFilterCount === 0 && !date
+                ? browseEmptyDestinationBody(destLabel)
+                : browseFilteredEmptyBody()
+            }
             action={
               <div className="flex flex-wrap justify-center gap-2">
                 <button
                   type="button"
-                  className="tv-btn-secondary"
+                  className="tv-btn-primary"
                   onClick={() => {
                     setWhere('');
                     setDraftWhere('');
@@ -591,23 +640,28 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
                     clearFilters();
                   }}
                 >
-                  Clear search
+                  Clear filters
+                </button>
+                <button
+                  type="button"
+                  className="tv-btn-secondary"
+                  onClick={() => {
+                    if (window.matchMedia('(max-width: 1023px)').matches) setMobileSearchOpen(true);
+                    else document.getElementById('rentals-date')?.focus();
+                  }}
+                >
+                  Change dates
                 </button>
                 {onNavigate ? (
-                  <>
-                    <button type="button" className="tv-btn-ghost" onClick={() => onNavigate('packages')}>
-                      Tours
-                    </button>
-                    <button type="button" className="tv-btn-ghost" onClick={() => onNavigate('stays')}>
-                      Stays
-                    </button>
-                  </>
+                  <button type="button" className="tv-btn-ghost" onClick={() => onNavigate('home')}>
+                    Explore other destinations
+                  </button>
                 ) : null}
               </div>
             }
           />
         ) : (
-          <div className={MARKETPLACE_BROWSE_GRID_CLASS}>
+          <div className={marketplaceResultsGridClass(filtered.length)}>
             {filtered.map((row, index) => {
               const from = rentalFromPrice(row.rental);
               return (
@@ -619,6 +673,7 @@ export default function RentalsCatalog({ onOpenListing, onNavigate }: Props) {
                   discountsByListing={null}
                   reviewAggregate={reviewAggregates.get(row.listing.id)}
                   tagLabels={{}}
+                  layout={filtered.length === 1 ? 'featured' : 'grid'}
                   rentalBrowse={{
                     badge: rentalCategoryTitle(row.rental),
                     meta: durationMeta(row.rental),
