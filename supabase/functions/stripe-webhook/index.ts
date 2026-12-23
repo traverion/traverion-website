@@ -737,9 +737,12 @@ serve(async (req) => {
                 refunds = (listed.data ?? [])
                   .filter((row) => row.status === 'succeeded' || row.status === 'pending')
                   .map((row) => ({ id: row.id, amount: row.amount ?? 0, created: row.created ?? 0 }))
-                  .sort((a, b) => a.created - b.created);
+                  .sort((a, b) => a.created - b.created || a.id.localeCompare(b.id));
               } catch {
-                refunds = latestRefundId ? [{ id: latestRefundId, amount: 0, created: 0 }] : [];
+                throw new Error('stripe_refund_list_unavailable');
+              }
+              if (refunds.length === 0) {
+                throw new Error('stripe_refund_list_empty');
               }
               const { data: existingAdj } = await admin
                 .from('supplier_ledger_entries')
@@ -756,13 +759,8 @@ serve(async (req) => {
               let refundedMinor = 0;
               const pending = refunds.filter((row) => !recorded.has(row.id));
               if (pending.length === 0) {
-                const { error: shrinkEarnErr } = await admin.rpc('shrink_paid_booking_earnings', {
-                  p_booking_id: booking.id,
-                  p_remaining: remainingPaid,
-                  p_refund_ref: latestRefundId,
-                  p_payment_intent_id: paymentIntentId,
-                });
-                if (shrinkEarnErr) throw new Error(shrinkEarnErr.message);
+                // Every listed refund already has its own adjustment. Do not
+                // attach a combined remaining delta to the newest refund id.
               } else {
                 for (const refund of refunds) {
                   refundedMinor += refund.amount;

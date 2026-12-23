@@ -27,6 +27,8 @@ export type PayoutStatementLine = {
   commissionMinor: number | null;
   commissionBps: number | null;
   netMinor: number;
+  refundsMinor?: number | null;
+  remainingGrossMinor?: number | null;
 };
 
 export type PayoutStatementInput = {
@@ -41,6 +43,15 @@ export type PayoutStatementInput = {
   paymentReference?: string | null;
   lines: PayoutStatementLine[];
   totalNetMinor: number;
+  originalBookingRevenueMinor?: number | null;
+  customerRefundsMinor?: number | null;
+  remainingBookingRevenueMinor?: number | null;
+  platformCommissionMinor?: number | null;
+  supplierEarningsMinor?: number | null;
+  previousNegativeBalanceMinor?: number | null;
+  recoveryAppliedMinor?: number | null;
+  otherAdjustmentsMinor?: number | null;
+  outstandingDebtMinor?: number | null;
 };
 
 function pdfEscape(value: string): string {
@@ -129,7 +140,9 @@ export function payoutStatementLines(input: PayoutStatementInput): string[] {
     `Reference: ${input.reference}`,
     `Issue date: ${input.issueDate}`,
     '',
-    'This statement lists net booking earnings included in a confirmed payout record.',
+    input.paidAt
+      ? 'This statement lists net booking earnings included in a confirmed payout record.'
+      : 'This preparation statement lists the amounts included in a prepared payout period. It is not a bank payout.',
     'It is not a VAT invoice. Tax and VAT figures are not invented on this statement.',
     input.paidAt
       ? `Payment recorded at ${input.paidAt}.`
@@ -152,18 +165,56 @@ export function payoutStatementLines(input: PayoutStatementInput): string[] {
   }
   for (const line of input.lines) {
     lines.push(`${line.reference}  ${line.experience}`);
-    if (line.grossMinor != null && line.commissionMinor != null && line.commissionBps != null) {
+    if (line.grossMinor != null) {
       lines.push(
-        `  Customer booking amount ${formatMinorMoney(line.grossMinor, input.currency)}`
-      );
-      lines.push(
-        `  Traverion commission (${formatBpsAsPercent(line.commissionBps)}) -${formatMinorMoney(line.commissionMinor, input.currency)}`
+        `  Original booking revenue ${formatMinorMoney(line.grossMinor, input.currency)}`
       );
     }
-    lines.push(`  Net ${formatMinorMoney(line.netMinor, input.currency)}`);
+    if (line.refundsMinor != null) {
+      lines.push(`  Customer refunds ${formatMinorMoney(line.refundsMinor, input.currency)}`);
+    }
+    if (line.remainingGrossMinor != null) {
+      lines.push(
+        `  Remaining booking revenue ${formatMinorMoney(line.remainingGrossMinor, input.currency)}`
+      );
+    }
+    if (line.commissionMinor != null && line.commissionBps != null) {
+      lines.push(
+        `  Platform commission (${formatBpsAsPercent(line.commissionBps)}) -${formatMinorMoney(line.commissionMinor, input.currency)}`
+      );
+    }
+    lines.push(`  Supplier earnings ${formatMinorMoney(line.netMinor, input.currency)}`);
   }
   lines.push('');
+  if (input.originalBookingRevenueMinor != null) {
+    lines.push(`Original booking revenue: ${formatMinorMoney(input.originalBookingRevenueMinor, input.currency)}`);
+  }
+  if (input.customerRefundsMinor != null) {
+    lines.push(`Customer refunds: ${formatMinorMoney(input.customerRefundsMinor, input.currency)}`);
+  }
+  if (input.remainingBookingRevenueMinor != null) {
+    lines.push(`Remaining booking revenue: ${formatMinorMoney(input.remainingBookingRevenueMinor, input.currency)}`);
+  }
+  if (input.platformCommissionMinor != null) {
+    lines.push(`Platform commission: ${formatMinorMoney(input.platformCommissionMinor, input.currency)}`);
+  }
+  if (input.supplierEarningsMinor != null) {
+    lines.push(`Supplier earnings: ${formatMinorMoney(input.supplierEarningsMinor, input.currency)}`);
+  }
+  if (input.previousNegativeBalanceMinor != null) {
+    lines.push(`Previous negative balance: ${formatMinorMoney(input.previousNegativeBalanceMinor, input.currency)}`);
+  }
+  if (input.recoveryAppliedMinor != null) {
+    lines.push(`Recovery applied: ${formatMinorMoney(input.recoveryAppliedMinor, input.currency)}`);
+  }
+  if (input.otherAdjustmentsMinor != null) {
+    lines.push(`Other adjustments: ${formatMinorMoney(input.otherAdjustmentsMinor, input.currency)}`);
+  }
+  lines.push(`Final payable amount: ${formatMinorMoney(input.totalNetMinor, input.currency)}`);
   lines.push(`Net amount payable to supplier: ${formatMinorMoney(input.totalNetMinor, input.currency)}`);
+  if (input.outstandingDebtMinor != null) {
+    lines.push(`Outstanding debt: ${formatMinorMoney(input.outstandingDebtMinor, input.currency)}`);
+  }
   return lines;
 }
 

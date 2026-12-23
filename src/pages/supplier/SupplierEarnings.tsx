@@ -11,6 +11,7 @@ import {
   fetchPartnerIncomeHistory,
   fetchPartnerIncomeSummary,
   fetchSupplierEarnings,
+  fetchSupplierCommercialSnapshots,
   fetchSupplierPayoutPeriodItems,
   fetchSupplierPayoutPeriods,
   type BookingCommercialSnapshotRow,
@@ -40,6 +41,7 @@ import {
   ledgerRecoveryTotal,
 } from '../../lib/supplier-ledger-balance';
 import { fromMinorUnits } from '../../lib/commercial-money';
+import { buildSupplierPayoutReconciliation } from '../../lib/supplier-payout-reconciliation';
 import {
   showAdminStripeTestDiagnostics,
   SUPPLIER_TEST_DATA_LABEL,
@@ -223,6 +225,7 @@ export default function SupplierEarnings() {
   const [selectedPayoutItems, setSelectedPayoutItems] = useState<
     Awaited<ReturnType<typeof fetchSupplierPayoutPeriodItems>>
   >([]);
+  const [selectedPayoutRecon, setSelectedPayoutRecon] = useState<ReturnType<typeof buildSupplierPayoutReconciliation> | null>(null);
   const [tab, setTab] = useState<'overview' | 'earnings' | 'payouts' | 'documents' | 'settings'>(() => {
     if (typeof window === 'undefined') return 'overview';
     const value = new URLSearchParams(window.location.search).get('tab');
@@ -941,6 +944,7 @@ export default function SupplierEarnings() {
       return;
     }
     const included = await fetchSupplierPayoutPeriodItems(period.id);
+    const recon = await payoutReconciliationFor(period, included);
     const bytes = statementPdf(
       payoutStatementLines({
         reference: `PS-${period.period_key}`,
@@ -953,36 +957,117 @@ export default function SupplierEarnings() {
         paidAt: period.paid_at,
         paymentReference: period.paid_via,
         totalNetMinor: Number(period.amount_minor) || 0,
-        lines: included.map((item) => {
-          const row = incomeRows.find((earning) => earning.bookingId === item.booking_id);
-          return {
-            reference: row?.reference ?? item.booking_id.slice(0, 8),
-            experience: row?.experience ?? 'Booking',
-            grossMinor: row?.grossMinor ?? null,
-            commissionMinor: row?.commissionMinor ?? null,
-            commissionBps: row?.commissionBps ?? null,
-            netMinor: Number(item.amount_minor) || 0,
-          };
-        }),
+        originalBookingRevenueMinor: recon.originalBookingRevenueMinor,
+        customerRefundsMinor: recon.customerRefundsMinor,
+        remainingBookingRevenueMinor: recon.remainingBookingRevenueMinor,
+        platformCommissionMinor: recon.platformCommissionMinor,
+        supplierEarningsMinor: recon.supplierEarningsMinor,
+        previousNegativeBalanceMinor: recon.previousNegativeBalanceMinor,
+        recoveryAppliedMinor: recon.recoveryAppliedMinor,
+        otherAdjustmentsMinor: recon.otherAdjustmentsMinor,
+        outstandingDebtMinor: recon.outstandingDebtMinor,
+        lines: recon.bookings.map((line) => ({
+          reference: line.reference,
+          experience: line.experience,
+          grossMinor: line.originalBookingRevenueMinor,
+          refundsMinor: line.customerRefundsMinor,
+          remainingGrossMinor: line.remainingBookingRevenueMinor,
+          commissionMinor: line.platformCommissionMinor,
+          commissionBps: line.commissionBps,
+          netMinor: line.supplierEarningsMinor,
+        })),
       })
     );
     if (download) downloadPdf(`traverion-payout-${period.period_key}.pdf`, bytes);
     else openPdf(bytes);
   };
 
+  const openPreparationStatement = async (period: SupplierPayoutPeriodRow, download: boolean) => {
+    const included = await fetchSupplierPayoutPeriodItems(period.id);
+    const recon = await payoutReconciliationFor(period, included);
+    const bytes = statementPdf(
+      payoutStatementLines({
+        reference: `PS-${period.period_key}`,
+        issueDate: localYmd(),
+        supplierName: profile?.company_legal_name ?? profile?.display_name ?? null,
+        currency: period.currency,
+        periodStart: period.period_start,
+        periodEnd: period.period_end,
+        statusLabel: periodPayoutLabel(period.status, period.paid_at, period.connect_lifecycle),
+        paidAt: null,
+        paymentReference: null,
+        totalNetMinor: Number(period.amount_minor) || 0,
+        originalBookingRevenueMinor: recon.originalBookingRevenueMinor,
+        customerRefundsMinor: recon.customerRefundsMinor,
+        remainingBookingRevenueMinor: recon.remainingBookingRevenueMinor,
+        platformCommissionMinor: recon.platformCommissionMinor,
+        supplierEarningsMinor: recon.supplierEarningsMinor,
+        previousNegativeBalanceMinor: recon.previousNegativeBalanceMinor,
+        recoveryAppliedMinor: recon.recoveryAppliedMinor,
+        otherAdjustmentsMinor: recon.otherAdjustmentsMinor,
+        outstandingDebtMinor: recon.outstandingDebtMinor,
+        lines: recon.bookings.map((line) => ({
+          reference: line.reference,
+          experience: line.experience,
+          grossMinor: line.originalBookingRevenueMinor,
+          refundsMinor: line.customerRefundsMinor,
+          remainingGrossMinor: line.remainingBookingRevenueMinor,
+          commissionMinor: line.platformCommissionMinor,
+          commissionBps: line.commissionBps,
+          netMinor: line.supplierEarningsMinor,
+        })),
+      })
+    );
+    if (download) downloadPdf(`traverion-payout-prep-${period.period_key}.pdf`, bytes);
+    else openPdf(bytes);
+  };
+
+  const payoutReconciliationFor = async (
+    period: SupplierPayoutPeriodRow,
+    included: Awaited<ReturnType<typeof fetchSupplierPayoutPeriodItems>>
+  ) => {
+    const snaps = await fetchSupplierCommercialSnapshots(user?.id ?? '');
+    return buildSupplierPayoutReconciliation({
+      periodId: period.id,
+      periodAmountMinor: Number(period.amount_minor) || 0,
+      bookings: included.map((item) => {
+        const row = incomeRows.find((earning) => earning.bookingId === item.booking_id);
+        const snap = snaps.find((candidate) => candidate.booking_id === item.booking_id);
+        return {
+          bookingId: item.booking_id,
+          reference: row?.reference ?? item.booking_id.slice(0, 8),
+          experience: row?.experience ?? 'Booking',
+          itemAmountMinor: Number(item.amount_minor) || 0,
+          grossMinor: snap?.gross_minor ?? null,
+          remainingGrossMinor: snap?.remaining_gross_minor ?? null,
+          remainingCommissionMinor: snap?.remaining_commission_minor ?? null,
+          remainingSupplierMinor: snap?.remaining_supplier_minor ?? null,
+          commissionBps: snap?.commission_bps ?? row?.commissionBps ?? null,
+        };
+      }),
+      ledger,
+    });
+  };
+
   useEffect(() => {
     if (!selectedPayoutId) {
       setSelectedPayoutItems([]);
+      setSelectedPayoutRecon(null);
       return;
     }
     let cancelled = false;
-    void fetchSupplierPayoutPeriodItems(selectedPayoutId).then((items) => {
-      if (!cancelled) setSelectedPayoutItems(items);
+    const period = payoutPeriods.find((row) => row.id === selectedPayoutId);
+    void fetchSupplierPayoutPeriodItems(selectedPayoutId).then(async (items) => {
+      if (cancelled) return;
+      setSelectedPayoutItems(items);
+      if (!period) return;
+      const recon = await payoutReconciliationFor(period, items);
+      if (!cancelled) setSelectedPayoutRecon(recon);
     });
     return () => {
       cancelled = true;
     };
-  }, [selectedPayoutId]);
+  }, [selectedPayoutId, ledger, payoutPeriods, incomeRows]);
 
   const bookingAdjustmentsFor = (bookingId: string) =>
     adjustmentRows.filter((row) => row.booking_id === bookingId);
@@ -1791,24 +1876,61 @@ export default function SupplierEarnings() {
                 </dd>
               </div>
             </dl>
-            {selectedPayoutItems.length > 0 ? (
+            {selectedPayoutRecon ? (
+              <section className="mt-4">
+                <h3 className="text-sm font-bold text-ink">Period reconciliation</h3>
+                <dl className="mt-2 space-y-1 text-[13px]">
+                  {[
+                    ['Original booking revenue', selectedPayoutRecon.originalBookingRevenueMinor],
+                    ['Customer refunds', selectedPayoutRecon.customerRefundsMinor],
+                    ['Remaining booking revenue', selectedPayoutRecon.remainingBookingRevenueMinor],
+                    ['Platform commission', selectedPayoutRecon.platformCommissionMinor],
+                    ['Supplier earnings', selectedPayoutRecon.supplierEarningsMinor],
+                    ['Previous negative balance', selectedPayoutRecon.previousNegativeBalanceMinor],
+                    ['Recovery applied', selectedPayoutRecon.recoveryAppliedMinor],
+                    ['Other adjustments', selectedPayoutRecon.otherAdjustmentsMinor],
+                    ['Final payable amount', selectedPayoutRecon.finalPayableMinor],
+                    ['Outstanding debt', selectedPayoutRecon.outstandingDebtMinor],
+                  ].map(([label, minor]) => (
+                    <div key={String(label)} className="flex items-baseline justify-between gap-3">
+                      <dt className="text-[#71717a]">{label}</dt>
+                      <dd className="font-semibold tabular-nums">
+                        {minor == null
+                          ? 'Not on file'
+                          : formatIncomeMoney(Number(minor) / 100, selectedPayout.currency)}
+                      </dd>
+                    </div>
+                  ))}
+                </dl>
+                {!selectedPayoutRecon.reconciles ? (
+                  <p className="mt-2 text-[12px] text-red-800">This period does not reconcile to the payable amount.</p>
+                ) : null}
+              </section>
+            ) : null}
+            {selectedPayoutRecon && selectedPayoutRecon.bookings.length > 0 ? (
               <section className="mt-4">
                 <h3 className="text-sm font-bold text-ink">Covered transactions</h3>
                 <ul className="mt-2 divide-y divide-[#e5e7eb] rounded-[10px] border border-[#e5e7eb]">
-                  {selectedPayoutItems.map((item) => {
-                    const row = incomeRows.find((earning) => earning.bookingId === item.booking_id);
-                    return (
-                      <li key={item.id} className="flex items-baseline justify-between gap-3 px-3 py-2 text-[13px]">
+                  {selectedPayoutRecon.bookings.map((item) => (
+                    <li key={item.bookingId} className="px-3 py-2 text-[13px]">
+                      <div className="flex items-baseline justify-between gap-3">
                         <span className="min-w-0 truncate">
-                          <span className="font-semibold text-[#18181b]">{row?.reference ?? item.booking_id.slice(0, 8)}</span>
-                          <span className="mt-0.5 block truncate text-[12px] text-[#71717a]">{row?.experience ?? 'Booking'}</span>
+                          <span className="font-semibold text-[#18181b]">{item.reference}</span>
+                          <span className="mt-0.5 block truncate text-[12px] text-[#71717a]">{item.experience}</span>
                         </span>
                         <span className="shrink-0 font-semibold tabular-nums">
-                          {formatIncomeMoney((Number(item.amount_minor) || 0) / 100, selectedPayout.currency)}
+                          {formatIncomeMoney(item.supplierEarningsMinor / 100, selectedPayout.currency)}
                         </span>
-                      </li>
-                    );
-                  })}
+                      </div>
+                      <dl className="mt-1 space-y-0.5 text-[12px] text-[#52525b]">
+                        <div className="flex justify-between gap-3"><dt>Original booking revenue</dt><dd>{item.originalBookingRevenueMinor == null ? 'Not on file' : formatIncomeMoney(item.originalBookingRevenueMinor / 100, selectedPayout.currency)}</dd></div>
+                        <div className="flex justify-between gap-3"><dt>Customer refunds</dt><dd>{item.customerRefundsMinor == null ? 'Not on file' : formatIncomeMoney(item.customerRefundsMinor / 100, selectedPayout.currency)}</dd></div>
+                        <div className="flex justify-between gap-3"><dt>Remaining booking revenue</dt><dd>{item.remainingBookingRevenueMinor == null ? 'Not on file' : formatIncomeMoney(item.remainingBookingRevenueMinor / 100, selectedPayout.currency)}</dd></div>
+                        <div className="flex justify-between gap-3"><dt>Platform commission</dt><dd>{item.platformCommissionMinor == null ? 'Not on file' : formatIncomeMoney(item.platformCommissionMinor / 100, selectedPayout.currency)}</dd></div>
+                        <div className="flex justify-between gap-3"><dt>Supplier earnings</dt><dd>{formatIncomeMoney(item.supplierEarningsMinor / 100, selectedPayout.currency)}</dd></div>
+                      </dl>
+                    </li>
+                  ))}
                 </ul>
               </section>
             ) : null}
@@ -1828,6 +1950,17 @@ export default function SupplierEarnings() {
                 </button>
               </div>
             )}
+            {!payoutMaySayPaid(selectedPayout.status, selectedPayout.paid_at, selectedPayout.connect_lifecycle) ? (
+              <div className="mt-3 flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  className="tv-btn-secondary h-9 px-3 text-[13px]"
+                  onClick={() => void openPreparationStatement(selectedPayout, false)}
+                >
+                  View preparation statement
+                </button>
+              </div>
+            ) : null}
           </aside>
         </div>
       ) : null}

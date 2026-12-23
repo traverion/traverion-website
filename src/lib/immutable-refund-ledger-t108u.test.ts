@@ -16,7 +16,8 @@ describe('t108u immutable refund ledger', () => {
     expect(mig).toContain(':supplier');
     expect(mig).toContain('missing_commercial_snapshot');
     expect(mig).not.toMatch(/update public\.supplier_ledger_entries\s+set amount = public\.commercial_minor_to_amount\(v_supp_minor\)/);
-    expect(webhook).toContain('p_refund_ref: latestRefundId');
+    expect(webhook).toContain('p_refund_ref: refund.id');
+    expect(webhook).toContain('stripe_refund_list_unavailable');
     expect(webhook).toContain('Original capture and commission rows stay unchanged');
   });
 
