@@ -23,7 +23,12 @@ export default function CheckoutProgress({ steps, currentId, onSelectCompleted }
               <span className="tv-checkout-progress__marker" aria-hidden>
                 {done ? <Check className="h-3.5 w-3.5" strokeWidth={2.75} /> : index + 1}
               </span>
-              <span className="tv-checkout-progress__label">{step.label}</span>
+              <span className="tv-checkout-progress__label">
+                <span className="tv-checkout-progress__label-full">{step.label}</span>
+                {step.compactLabel ? (
+                  <span className="tv-checkout-progress__label-compact">{step.compactLabel}</span>
+                ) : null}
+              </span>
             </>
           );
           return (

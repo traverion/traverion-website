@@ -6,6 +6,7 @@ export type TourCheckoutPickupMode = 'pickup' | 'meet' | 'none';
 export type TourCheckoutVisibleStep = {
   id: 'review' | 'contact' | 'pickup' | 'confirm';
   label: string;
+  compactLabel?: string;
 };
 
 export function tourCheckoutPickupStepLabel(mode: TourCheckoutPickupMode): string {
@@ -25,7 +26,7 @@ export function tourCheckoutVisibleSteps(input: {
   if (input.pickupMode !== 'none') {
     steps.push({ id: 'pickup', label: tourCheckoutPickupStepLabel(input.pickupMode) });
   }
-  steps.push({ id: 'confirm', label: 'Review & payment' });
+  steps.push({ id: 'confirm', label: 'Review & payment', compactLabel: 'Review' });
   return steps;
 }
 

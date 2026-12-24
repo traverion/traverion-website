@@ -1,5 +1,5 @@
 import { useEffect, useId, useRef, useState } from 'react';
-import { MapPin } from 'lucide-react';
+import { Building2, MapPin } from 'lucide-react';
 import {
   autocompletePlaces,
   placesSearchConfigured,
@@ -27,7 +27,14 @@ type Props = {
    * Supplier place search only needs a verified location.
    */
   purpose?: 'traveler' | 'place';
+  presentation?: 'default' | 'checkout';
 };
+
+function suggestionLooksLikeLodging(name: string, address: string): boolean {
+  return /\b(hotel|hostel|inn|lodge|resort|apartment|apartments|guesthouse|guest house|motel|bnb|b&b)\b/i.test(
+    `${name} ${address}`
+  );
+}
 
 export default function PickupLocationSearch({
   id,
@@ -38,6 +45,7 @@ export default function PickupLocationSearch({
   onSelect,
   placeholder = 'Hotel or address',
   purpose = 'traveler',
+  presentation = 'default',
 }: Props) {
   const configured = placesSearchConfigured();
   const listId = useId();
@@ -49,6 +57,7 @@ export default function PickupLocationSearch({
   const [searchError, setSearchError] = useState<string | null>(null);
   const [items, setItems] = useState<PlaceSuggestion[]>([]);
   const [active, setActive] = useState(0);
+  const checkout = presentation === 'checkout';
 
   useEffect(() => {
     if (!configured || query.trim().length < 2) {
@@ -78,7 +87,11 @@ export default function PickupLocationSearch({
         .catch(() => {
           if (cancelled) return;
           setItems([]);
-          setSearchError('Location search is unavailable.');
+          setSearchError(
+            checkout
+              ? 'Location search is unavailable right now. Try again in a moment, or provide the pickup location later if that option is offered.'
+              : 'Location search is unavailable.'
+          );
         })
         .finally(() => {
           if (!cancelled) setLoading(false);
@@ -88,7 +101,7 @@ export default function PickupLocationSearch({
       cancelled = true;
       window.clearTimeout(timer);
     };
-  }, [bias?.lat, bias?.lng, bias?.radiusKm, configured, query]);
+  }, [bias?.lat, bias?.lng, bias?.radiusKm, checkout, configured, query]);
 
   useEffect(() => {
     if (!open) return;
@@ -110,7 +123,11 @@ export default function PickupLocationSearch({
     try {
       const place = await resolvePlace(suggestion.placeId);
       if (!place) {
-        setSearchError('That place could not be loaded.');
+        setSearchError(
+          checkout
+            ? 'That place could not be confirmed. Choose another hotel or address from the suggestions.'
+            : 'That place could not be loaded.'
+        );
         return;
       }
       const point = {
@@ -127,7 +144,7 @@ export default function PickupLocationSearch({
           const km = Number.isFinite(distance) ? Math.max(1, Math.round(distance)) : null;
           setSearchError(
             km != null
-              ? `This location is about ${km} km from ${area.label || 'the pickup center'}, outside the ${area.radiusKm} km area.`
+              ? `This location is about ${km} km from ${area.label || 'the pickup center'}, outside the ${area.radiusKm} km pickup area. Choose a hotel or address inside the highlighted area.`
               : decision.error
           );
           onSelect(null);
@@ -139,7 +156,11 @@ export default function PickupLocationSearch({
       setOpen(false);
       setItems([]);
     } catch {
-      setSearchError('That place could not be loaded.');
+      setSearchError(
+        checkout
+          ? 'That place could not be confirmed. Choose another hotel or address from the suggestions.'
+          : 'That place could not be loaded.'
+      );
     } finally {
       setResolving(false);
     }
@@ -147,18 +168,23 @@ export default function PickupLocationSearch({
 
   if (selected) {
     return (
-      <div className="rounded-xl border border-black/10 bg-white px-3 py-3">
+      <div className={checkout ? 'tv-checkout-pickup-selected' : 'rounded-xl border border-black/10 bg-white px-3 py-3'}>
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">{label}</p>
-        <p className="mt-1 text-sm font-bold text-ink break-words">{selected.name || selected.formattedAddress}</p>
-        {selected.name && selected.formattedAddress && selected.name !== selected.formattedAddress ? (
-          <p className="mt-0.5 text-sm text-ink-muted break-words">{selected.formattedAddress}</p>
-        ) : null}
-        {purpose === 'traveler' ? (
-          <p className="mt-1 text-xs font-medium text-emerald-800">Inside the pickup area.</p>
-        ) : null}
+        <div className="mt-2 flex items-start gap-2.5">
+          {checkout ? <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-finland" aria-hidden /> : null}
+          <div className="min-w-0">
+            <p className="text-sm font-bold text-ink break-words">{selected.name || selected.formattedAddress}</p>
+            {selected.name && selected.formattedAddress && selected.name !== selected.formattedAddress ? (
+              <p className="mt-0.5 text-sm text-ink-muted break-words">{selected.formattedAddress}</p>
+            ) : null}
+            {purpose === 'traveler' ? (
+              <p className="mt-1 text-xs font-medium text-emerald-800">Confirmed inside the pickup area.</p>
+            ) : null}
+          </div>
+        </div>
         <button
           type="button"
-          className="mt-2 text-sm font-semibold text-finland hover:underline"
+          className="mt-3 text-sm font-semibold text-finland hover:underline"
           onClick={() => onSelect(null)}
         >
           Change location
@@ -183,10 +209,13 @@ export default function PickupLocationSearch({
               aria-controls={listId}
               aria-autocomplete="list"
               aria-activedescendant={open && items[active] ? `${id}-opt-${active}` : undefined}
+              aria-invalid={Boolean(searchError)}
               value={query}
               placeholder={placeholder}
               autoComplete="off"
-              className="tv-checkout-input"
+              inputMode="search"
+              enterKeyHint="search"
+              className={`tv-checkout-input${checkout ? ' tv-checkout-pickup-search' : ''}`}
               onChange={(event) => {
                 setQuery(event.target.value);
                 setOpen(true);
@@ -211,7 +240,9 @@ export default function PickupLocationSearch({
               }}
             />
           </div>
-          {loading || resolving ? <p className="mt-1.5 text-xs text-ink-muted">Searching locations…</p> : null}
+          {loading || resolving ? (
+            <p className="mt-1.5 text-xs text-ink-muted">{resolving ? 'Confirming this location…' : 'Searching locations…'}</p>
+          ) : null}
           {searchError ? (
             <p className="mt-1.5 text-xs text-red-700" role="alert">
               {searchError}
@@ -221,30 +252,40 @@ export default function PickupLocationSearch({
             <ul
               id={listId}
               role="listbox"
-              className="absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-black/10 bg-white py-1 shadow-lg"
+              className={`absolute z-20 mt-1 max-h-72 w-full overflow-y-auto rounded-xl border border-black/10 bg-white py-1 shadow-lg${
+                checkout ? ' tv-checkout-pickup-suggest' : ''
+              }`}
             >
-              {items.map((item, index) => (
-                <li key={item.placeId} id={`${id}-opt-${index}`} role="option" aria-selected={index === active}>
-                  <button
-                    type="button"
-                    className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left ${
-                      index === active ? 'bg-finland/10' : 'hover:bg-black/[0.03]'
-                    }`}
-                    onMouseEnter={() => setActive(index)}
-                    onClick={() => void choose(item)}
-                  >
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-finland" aria-hidden />
-                    <span className="min-w-0">
-                      <span className="block text-sm font-semibold text-ink">{item.name}</span>
-                      {item.address ? <span className="block text-xs text-ink-muted">{item.address}</span> : null}
-                    </span>
-                  </button>
-                </li>
-              ))}
+              {items.map((item, index) => {
+                const lodging = suggestionLooksLikeLodging(item.name, item.address);
+                const Icon = lodging ? Building2 : MapPin;
+                return (
+                  <li key={item.placeId} id={`${id}-opt-${index}`} role="option" aria-selected={index === active}>
+                    <button
+                      type="button"
+                      className={`flex w-full items-start gap-2.5 px-3 py-2.5 text-left ${
+                        index === active ? 'bg-finland/10' : 'hover:bg-black/[0.03]'
+                      }`}
+                      onMouseEnter={() => setActive(index)}
+                      onClick={() => void choose(item)}
+                    >
+                      <Icon className="mt-0.5 h-4 w-4 shrink-0 text-finland" aria-hidden />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-ink">{item.name}</span>
+                        {item.address ? <span className="block text-xs text-ink-muted">{item.address}</span> : null}
+                      </span>
+                    </button>
+                  </li>
+                );
+              })}
             </ul>
           ) : null}
           {open && !loading && query.trim().length >= 2 && items.length === 0 && !searchError ? (
-            <p className="mt-1.5 text-xs text-ink-muted">No matching locations.</p>
+            <p className="mt-1.5 text-xs text-ink-muted">
+              {checkout
+                ? 'No matching hotel or address. Try a nearby hotel name or a street address.'
+                : 'No matching locations.'}
+            </p>
           ) : null}
         </>
       ) : (

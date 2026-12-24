@@ -112,6 +112,7 @@ export default function PickupCoverageMap({
   onClickRef.current = onMapClick;
   const gestureRef = useRef(gestureHandling);
   const [failed, setFailed] = useState(false);
+  const [ready, setReady] = useState(false);
   const key = googleMapsBrowserKey();
   useEffect(() => {
     const onAuthFailure = () => setFailed(true);
@@ -129,6 +130,7 @@ export default function PickupCoverageMap({
         if (cancelled || !nodeRef.current || !window.google?.maps) return;
         const maps = window.google.maps;
         if (!mapRef.current) {
+          setReady(false);
           mapRef.current = new maps.Map(nodeRef.current, {
             center: { lat, lng },
             zoom: 10,
@@ -207,6 +209,7 @@ export default function PickupCoverageMap({
         } else if (markerRef.current) {
           markerRef.current.setMap(null);
         }
+        if (!cancelled) setReady(true);
       })
       .catch(() => {
         if (!cancelled) setFailed(true);
@@ -224,16 +227,24 @@ export default function PickupCoverageMap({
     );
   }
   return (
-    <div
-      ref={nodeRef}
-      className={className ?? 'h-48 w-full overflow-hidden rounded-lg border border-[#e5e7eb] bg-white'}
-      role="img"
-      aria-label={
-        ariaLabel ??
-        (radiusKm != null
-          ? `Pickup coverage map, ${radiusKm} kilometre radius`
-          : 'Pickup center map')
-      }
-    />
+    <div className="relative">
+      {!ready ? (
+        <p className="absolute inset-x-0 top-3 z-[1] text-center text-[12px] text-ink-muted" role="status">
+          Loading pickup map…
+        </p>
+      ) : null}
+      <div
+        ref={nodeRef}
+        className={className ?? 'h-48 w-full overflow-hidden rounded-lg border border-[#e5e7eb] bg-white'}
+        role="img"
+        aria-busy={!ready}
+        aria-label={
+          ariaLabel ??
+          (radiusKm != null
+            ? `Pickup coverage map, ${radiusKm} kilometre radius`
+            : 'Pickup center map')
+        }
+      />
+    </div>
   );
 }

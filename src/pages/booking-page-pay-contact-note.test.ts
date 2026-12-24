@@ -15,7 +15,9 @@ describe('BookingPage checkout copy', () => {
   });
 
   it('pays the verified total without a test-mode label on the button', () => {
-    expect(src).toContain('Continue to secure payment');
+    expect(src).toContain('tourCheckoutPayButtonLabel');
+    const pay = readFileSync(join(here, '../lib/tour-checkout-pay.ts'), 'utf8');
+    expect(pay).toContain('Continue to secure payment');
     expect(src).not.toMatch(/`Pay \$\{totalLabel\}`/);
     expect(src).not.toMatch(/then pay \$\{totalLabel\} via \$\{STRIPE_TEST_UNTIL_LIVE\}/);
     expect(src).not.toContain('STRIPE_TEST_UNTIL_LIVE');

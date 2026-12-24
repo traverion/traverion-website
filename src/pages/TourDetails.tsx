@@ -1422,11 +1422,30 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   const checkoutSurfaceOpen =
     Boolean(checkoutFromUrl && checkoutVariant && canBook && checkoutAuthOk) &&
     (checkoutUnlocked || checkoutSessionActive);
+  const checkoutRequestedFromUrl = useMemo(() => {
+    const params = new URLSearchParams(locationSearch.startsWith('?') ? locationSearch.slice(1) : locationSearch);
+    const flag = (params.get('book') ?? '').trim().toLowerCase();
+    return flag === '1' || flag === 'true';
+  }, [locationSearch]);
+  const incompleteCheckoutSheetRef = useRef(false);
 
   useEffect(() => {
     onCheckoutActive?.(checkoutSurfaceOpen);
     return () => onCheckoutActive?.(false);
   }, [checkoutSurfaceOpen, onCheckoutActive]);
+
+  useEffect(() => {
+    if (!checkoutRequestedFromUrl) {
+      incompleteCheckoutSheetRef.current = false;
+      return;
+    }
+    if (!tour || checkoutSurfaceOpen) return;
+    if (incompleteCheckoutSheetRef.current) return;
+    if (typeof window !== 'undefined' && window.innerWidth < 1024) {
+      incompleteCheckoutSheetRef.current = true;
+      setBookingSheetOpen(true);
+    }
+  }, [checkoutRequestedFromUrl, tour, checkoutSurfaceOpen]);
 
   useEffect(() => {
     if (

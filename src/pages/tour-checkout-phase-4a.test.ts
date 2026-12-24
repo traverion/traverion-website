@@ -13,7 +13,7 @@ describe('Phase 4A checkout experience', () => {
     expect(booking).toContain('Your details');
     expect(booking).toContain('tourCheckoutContactContinueLabel');
     expect(booking).toContain('Review booking');
-    expect(booking).toContain('Continue to secure payment');
+    expect(booking).toContain('tourCheckoutPayButtonLabel');
   });
 
   it('keeps edit booking, phone selector, and collapsed special requests', () => {

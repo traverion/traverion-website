@@ -13,6 +13,7 @@ describe('tour checkout journey', () => {
       'Pickup',
       'Review & payment',
     ]);
+    expect(tourCheckoutVisibleSteps({ pickupMode: 'pickup', bookingEditOpen: false }).at(-1)?.compactLabel).toBe('Review');
     expect(tourCheckoutVisibleSteps({ pickupMode: 'none', bookingEditOpen: false }).map((s) => s.label)).toEqual([
       'Your details',
       'Review & payment',

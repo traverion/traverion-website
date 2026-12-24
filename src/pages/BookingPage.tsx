@@ -3,11 +3,7 @@
  */
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
-import {
-  MapPin,
-  X,
-  Lock,
-} from 'lucide-react';
+import { X } from 'lucide-react';
 import { TourPackage } from '../types/tour';
 import { useAuth } from '../contexts/AuthContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
@@ -37,7 +33,6 @@ import {
 } from '../lib/listing-option-schedules';
 import { normalizeBookingCutoffHours, resolveDepartureTimezone } from '../lib/tour-departure-cutoff';
 import { formatMoney, normalizeCurrency } from '../lib/money';
-import { CHECKOUT_HOLD_MINUTES } from '../lib/booking-hold';
 import { isListingVisibleToTravelers } from '../lib/product-workflows';
 import {
   checkAvailability,
@@ -88,16 +83,19 @@ import {
   tourCheckoutCancelPath,
   type TourCheckoutFlowStep,
 } from '../lib/tourCheckoutUrl';
-import PickupLocationSearch from '../components/checkout/PickupLocationSearch';
-import PickupCoverageMap from '../components/supplier/PickupCoverageMap';
+import CheckoutPickupStep from '../components/checkout/CheckoutPickupStep';
+import CheckoutReviewStep from '../components/checkout/CheckoutReviewStep';
 import {
   checkoutSummaryPickupAddress,
-  PICKUP_AREA_MISSING_MESSAGE,
   pickupAreaFromOption,
   restoredPickupForOption,
   travelerPickupAllowed,
   type TravelerPickupPoint,
 } from '../lib/pickup-area';
+import {
+  formatCheckoutPayMoney,
+  tourCheckoutPayButtonLabel,
+} from '../lib/tour-checkout-pay';
 import {
   buildParticipantMixLines,
   formatMixSummaryCompact,
@@ -114,7 +112,6 @@ import {
 } from '../lib/booking-confirmation-copy';
 import { USER_ERROR, userFacingError } from '../lib/userFacingError';
 import NoticeCallout from '../components/NoticeCallout';
-import CheckoutConsentCheckbox from '../components/booking/CheckoutConsentCheckbox';
 import { checkoutPayBlockedByConsent } from '../lib/checkout-consent';
 import { tourStickyBookCtaLabel } from '../lib/tour-sticky-cta';
 import { bookingPageQuoteFailureFocusTarget } from '../lib/tour-quote-failure-focus';
@@ -227,9 +224,12 @@ export default function BookingPage({
   const [submitting, setSubmitting] = useState(false);
   const payInFlightRef = useRef(false);
   const [checkoutConsentAccepted, setCheckoutConsentAccepted] = useState(false);
+  const [consentError, setConsentError] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  /** Server total after a price change. The next pay attempt is the customer's acceptance. */
+  /** Server total after a price change. Payment stays blocked until the traveler accepts it. */
   const [acceptedQuoteTotal, setAcceptedQuoteTotal] = useState<number | null>(null);
+  const [pendingQuoteTotal, setPendingQuoteTotal] = useState<number | null>(null);
+  const [checkoutReturnToConfirm, setCheckoutReturnToConfirm] = useState(false);
   const [summaryOpen, setSummaryOpen] = useState(false);
   const [availabilityModalOpen, setAvailabilityModalOpen] = useState(false);
   const [availabilityChecking, setAvailabilityChecking] = useState(false);
@@ -332,9 +332,12 @@ export default function BookingPage({
       : null;
   const total = reviewedTotal ?? (quoted ? quoted.totalAmount : quoteFailed ? null : pricePerPerson * guests);
   const totalLabel = total == null ? (quoteFailed ? 'Price unavailable' : '—') : formatMoney(total, currency);
+  const payTotalLabel = total == null ? totalLabel : formatCheckoutPayMoney(total, currency);
+  const quoteChangePending = pendingQuoteTotal != null;
   const mixKey = JSON.stringify(participantMix);
   useEffect(() => {
     setAcceptedQuoteTotal(null);
+    setPendingQuoteTotal(null);
   }, [date, guests, departureTime, selectedVariant?.id, mixKey]);
   const cancellationText =
     tour.cancellationPolicy?.trim() || TRAVERION_STANDARD_CANCELLATION_POLICY;
@@ -669,6 +672,16 @@ export default function BookingPage({
   const capacitySoldOut =
     selectedDaySpotsLeft != null && selectedDaySpotsLeft < partySizeForCapacity;
   const capacityBlocksPay = capacityUnknown || capacitySoldOut;
+  const payButtonLabel = tourCheckoutPayButtonLabel({
+    submitting,
+    capacityUnknown,
+    capacitySoldOut,
+    departureTime,
+    quoteChangePending,
+    total,
+    currency,
+    supabaseConfigured: isSupabaseConfigured(),
+  });
 
   const quoteBlockReason =
     date.trim() && priceInfo.quote && !priceInfo.quote.ok ? priceInfo.quote.error : null;
@@ -1071,6 +1084,16 @@ export default function BookingPage({
     // Sign-in is required when starting Stripe — not when opening the contact step.
     setError(null);
     setBookingEditOpen(false);
+    const contactReady = Boolean(firstName.trim() && lastName.trim() && email.trim() && phone.trim());
+    if (checkoutReturnToConfirm && contactReady) {
+      setCheckoutReturnToConfirm(false);
+      if (pickupMode === 'pickup' && !pickupSelection.ok) {
+        setStep('pickup');
+        return;
+      }
+      setStep('confirm');
+      return;
+    }
     setStep('contact');
   };
 
@@ -1274,6 +1297,12 @@ export default function BookingPage({
       }
     }
     setError(null);
+    if (checkoutReturnToConfirm && (pickupMode !== 'pickup' || pickupSelection.ok)) {
+      setCheckoutReturnToConfirm(false);
+      setStep('confirm');
+      return;
+    }
+    setCheckoutReturnToConfirm(false);
     setStep(tourCheckoutStepAfterContact(pickupMode));
   };
 
@@ -1291,6 +1320,7 @@ export default function BookingPage({
       }
     }
     setError(null);
+    setCheckoutReturnToConfirm(false);
     setStep('confirm');
   };
 
@@ -1302,12 +1332,17 @@ export default function BookingPage({
   const handleConfirmBooking = async () => {
     if (submitting || payInFlightRef.current) return;
     if (checkoutPayBlockedByConsent(checkoutConsentAccepted)) {
-      // Phase 1662: “Accept terms to pay” focuses the checkbox without a red error flash.
+      // Phase 1662: missing consent focuses the checkbox. Phase 4B also explains the requirement.
       setError(null);
+      setConsentError(true);
       document.getElementById('booking-checkout-consent')?.scrollIntoView({ behavior: 'smooth', block: 'center' });
       window.requestAnimationFrame(() => {
         document.getElementById('booking-checkout-consent')?.focus();
       });
+      return;
+    }
+    if (quoteChangePending) {
+      setError(null);
       return;
     }
     if (capacityBlocksPay) {
@@ -1508,10 +1543,9 @@ export default function BookingPage({
         });
         if (!checkout.success || !checkout.checkoutUrl) {
           if (checkout.code === 'quote_changed' && typeof checkout.quotedTotal === 'number') {
-            setAcceptedQuoteTotal(checkout.quotedTotal);
-            setError(
-              `The total changed to ${formatMoney(checkout.quotedTotal, checkout.currency || quoted.currency)}. Review the updated price before continuing to payment. You were not charged.`
-            );
+            setPendingQuoteTotal(checkout.quotedTotal);
+            setAcceptedQuoteTotal(null);
+            setError(null);
           } else {
             setError(userFacingError(checkout.error, USER_ERROR.checkout));
           }
@@ -1570,8 +1604,10 @@ export default function BookingPage({
   const openBookingEdit = () => {
     setBookingEditOpen(true);
     setError(null);
+    if (step === 'confirm') setCheckoutReturnToConfirm(true);
     setStep(flowMode === 'modal' || selectedVariant ? 'review' : 'date-guests');
   };
+
 
   const flowInner = (
     <>
@@ -2043,119 +2079,27 @@ export default function BookingPage({
                 else setStep(id);
               }}
             />
-            {pickupMode === 'pickup' ? (
-              <>
-                <h2 className="text-xl font-bold text-ink mb-1">Choose your pickup location</h2>
-                <p className="text-sm text-ink-muted mb-5">
-                  Enter your hotel or address within the available pickup area.
-                </p>
-                {pickupArea ? (
-                  <div className="mb-4 space-y-3">
-                    <p className="text-xs text-ink-muted">
-                      Pickup area: {pickupArea.label || 'operator center'} · {pickupArea.radiusKm} km radius
-                    </p>
-                    <PickupCoverageMap
-                      lat={pickupArea.lat}
-                      lng={pickupArea.lng}
-                      radiusKm={pickupArea.radiusKm}
-                      marker={
-                        selectedPickup
-                          ? { lat: selectedPickup.lat, lng: selectedPickup.lng }
-                          : null
-                      }
-                      fallback={`Pickup area ${pickupArea.label || 'set by the operator'}, ${pickupArea.radiusKm} km radius. The map could not be loaded. Choose a place inside that area.`}
-                    />
-                  </div>
-                ) : (
-                  <p className="mb-4 text-sm text-amber-800" role="status">
-                    {PICKUP_AREA_MISSING_MESSAGE}
-                  </p>
-                )}
-                <PickupLocationSearch
-                  id="booking-pickup-location"
-                  label="Pickup location"
-                  bias={pickupArea ? { lat: pickupArea.lat, lng: pickupArea.lng, radiusKm: pickupArea.radiusKm } : null}
-                  area={pickupArea}
-                  selected={pickupLater ? null : selectedPickup}
-                  onSelect={(place) => {
-                    setSelectedPickup(place);
-                    setPickupLater(false);
-                    setError(null);
-                  }}
-                />
-                <div className="mt-4">
-                  <button
-                    type="button"
-                    className={`w-full rounded-xl border px-4 py-3 text-left text-sm font-semibold transition ${
-                      pickupLater
-                        ? 'border-finland bg-[#f0f4fa] text-finland'
-                        : 'border-black/10 bg-white text-ink hover:border-black/20'
-                    }`}
-                    aria-pressed={pickupLater}
-                    onClick={() => {
-                      setPickupLater(true);
-                      setSelectedPickup(null);
-                      setError(null);
-                    }}
-                  >
-                    I&apos;ll provide my pickup location later
-                    <span className="mt-1 block text-xs font-normal text-ink-muted">
-                      We&apos;ll remind you before departure until a valid location is added.
-                    </span>
-                  </button>
-                </div>
-                {pickupContinueBlocked ? (
-                  <p id="booking-pickup-eligibility" className="mt-3 text-sm text-red-800" role="status">
-                    {pickupSelection.error}
-                  </p>
-                ) : null}
-              </>
-            ) : pickupMode === 'meet' ? (
-              <>
-                <h2 className="text-xl font-bold text-ink mb-1">Your meeting point</h2>
-                <p className="text-sm text-ink-muted mb-5">
-                  Please arrive at the meeting point before your scheduled departure.
-                </p>
-                <div className="rounded-2xl border border-black/10 bg-white p-4">
-                  <div className="flex items-start gap-3">
-                    <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-finland" aria-hidden />
-                    <div className="min-w-0">
-                      <p className="text-sm font-bold text-ink break-words">
-                        {meetingAddress || 'Meeting point'}
-                      </p>
-                      {meetingInstructions ? (
-                        <p className="mt-2 text-sm leading-relaxed text-ink-muted whitespace-pre-wrap">
-                          {meetingInstructions}
-                        </p>
-                      ) : (
-                        <p className="mt-2 text-sm text-ink-muted">
-                          {meetingAddress
-                            ? 'The operator has not added extra arrival instructions for this option.'
-                            : 'The operator has not added a meeting address for this option.'}
-                        </p>
-                      )}
-                      {meetingMapsHref ? (
-                        <a
-                          href={meetingMapsHref}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="mt-3 inline-flex text-sm font-semibold text-finland hover:underline"
-                        >
-                          Open in Google Maps
-                        </a>
-                      ) : null}
-                    </div>
-                  </div>
-                </div>
-              </>
-            ) : (
-              <>
-                <h2 className="text-xl font-bold text-ink mb-1">Pickup and meeting point</h2>
-                <p className="text-sm text-ink-muted">
-                  This option does not include a pickup or a meeting point. You can continue to payment.
-                </p>
-              </>
-            )}
+            <CheckoutPickupStep
+              pickupMode={pickupMode}
+              pickupArea={pickupArea}
+              selectedPickup={selectedPickup}
+              pickupLater={pickupLater}
+              meetingAddress={meetingAddress}
+              meetingInstructions={meetingInstructions}
+              meetingMapsHref={meetingMapsHref}
+              pickupContinueBlocked={pickupContinueBlocked}
+              pickupError={pickupSelection.ok ? null : pickupSelection.error}
+              onSelectPickup={(place) => {
+                setSelectedPickup(place);
+                setPickupLater(false);
+                setError(null);
+              }}
+              onPickupLater={() => {
+                setPickupLater(true);
+                setSelectedPickup(null);
+                setError(null);
+              }}
+            />
             {error ? (
               <div className="mt-3">
                 <NoticeCallout title="Could not continue" tone="danger">
@@ -2192,129 +2136,67 @@ export default function BookingPage({
                 else setStep(id);
               }}
             />
-            <h2 className="font-sans text-lg font-semibold tracking-tight text-ink">Review & payment</h2>
-            <p className="mt-0.5 text-[13px] text-ink-muted">Confirm details, then continue to secure payment.</p>
-
-            <section className="mt-3 border-t border-black/[0.06] pt-3">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <h3 className="text-[13px] font-semibold text-ink">Booking details</h3>
-                <button
-                  type="button"
-                  onClick={() => openBookingEdit()}
-                  className="text-[13px] font-semibold text-finland hover:underline"
-                >
-                  Edit
-                </button>
-              </div>
-              <p className="text-sm font-semibold leading-snug text-ink">{tour.title}</p>
-              {operatorName ? (
-                <p className="mt-0.5 text-[13px] text-ink-muted">Operated by {operatorName}</p>
-              ) : null}
-              {selectedVariant ? (
-                <p className="mt-0.5 text-[13px] text-ink-muted">{selectedVariant.label}</p>
-              ) : null}
-              <dl className="mt-2.5 grid grid-cols-2 gap-x-3 gap-y-2 text-[13px]">
-                <div>
-                  <dt className="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-faint">Date</dt>
-                  <dd className="mt-0.5 font-medium text-ink">{dateDisplay || date || '—'}</dd>
-                </div>
-                {departureLabel ? (
-                  <div>
-                    <dt className="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-faint">Departure</dt>
-                    <dd className="mt-0.5 font-medium tabular-nums text-ink">{departureLabel}</dd>
-                  </div>
-                ) : null}
-                <div className={departureLabel ? '' : 'col-span-2'}>
-                  <dt className="text-[11px] font-medium uppercase tracking-[0.08em] text-ink-faint">Participants</dt>
-                  <dd className="mt-0.5 font-medium text-ink">{participantsSummary}</dd>
-                </div>
-              </dl>
-            </section>
-
-            <section className="mt-3 border-t border-black/[0.06] pt-3">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <h3 className="text-[13px] font-semibold text-ink">Contact</h3>
-                <button type="button" onClick={() => setStep('contact')} className="text-[13px] font-semibold text-finland hover:underline">
-                  Edit
-                </button>
-              </div>
-              <p className="text-sm font-medium text-ink break-words">{leadGuestName || 'Name missing'}</p>
-              <p className="text-[13px] text-ink-muted break-all">{email}</p>
-              {phone.trim() ? <p className="text-[13px] text-ink-muted">{phone.trim()}</p> : null}
-            </section>
-
-            <section className="mt-3 border-t border-black/[0.06] pt-3">
-              <div className="mb-2 flex items-center justify-between gap-3">
-                <h3 className="text-[13px] font-semibold text-ink">{pickupMode === 'meet' ? 'Meeting point' : 'Pickup'}</h3>
-                {pickupMode === 'pickup' ? (
-                  <button type="button" onClick={() => setStep(tourCheckoutStepBeforeConfirm(pickupMode))} className="text-[13px] font-semibold text-finland hover:underline">
-                    Edit
-                  </button>
-                ) : null}
-              </div>
-              <p className="text-[13px] font-medium text-ink break-words">
-                {pickupMode === 'pickup'
-                  ? pickupLater
-                    ? 'Pickup location to be confirmed.'
-                    : selectedPickup?.formattedAddress || 'No pickup location selected'
-                  : pickupMode === 'meet'
-                    ? meetingAddress || 'Meeting point not set'
-                    : 'No pickup or meeting point for this option'}
-              </p>
-            </section>
-
-            <section className="mt-3 border-t border-black/[0.06] pt-3">
-              <h3 className="text-[13px] font-semibold text-ink">Payment</h3>
-              <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">Total payable</p>
-              <p className="mt-1 font-sans text-[1.65rem] font-semibold leading-none tracking-tight tabular-nums text-ink">{totalLabel}</p>
-              <p className="mt-2 text-[13px] text-ink-muted">
-                Spots stay available until payment succeeds. Checkout closes after{' '}
-                {CHECKOUT_HOLD_MINUTES} minutes if you leave without paying.
-              </p>
-              <p className="mt-2.5 text-[13px] font-medium leading-snug text-ink">{cancellationShort}</p>
-              <details className="mt-1">
-                <summary className="cursor-pointer text-[13px] font-semibold text-finland">Full cancellation terms</summary>
-                <p className="mt-1.5 text-[13px] leading-relaxed text-ink-muted">{cancellationText}</p>
-              </details>
-              <p className="mt-2.5 inline-flex items-center gap-1.5 text-xs font-medium text-ink-muted">
-                <Lock className="h-3.5 w-3.5 text-finland" aria-hidden />
-                Secure payment
-              </p>
-            </section>
-
-            <div className="mt-3">
-              <CheckoutConsentCheckbox
-                id="booking-checkout-consent"
-                checked={checkoutConsentAccepted}
-                onChange={(next) => {
-                  setCheckoutConsentAccepted(next);
-                  if (next) setError(null);
-                }}
-              />
-            </div>
-
-            {capacityBlocksPay ? (
-              <div className="mb-4">
-                <NoticeCallout
-                  title={capacityUnknown ? 'Capacity unavailable' : 'Not enough spots left'}
-                  tone="warn"
-                >
-                  {capacityUnknown
-                    ? dayCapacityError ||
-                      'We could not verify departure capacity. Check your connection and try again.'
-                    : departureTime
-                      ? `The ${departureTime} departure no longer has enough space for your party. Go back and choose another time or fewer guests.`
-                      : 'This date no longer has enough space for your party. Go back and choose another date or fewer guests.'}
-                </NoticeCallout>
-              </div>
-            ) : null}
-            {error ? (
-              <div className="mb-4">
-                <NoticeCallout title="Payment could not start" tone="danger">
-                  {error}
-                </NoticeCallout>
-              </div>
-            ) : null}
+            <CheckoutReviewStep
+              title={tour.title}
+              operatorName={operatorName}
+              optionLabel={selectedVariant?.label}
+              dateLabel={dateDisplay || date || '—'}
+              departureLabel={departureLabel}
+              timezoneLabel={departureTime ? departureTimezone : null}
+              participantsSummary={participantsSummary}
+              contactName={leadGuestName}
+              email={email}
+              phone={phone}
+              specialRequests={specialRequests}
+              pickupMode={pickupMode}
+              pickupLater={pickupLater}
+              pickupAddress={acceptedPickupAddress || selectedPickup?.formattedAddress || null}
+              meetingAddress={meetingAddress}
+              totalLabel={pendingQuoteTotal != null ? formatCheckoutPayMoney(pendingQuoteTotal, currency) : payTotalLabel}
+              cancellationShort={cancellationShort}
+              cancellationText={cancellationText}
+              consentAccepted={checkoutConsentAccepted}
+              consentError={consentError}
+              quoteChangeTotalLabel={
+                pendingQuoteTotal != null ? formatCheckoutPayMoney(pendingQuoteTotal, currency) : null
+              }
+              capacityUnknown={capacityUnknown}
+              capacitySoldOut={capacitySoldOut}
+              capacityMessage={
+                capacityUnknown
+                  ? dayCapacityError ||
+                    'We could not verify departure capacity. Check your connection and try again.'
+                  : capacitySoldOut
+                    ? departureTime
+                      ? `The ${departureTime} departure no longer has enough space for your party. Choose another time or date.`
+                      : 'This date no longer has enough space for your party. Choose another date.'
+                    : null
+              }
+              error={error}
+              onEditBooking={() => openBookingEdit()}
+              onEditContact={() => {
+                setCheckoutReturnToConfirm(true);
+                setStep('contact');
+              }}
+              onEditPickup={() => {
+                setCheckoutReturnToConfirm(true);
+                setStep(tourCheckoutStepBeforeConfirm(pickupMode));
+              }}
+              onConsentChange={(next) => {
+                setCheckoutConsentAccepted(next);
+                if (next) {
+                  setConsentError(false);
+                  setError(null);
+                }
+              }}
+              onAcceptUpdatedTotal={() => {
+                if (pendingQuoteTotal == null) return;
+                setAcceptedQuoteTotal(pendingQuoteTotal);
+                setPendingQuoteTotal(null);
+                setError(null);
+              }}
+              onRecoverAvailability={() => openBookingEdit()}
+            />
             {presentation !== 'modal' ? (
             <div className="hidden flex-col gap-3 lg:flex">
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
@@ -2330,23 +2212,12 @@ export default function BookingPage({
                   onClick={handleConfirmBooking}
                   disabled={
                     submitting ||
-                    capacityBlocksPay
+                    capacityBlocksPay ||
+                    quoteChangePending
                   }
                   className="tv-btn-primary w-full sm:w-auto whitespace-normal text-center disabled:opacity-50"
                 >
-                  {submitting
-                    ? 'Processing…'
-                    : capacityUnknown
-                      ? 'Capacity unavailable'
-                    : capacitySoldOut
-                      ? departureTime
-                        ? `Sold out · ${departureTime}`
-                        : 'Sold out'
-                    : checkoutPayBlockedByConsent(checkoutConsentAccepted)
-                      ? 'Accept terms to pay'
-                    : isSupabaseConfigured()
-                      ? 'Continue to secure payment'
-                      : 'Continue to payment'}
+                  {payButtonLabel}
                 </button>
               </div>
               <button
@@ -2433,6 +2304,9 @@ export default function BookingPage({
       ) : null}
       {step === 'confirm' ? (
         <div className="flex min-w-0 flex-col gap-2">
+          <p className="text-center text-sm text-ink-muted">
+            Total <strong className="font-semibold tabular-nums text-ink">{pendingQuoteTotal != null ? formatCheckoutPayMoney(pendingQuoteTotal, currency) : payTotalLabel}</strong>
+          </p>
           <div className="tv-tour-checkout__nav-row">
             <button type="button" onClick={() => setStep(tourCheckoutStepBeforeConfirm(pickupMode))} className="tv-btn-ghost tv-tour-checkout__nav-back">
               Back
@@ -2442,32 +2316,14 @@ export default function BookingPage({
               onClick={handleConfirmBooking}
               disabled={
                 submitting ||
-                capacityBlocksPay
+                capacityBlocksPay ||
+                quoteChangePending
               }
-              className="tv-btn-primary tv-tour-checkout__nav-next min-w-0 text-center text-sm leading-snug line-clamp-3 disabled:opacity-50"
+              className="tv-btn-primary tv-tour-checkout__nav-next min-w-0 text-center text-sm leading-snug disabled:opacity-50"
             >
-              {submitting
-                ? 'Processing…'
-                : capacityUnknown
-                  ? 'Capacity unavailable'
-                : capacitySoldOut
-                  ? departureTime
-                    ? `Sold out · ${departureTime}`
-                    : 'Sold out'
-                : checkoutPayBlockedByConsent(checkoutConsentAccepted)
-                  ? 'Accept terms to pay'
-                : isSupabaseConfigured()
-                  ? 'Continue to secure payment'
-                  : 'Continue to payment'}
+              {payButtonLabel}
             </button>
           </div>
-          <button
-            type="button"
-            onClick={() => openBookingEdit()}
-            className="lux-flat self-center text-[12px] font-semibold text-[#0758cb] hover:text-[#0546a3]"
-          >
-            Edit booking
-          </button>
         </div>
       ) : null}
     </>

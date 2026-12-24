@@ -28628,6 +28628,86 @@ details:not([open]) > :not(summary) {
   padding: 1.1rem 1.15rem 1.25rem;
 }
 
+.tv-checkout-progress__label-compact {
+  display: none;
+}
+
+.tv-checkout-pickup-map {
+  height: 13.5rem;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  background: #eef2f6;
+}
+
+.tv-checkout-pickup-search {
+  min-height: 3.15rem;
+  font-size: 1rem;
+}
+
+.tv-checkout-pickup-selected {
+  border-radius: 0.9rem;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #fff;
+  padding: 0.95rem 1rem;
+}
+
+.tv-checkout-pickup-later {
+  width: 100%;
+  border-radius: 0.85rem;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #fff;
+  padding: 0.85rem 1rem;
+  text-align: left;
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: #111827;
+}
+
+.tv-checkout-pickup-later:hover {
+  border-color: rgba(15, 23, 42, 0.2);
+}
+
+.tv-checkout-review-section {
+  margin-top: 0.85rem;
+  border-top: 1px solid rgba(15, 23, 42, 0.06);
+  padding-top: 0.85rem;
+}
+
+.tv-checkout-review-section__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  margin-bottom: 0.45rem;
+}
+
+.tv-checkout-review-section__head h3,
+.tv-checkout-pay-section h3 {
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: #111827;
+}
+
+.tv-checkout-review-section__head button {
+  border: 0;
+  background: transparent;
+  padding: 0;
+  color: #0758cb;
+  font-size: 0.8125rem;
+  font-weight: 650;
+}
+
+.tv-checkout-pay-section {
+  background: #f8fafc;
+  margin-left: -0.85rem;
+  margin-right: -0.85rem;
+  padding: 0.95rem 0.85rem 1rem;
+  border-radius: 0.85rem;
+  border-top: 0;
+}
+
 @media (max-width: 639px) {
   .tv-checkout-phone {
     grid-template-columns: 1fr;
@@ -28635,5 +28715,27 @@ details:not([open]) > :not(summary) {
 
   .tv-checkout-progress__label {
     font-size: 0.68rem;
+  }
+
+  .tv-checkout-progress__label-full {
+    display: none;
+  }
+
+  .tv-checkout-progress__label:not(:has(.tv-checkout-progress__label-compact)) .tv-checkout-progress__label-full {
+    display: inline;
+  }
+
+  .tv-checkout-progress__label-compact {
+    display: inline;
+  }
+
+  .tv-checkout-pickup-map {
+    height: 11.5rem;
+  }
+}
+
+@media (min-width: 1024px) {
+  .tv-checkout-pickup-map {
+    height: 16rem;
   }
 }
