@@ -96,6 +96,17 @@ export default function BookingVoucherPage({ onNavigate }: { onNavigate: (page: 
     );
   }
 
+  if (!authLoading && user?.id && !bookingId) {
+    return (
+      <div className="tv-voucher-page mx-auto max-w-2xl px-4 py-16">
+        <p className="text-ink">This voucher link is missing a booking.</p>
+        <button type="button" className="tv-btn-primary mt-4" onClick={() => onNavigate('bookings')}>
+          Open My bookings
+        </button>
+      </div>
+    );
+  }
+
   if (error || (!booking && !authLoading && bookingId)) {
     return (
       <div className="tv-voucher-page mx-auto max-w-2xl px-4 py-16">
