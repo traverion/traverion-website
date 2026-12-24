@@ -116,6 +116,7 @@ export function TraverionCalendarDayButton({
   ariaPressed,
   today = false,
   tabIndex,
+  priceLabel,
 }: {
   iso: string;
   visual: TraverionCalendarDayVisual;
@@ -128,11 +129,14 @@ export function TraverionCalendarDayButton({
   /** Civil today. Kept visible even when the day is also selected. */
   today?: boolean;
   tabIndex?: number;
+  /** Genuine date-specific starting price. Omit when unknown. */
+  priceLabel?: string | null;
 }) {
   const day = Number(iso.slice(8, 10));
   // Disabled must never keep interactive / today / default chrome.
   const effectiveVisual: TraverionCalendarDayVisual =
     disabled && (visual === 'default' || visual === 'today') ? 'disabled' : visual;
+  const showPrice = Boolean(priceLabel) && !disabled;
   return (
     <button
       type="button"
@@ -146,17 +150,26 @@ export function TraverionCalendarDayButton({
         onHoverChange?.(iso);
       }}
       onMouseLeave={() => onHoverChange?.(null)}
-      aria-label={today ? `${ariaLabel}, today` : ariaLabel}
+      aria-label={
+        today
+          ? `${ariaLabel}, today${showPrice ? `, from ${priceLabel}` : ''}`
+          : `${ariaLabel}${showPrice ? `, from ${priceLabel}` : ''}`
+      }
       aria-pressed={ariaPressed}
       aria-disabled={disabled || undefined}
       aria-current={today ? 'date' : undefined}
       data-cal-day={iso}
       tabIndex={tabIndex}
-      className={`tv-date-day inline-flex h-11 min-h-11 w-full flex-col items-center justify-center rounded-lg font-sans text-sm tabular-nums motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#073B83] ${
+      className={`tv-date-day inline-flex ${showPrice ? 'min-h-12 py-1' : 'h-11 min-h-11'} w-full flex-col items-center justify-center rounded-lg font-sans text-sm tabular-nums motion-safe:transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#073B83] ${
         today ? 'is-today' : ''
       } ${traverionCalendarDayClass(effectiveVisual)} ${disabled ? 'pointer-events-none cursor-not-allowed' : ''}`}
     >
       <span>{day}</span>
+      {showPrice ? (
+        <span className={`mt-0.5 text-[9px] font-semibold leading-none ${effectiveVisual === 'selected' ? 'text-white/90' : 'text-ink-muted'}`}>
+          {priceLabel}
+        </span>
+      ) : null}
     </button>
   );
 }

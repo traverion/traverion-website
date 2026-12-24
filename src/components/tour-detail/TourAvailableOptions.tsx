@@ -54,6 +54,8 @@ type Props = {
   onChooseTime?: (variant: TourBookingVariant, time: string) => void;
   onChangeDate: () => void;
   onChangeGuests?: () => void;
+  sectionId?: string;
+  headingId?: string;
 };
 
 export default function TourAvailableOptions({
@@ -77,6 +79,8 @@ export default function TourAvailableOptions({
   onChooseTime,
   onChangeDate,
   onChangeGuests,
+  sectionId = 'tour-availability',
+  headingId = 'tour-availability-heading',
 }: Props) {
   const headingDate = formatTourAvailabilityHeading(date);
   const listingCutoffHours = normalizeBookingCutoffHours(
@@ -88,13 +92,13 @@ export default function TourAvailableOptions({
 
   return (
     <section
-      id="tour-availability"
-      aria-labelledby="tour-availability-heading"
+      id={sectionId}
+      aria-labelledby={headingId}
       className="scroll-mt-28 motion-safe:animate-fade-in"
     >
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div className="min-w-0">
-          <h2 id="tour-availability-heading" className="tv-section-heading">
+          <h2 id={headingId} className="tv-section-heading">
             {kind === 'none' ? 'No availability' : 'Available options'}
           </h2>
           {kind !== 'none' ? (

@@ -12,6 +12,7 @@ import { listingIsFamily } from '../lib/inventory';
 import { formatMoney, normalizeCurrency } from '../lib/money';
 import { isListingVisibleToTravelers } from '../lib/product-workflows';
 import { travelerListingPath } from '../lib/travelerListingPath';
+import { tourListingHrefWithSearchIntent } from '../lib/tour-search-booking-intent';
 import { ListingCardGallery } from './ListingCardGallery';
 import { ListingCardRating } from './ListingCardRating';
 
@@ -156,7 +157,10 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
   // Phase 1559: dates selected + no successful stay total → hide catalog nightly.
   const stayQuoteUnavailable = isStay && stayDatesSelected && !stayStayTotal;
   const rentalPrice = splitRentalPriceLabel(rentalBrowse?.priceLabel ?? null);
-  const href = travelerListingPath(tour);
+  const href =
+    !isStay && !isRental && typeof window !== 'undefined'
+      ? tourListingHrefWithSearchIntent(travelerListingPath(tour), window.location.search)
+      : travelerListingPath(tour);
   const priceAria = isRental
     ? rentalBrowse?.priceLabel
       ? `From ${rentalBrowse.priceLabel}`

@@ -7003,6 +7003,138 @@ details:not([open]) > :not(summary) {
   margin-top: 1.25rem;
 }
 
+.tv-tour-pdp-title-book {
+  display: none;
+}
+
+@media (min-width: 1024px) {
+  .tv-tour-pdp-title-book {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 1rem;
+    margin-top: 0.95rem;
+  }
+}
+
+.tv-tour-pdp-title-book__cta {
+  min-height: 2.75rem;
+  min-width: 11.5rem;
+  padding-inline: 1.15rem;
+}
+
+.tv-tour-quick-dates__row {
+  display: flex;
+  gap: 0.5rem;
+  overflow-x: auto;
+  padding-bottom: 0.15rem;
+  scroll-snap-type: x proximity;
+  -webkit-overflow-scrolling: touch;
+}
+
+.tv-tour-quick-date {
+  display: flex;
+  min-width: 4.6rem;
+  flex: 0 0 auto;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 0.1rem;
+  scroll-snap-align: start;
+  border-radius: 0.75rem;
+  border: 1px solid rgba(15, 23, 42, 0.1);
+  background: #fff;
+  padding: 0.55rem 0.65rem;
+  text-align: left;
+}
+
+.tv-tour-quick-date.is-selected {
+  border-color: #0758cb;
+  background: rgba(7, 88, 203, 0.08);
+  box-shadow: 0 0 0 1px #0758cb;
+}
+
+.tv-tour-quick-date__weekday {
+  font-size: 0.7rem;
+  font-weight: 650;
+  letter-spacing: 0.04em;
+  text-transform: uppercase;
+  color: #64748b;
+}
+
+.tv-tour-quick-date.is-selected .tv-tour-quick-date__weekday,
+.tv-tour-quick-date.is-selected .tv-tour-quick-date__day {
+  color: #0758cb;
+}
+
+.tv-tour-quick-date__day {
+  font-size: 0.875rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #111827;
+}
+
+.tv-tour-quick-date__price {
+  font-size: 0.7rem;
+  font-weight: 600;
+  color: #334155;
+}
+
+.tv-tour-booking-sheet__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 70;
+  border: 0;
+  background: rgba(12, 10, 9, 0.48);
+}
+
+.tv-tour-booking-sheet__header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.75rem;
+  padding: 0.85rem 1rem 0.35rem;
+}
+
+@media (max-width: 1023px) {
+  .tv-tour-pdp .tv-pdp-aside {
+    display: none;
+  }
+
+  .tv-tour-pdp.tv-tour-booking-sheet-open .tv-pdp-aside {
+    display: flex;
+    position: fixed;
+    inset: auto 0 0 0;
+    z-index: 80;
+    max-height: min(92dvh, 44rem);
+    flex-direction: column;
+    overflow: hidden;
+    border-radius: 1.15rem 1.15rem 0 0;
+    background: #fff;
+    box-shadow: 0 -18px 48px -12px rgba(0, 0, 0, 0.35);
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+
+  .tv-tour-pdp.tv-tour-booking-sheet-open .tv-booking-sticky.tv-booking-sticky--tour {
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    border: 0;
+    box-shadow: none;
+    border-radius: 0;
+    max-height: calc(min(92dvh, 44rem) - 7.25rem);
+    padding-bottom: 0.75rem;
+  }
+
+  .tv-tour-pdp.tv-tour-booking-sheet-open .tv-booking-sticky .tv-tour-book {
+    display: none;
+  }
+}
+
+.tv-tour-booking-sheet__footer {
+  border-top: 1px solid rgba(15, 23, 42, 0.08);
+  background: #fff;
+  padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom, 0px));
+}
+
 .tv-pdp-gallery--immersive {
   position: relative;
 }

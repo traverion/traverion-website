@@ -11,6 +11,7 @@ import {
   type TourDayAvailabilityReason,
 } from '../lib/tour-calendar';
 import { localYmd } from '../lib/local-ymd';
+import { handleCalendarGridKeyDown } from '../lib/calendar-grid-keys';
 import {
   TraverionCalendarDayButton,
   TraverionCalendarMonth,
@@ -29,6 +30,12 @@ type Props = {
   dayReasons?: ReadonlyMap<string, TourDayAvailabilityReason> | Record<string, TourDayAvailabilityReason>;
   /** inline keeps the month open. field opens it from the selected date. */
   presentation?: 'inline' | 'field';
+  dayPriceLabels?: Record<string, string>;
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+  calendarOpen?: boolean;
+  onCalendarOpenChange?: (open: boolean) => void;
 };
 
 function reasonForDay(
@@ -53,7 +60,6 @@ function visualForTourState(state: ReturnType<typeof tourDayState>): TraverionCa
     case 'cutoff':
     case 'full':
     case 'unavailable':
-      // One muted disabled look — never strikethrough for sold-out / cutoff-closed days.
       return 'disabled';
     default:
       return 'default';
@@ -71,15 +77,27 @@ export default function TourDatePicker({
   soldOutDates,
   dayReasons,
   presentation = 'inline',
+  dayPriceLabels,
+  loading = false,
+  error = null,
+  onRetry,
+  calendarOpen,
+  onCalendarOpenChange,
 }: Props) {
   const todayIso = todayProp ?? localYmd();
   const rootRef = useRef<HTMLDivElement>(null);
-  const [open, setOpen] = useState(false);
+  const [uncontrolledOpen, setUncontrolledOpen] = useState(false);
+  const open = calendarOpen ?? uncontrolledOpen;
+  const setOpen = (next: boolean) => {
+    onCalendarOpenChange?.(next);
+    if (calendarOpen === undefined) setUncontrolledOpen(next);
+  };
   const start = value && /^\d{4}-\d{2}-\d{2}$/.test(value) ? value : todayIso;
   const [cursor, setCursor] = useState(() => {
     const [y, m] = start.split('-').map(Number);
     return { y, m: (m ?? 1) - 1 };
   });
+  const [focusIso, setFocusIso] = useState(start);
 
   const cells = useMemo(() => monthGrid(cursor.y, cursor.m), [cursor.y, cursor.m]);
   const monthStates = useMemo(
@@ -99,6 +117,13 @@ export default function TourDatePicker({
     [cells, todayIso, value, options, soldOutDates, dayReasons]
   );
   const monthNote = useMemo(() => tourMonthAvailabilityNote(monthStates), [monthStates]);
+
+  useEffect(() => {
+    if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return;
+    const [y, m] = value.split('-').map(Number);
+    setCursor({ y, m: (m ?? 1) - 1 });
+    setFocusIso(value);
+  }, [value]);
 
   useEffect(() => {
     if (presentation !== 'field' || !open) return;
@@ -123,20 +148,54 @@ export default function TourDatePicker({
     });
   };
 
+  const dayBlocked = (iso: string) => {
+    const state = tourDayState({
+      iso,
+      todayIso,
+      selected: value,
+      options,
+      soldOut: soldOutDates?.has(iso),
+      reason: reasonForDay(iso, dayReasons),
+    });
+    return tourDayIsUnbookable(state);
+  };
+
+  const moveFocus = (iso: string) => {
+    const [y, m] = iso.split('-').map(Number);
+    if (y && m) setCursor({ y, m: m - 1 });
+    setFocusIso(iso);
+    window.requestAnimationFrame(() => {
+      const el = rootRef.current?.querySelector(`[data-cal-day="${iso}"]`) as HTMLButtonElement | null;
+      el?.focus();
+    });
+  };
+
   const month = (
       <div id={presentation === 'field' ? undefined : id} tabIndex={-1} className="outline-none focus-visible:ring-2 focus-visible:ring-finland/40 rounded-2xl">
+        {loading ? <p className="mb-2 text-sm text-ink-muted">Checking dates…</p> : null}
+        {error ? (
+          <p className="mb-2 text-sm text-ink-muted">
+            {error}{' '}
+            {onRetry ? (
+              <button type="button" className="font-semibold text-[#0758CB] hover:underline" onClick={onRetry}>
+                Try again
+              </button>
+            ) : null}
+          </p>
+        ) : null}
         <TraverionCalendarMonth
           year={cursor.y}
           month0={cursor.m}
           onPrevMonth={() => shift(-1)}
           onNextMonth={() => shift(1)}
           labelledBy={`${id}-label`}
+          onGridKeyDown={(event) => handleCalendarGridKeyDown(event, moveFocus, dayBlocked)}
           footer={
             <>
               <p>
                 {value.trim()
                   ? `Selected · ${formatBookingDateDisplay(value)}`
-                  : 'Open days can be booked. Faded days are past, outside the season, past cutoff, already started, or fully booked.'}
+                  : 'Open days can be booked. Faded days are unavailable.'}
               </p>
               {monthNote ? <p className="mt-1 text-ink-muted">{monthNote}</p> : null}
             </>
@@ -153,16 +212,20 @@ export default function TourDatePicker({
               reason: reasonForDay(iso, dayReasons),
             });
             const disabled = tourDayIsUnbookable(state);
+            const tabIso = focusIso || value || todayIso;
             return (
               <TraverionCalendarDayButton
                 key={iso}
                 iso={iso}
                 visual={visualForTourState(state)}
                 disabled={disabled}
+                today={iso === todayIso}
+                tabIndex={iso === tabIso && !disabled ? 0 : -1}
+                priceLabel={disabled ? null : dayPriceLabels?.[iso] ?? null}
                 ariaLabel={formatTourDayAria(iso, state)}
                 ariaPressed={state === 'selected'}
-                onSelect={(iso) => {
-                  onChange(iso);
+                onSelect={(next) => {
+                  onChange(next);
                   if (presentation === 'field') setOpen(false);
                 }}
               />
@@ -175,7 +238,7 @@ export default function TourDatePicker({
   if (presentation === 'field') {
     return (
       <div ref={rootRef} className="relative">
-        <label htmlFor={id} className="tv-booking-label mb-1.5 block text-sm tracking-tight">
+        <label htmlFor={id} id={`${id}-label`} className="tv-booking-label mb-1.5 block text-sm tracking-tight">
           {label}
         </label>
         <button
@@ -183,7 +246,7 @@ export default function TourDatePicker({
           type="button"
           aria-expanded={open}
           aria-haspopup="dialog"
-          onClick={() => setOpen((next) => !next)}
+          onClick={() => setOpen(!open)}
           className="tv-booking-field relative flex w-full min-h-11 items-center justify-between gap-3 px-3.5 text-left"
         >
           <span className={value.trim() ? 'font-medium text-ink' : 'text-ink-faint'}>
@@ -202,7 +265,7 @@ export default function TourDatePicker({
   }
 
   return (
-    <div>
+    <div ref={rootRef}>
       <p id={`${id}-label`} className="mb-1.5 block text-sm font-medium tracking-tight text-ink">
         {label}
       </p>
