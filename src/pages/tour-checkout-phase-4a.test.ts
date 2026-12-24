@@ -40,5 +40,7 @@ describe('Phase 4A checkout experience', () => {
     expect(booking).toContain('checkoutSessionHydratedRef');
     expect(booking).toContain("initialCheckoutStep === 'review'");
     expect(booking).toContain('resumeBookingEdit');
+    expect(details).toContain('checkoutSessionActive');
+    expect(details).toContain('checkoutSurfaceOpen');
   });
 });

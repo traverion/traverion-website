@@ -1404,17 +1404,29 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
       (!checkoutRequestedTime || departureTimes.includes(checkoutRequestedTime))
   );
 
+  const checkoutAuthOk =
+    !isSupabaseConfigured() ||
+    Boolean(user) ||
+    // Seed / brochure listings can open checkout chrome without a session; pay still gated.
+    Boolean(tour?.id && !isSupabaseListingId(tour.id));
   const checkoutUnlocked =
-    Boolean(checkoutFromUrl && checkoutVariant && canBook && checkoutSelectionValid) &&
-    (!isSupabaseConfigured() ||
-      Boolean(user) ||
-      // Seed / brochure listings can open checkout chrome without a session; pay still gated.
-      Boolean(tour?.id && !isSupabaseListingId(tour.id)));
+    Boolean(checkoutFromUrl && checkoutVariant && canBook && checkoutSelectionValid) && checkoutAuthOk;
+  const [checkoutSessionActive, setCheckoutSessionActive] = useState(false);
+  useEffect(() => {
+    if (!checkoutFromUrl) {
+      setCheckoutSessionActive(false);
+      return;
+    }
+    if (checkoutUnlocked) setCheckoutSessionActive(true);
+  }, [checkoutFromUrl, checkoutUnlocked]);
+  const checkoutSurfaceOpen =
+    Boolean(checkoutFromUrl && checkoutVariant && canBook && checkoutAuthOk) &&
+    (checkoutUnlocked || checkoutSessionActive);
 
   useEffect(() => {
-    onCheckoutActive?.(checkoutUnlocked);
+    onCheckoutActive?.(checkoutSurfaceOpen);
     return () => onCheckoutActive?.(false);
-  }, [checkoutUnlocked, onCheckoutActive]);
+  }, [checkoutSurfaceOpen, onCheckoutActive]);
 
   useEffect(() => {
     if (
@@ -2039,7 +2051,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     count: visibleReviews.filter((row) => row.rating === stars).length,
   }));
 
-  if (checkoutUnlocked && checkoutFromUrl && checkoutVariant) {
+  if (checkoutSurfaceOpen && checkoutFromUrl && checkoutVariant) {
     return (
       <BookingPage
         tour={tour}
