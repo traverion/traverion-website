@@ -60,6 +60,8 @@ type Props = {
   onOpenLegal: (kind: 'privacy' | 'terms') => void;
   /** Reviews sit before the operator. Pass false and render TourOperatorBlock after them. */
   showOperator?: boolean;
+  /** Tour PDP renders highlights in the overview column. */
+  hideHighlights?: boolean;
 };
 
 const sectionClass = 'tv-pdp-section';
@@ -109,6 +111,7 @@ export default function TourListingSections({
   supplierLegal,
   onOpenLegal,
   showOperator = true,
+  hideHighlights = false,
 }: Props) {
   const highlights = tour.highlights.map((h) => String(h).trim()).filter(Boolean);
   const itinerary = travelerItinerary(tour);
@@ -183,7 +186,7 @@ export default function TourListingSections({
 
   return (
     <div>
-      {highlights.length > 0 ? (
+      {!hideHighlights && highlights.length > 0 ? (
         <section className={sectionClass}>
           <h2 className={headingClass}>Highlights</h2>
           <ListingPdpCheckList items={highlights} />

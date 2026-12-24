@@ -40,5 +40,5 @@ export default function TourQuickFacts({ tour, option }: Props) {
     }
     return { label, value, icon: Icon };
   });
-  return <ListingPdpQuickFacts facts={facts} />;
+  return <ListingPdpQuickFacts facts={facts} appearance="plain" />;
 }

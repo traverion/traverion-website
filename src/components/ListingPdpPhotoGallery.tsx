@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ChevronLeft, ChevronRight, ImageOff, X } from 'lucide-react';
 import { useDialogFocus } from '../hooks/useDialogFocus';
+import { pdpMosaicCount, pdpViewAllPhotosLabel } from '../lib/pdpGalleryLayout';
 
 type Props = {
   photos: string[];
@@ -9,10 +10,12 @@ type Props = {
   emptyLabel?: string;
   /** Force mosaic or stacked gallery. Traveler pages keep the responsive default. */
   layout?: 'responsive' | 'desktop' | 'mobile';
+  /** Tour PDP immersive mosaic / mobile swipe. Stay and rental keep the default gallery. */
+  presentation?: 'default' | 'immersive';
 };
 
 /**
- * Shared Tour / Stay / Rental PDP mosaic gallery — Tour tokens (21rem / gap-2 / #0758CB).
+ * Shared Tour / Stay / Rental PDP mosaic gallery.
  * Title stays above this block on the page. Filters broken URLs without inventing images.
  */
 export default function ListingPdpPhotoGallery({
@@ -20,18 +23,22 @@ export default function ListingPdpPhotoGallery({
   title,
   emptyLabel = 'No photos yet for this listing',
   layout = 'responsive',
+  presentation = 'default',
 }: Props) {
   const [open, setOpen] = useState(false);
   const [index, setIndex] = useState(0);
+  const [mobileIndex, setMobileIndex] = useState(0);
   const [touchX, setTouchX] = useState<number | null>(null);
   const [failed, setFailed] = useState<Record<string, true>>({});
   const dialogRef = useRef<HTMLDivElement>(null);
+  const mobileTrackRef = useRef<HTMLDivElement>(null);
   const close = () => setOpen(false);
   useDialogFocus(open, dialogRef, close);
 
   useEffect(() => {
     setFailed({});
     setIndex(0);
+    setMobileIndex(0);
     setOpen(false);
   }, [photos.join('|')]);
 
@@ -41,6 +48,15 @@ export default function ListingPdpPhotoGallery({
 
   const markFailed = (url: string) => {
     setFailed((prev) => (prev[url] ? prev : { ...prev, [url]: true }));
+  };
+
+  const scrollMobileTo = (next: number) => {
+    const track = mobileTrackRef.current;
+    if (!track) return;
+    const clamped = Math.max(0, Math.min(next, working.length - 1));
+    const slide = track.children[clamped] as HTMLElement | undefined;
+    slide?.scrollIntoView({ behavior: 'smooth', inline: 'start', block: 'nearest' });
+    setMobileIndex(clamped);
   };
 
   if (!hadPhotos || allBroken) {
@@ -65,6 +81,9 @@ export default function ListingPdpPhotoGallery({
   };
   const multi = working.length > 1;
   const photoCount = working.length;
+  const mosaicCount = pdpMosaicCount(photoCount);
+  const viewAllLabel = pdpViewAllPhotosLabel(photoCount);
+  const immersive = presentation === 'immersive';
   const desktopGrid =
     photoCount === 2
       ? 'grid-cols-2 h-[21rem] gap-2'
@@ -87,6 +106,208 @@ export default function ListingPdpPhotoGallery({
     photoCount >= 5
       ? 'lg:col-span-2 lg:row-span-2 aspect-[4/3] lg:aspect-auto lg:h-full lg:min-h-0'
       : 'aspect-[4/3] lg:row-span-full lg:aspect-auto lg:h-full lg:min-h-0';
+
+  const lightbox = open ? (
+    <div
+      ref={dialogRef}
+      className="tv-gallery-lightbox"
+      role="dialog"
+      aria-modal="true"
+      aria-label={`${title} photos`}
+      tabIndex={-1}
+      onKeyDown={(event) => {
+        if (working.length < 2) return;
+        if (event.key === 'ArrowRight') {
+          event.preventDefault();
+          setIndex((current) => (current + 1) % working.length);
+        } else if (event.key === 'ArrowLeft') {
+          event.preventDefault();
+          setIndex((current) => (current - 1 + working.length) % working.length);
+        }
+      }}
+      onTouchStart={(event) => setTouchX(event.changedTouches[0]?.clientX ?? null)}
+      onTouchEnd={(event) => {
+        if (touchX == null) return;
+        const dx = (event.changedTouches[0]?.clientX ?? touchX) - touchX;
+        if (dx > 40) setIndex((current) => (current - 1 + working.length) % working.length);
+        if (dx < -40) setIndex((current) => (current + 1) % working.length);
+        setTouchX(null);
+      }}
+    >
+      <div className="flex items-center justify-between px-4 py-3 text-white">
+        <p className="text-sm tabular-nums">
+          {index + 1} / {working.length}
+        </p>
+        <button type="button" className="tv-gallery-lightbox__close" aria-label="Close photos" onClick={close}>
+          <X className="h-6 w-6" strokeWidth={2.25} aria-hidden />
+        </button>
+      </div>
+      <div className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-6 sm:px-12">
+        {working.length > 1 ? (
+          <button
+            type="button"
+            className="tv-gallery-lightbox__nav absolute left-3 z-10 sm:left-6"
+            aria-label="Previous photo"
+            onClick={() => setIndex((current) => (current - 1 + working.length) % working.length)}
+          >
+            <ChevronLeft className="h-5 w-5" aria-hidden />
+          </button>
+        ) : null}
+        <img
+          key={working[index]}
+          src={working[index]}
+          alt={`${title} photo ${index + 1} of ${working.length}`}
+          className="tv-gallery-lightbox__image max-h-[min(78vh,900px)] max-w-full rounded-lg object-contain shadow-2xl"
+          onError={() => markFailed(working[index])}
+        />
+        {working.length > 1 ? (
+          <button
+            type="button"
+            className="tv-gallery-lightbox__nav absolute right-3 z-10 sm:right-6"
+            aria-label="Next photo"
+            onClick={() => setIndex((current) => (current + 1) % working.length)}
+          >
+            <ChevronRight className="h-5 w-5" aria-hidden />
+          </button>
+        ) : null}
+      </div>
+    </div>
+  ) : null;
+
+  if (immersive) {
+    return (
+      <>
+        <div className="tv-pdp-gallery tv-pdp-gallery--immersive">
+          <div
+            className="tv-pdp-gallery-mobile lg:hidden"
+            role="region"
+            aria-roledescription="carousel"
+            aria-label={`${title} photos`}
+            onKeyDown={(event) => {
+              if (!multi) return;
+              if (event.key === 'ArrowRight') {
+                event.preventDefault();
+                scrollMobileTo(mobileIndex + 1);
+              } else if (event.key === 'ArrowLeft') {
+                event.preventDefault();
+                scrollMobileTo(mobileIndex - 1);
+              }
+            }}
+          >
+            <div
+              ref={mobileTrackRef}
+              className="tv-pdp-gallery-mobile__track"
+              tabIndex={0}
+              onScroll={(event) => {
+                const track = event.currentTarget;
+                const width = track.clientWidth || 1;
+                const next = Math.round(track.scrollLeft / width);
+                setMobileIndex(Math.max(0, Math.min(next, working.length - 1)));
+              }}
+            >
+              {working.map((url, photoIndex) => (
+                <button
+                  key={`mobile-${url}-${photoIndex}`}
+                  type="button"
+                  className="tv-pdp-gallery-mobile__slide"
+                  onClick={() => openAt(photoIndex)}
+                  aria-label={`Open gallery, photo ${photoIndex + 1} of ${working.length}`}
+                >
+                  <img
+                    src={url}
+                    alt={photoIndex === 0 ? title : `${title}, photo ${photoIndex + 1}`}
+                    decoding="async"
+                    fetchPriority={photoIndex === 0 ? 'high' : 'low'}
+                    loading={photoIndex === 0 ? 'eager' : 'lazy'}
+                    className="tv-pdp-gallery__image"
+                    onError={() => markFailed(url)}
+                  />
+                </button>
+              ))}
+            </div>
+            {multi ? (
+              <>
+                <p className="tv-pdp-gallery-mobile__counter" aria-live="polite">
+                  {mobileIndex + 1} / {working.length}
+                </p>
+                <button
+                  type="button"
+                  className="tv-pdp-gallery-mobile__nav tv-pdp-gallery-mobile__nav--prev"
+                  aria-label="Previous photo"
+                  disabled={mobileIndex === 0}
+                  onClick={() => scrollMobileTo(mobileIndex - 1)}
+                >
+                  <ChevronLeft className="h-5 w-5" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="tv-pdp-gallery-mobile__nav tv-pdp-gallery-mobile__nav--next"
+                  aria-label="Next photo"
+                  disabled={mobileIndex === working.length - 1}
+                  onClick={() => scrollMobileTo(mobileIndex + 1)}
+                >
+                  <ChevronRight className="h-5 w-5" aria-hidden />
+                </button>
+                <button
+                  type="button"
+                  className="tv-pdp-gallery__view-all tv-pdp-gallery__view-all--mobile"
+                  onClick={() => openAt(mobileIndex)}
+                >
+                  {viewAllLabel}
+                </button>
+              </>
+            ) : null}
+          </div>
+
+          <div
+            className={`tv-pdp-gallery-desktop hidden lg:grid tv-pdp-mosaic tv-pdp-mosaic--${mosaicCount}`}
+            role="region"
+            aria-label={`${title} photos`}
+          >
+            {working.slice(0, mosaicCount === 1 ? 1 : Math.min(working.length, 5)).map((url, photoIndex) => {
+              const isHero = photoIndex === 0;
+              const showMore = photoIndex === 4 && working.length > 5;
+              return (
+                <button
+                  key={`desktop-${url}-${photoIndex}`}
+                  type="button"
+                  onClick={() => openAt(photoIndex)}
+                  className={`tv-pdp-mosaic__tile ${isHero ? 'tv-pdp-mosaic__tile--hero' : ''}`}
+                  aria-label={`Open gallery, photo ${photoIndex + 1} of ${working.length}`}
+                >
+                  <img
+                    src={url}
+                    alt={isHero ? title : `${title}, photo ${photoIndex + 1}`}
+                    decoding="async"
+                    fetchPriority={isHero ? 'high' : 'low'}
+                    loading={isHero ? 'eager' : 'lazy'}
+                    className="tv-pdp-gallery__image"
+                    onError={() => markFailed(url)}
+                  />
+                  {showMore ? (
+                    <span className="tv-pdp-mosaic__more">+{working.length - 5} more</span>
+                  ) : null}
+                </button>
+              );
+            })}
+            {multi ? (
+              <button
+                type="button"
+                onClick={() => openAt(0)}
+                className="tv-pdp-gallery__view-all tv-pdp-gallery__view-all--desktop"
+              >
+                {viewAllLabel}
+              </button>
+            ) : null}
+          </div>
+          {Object.keys(failed).length > 0 ? (
+            <p className="mt-2 px-4 text-xs tabular-nums text-ink-faint lg:px-0">Some photos could not load</p>
+          ) : null}
+        </div>
+        {lightbox}
+      </>
+    );
+  }
 
   return (
     <>
@@ -198,72 +419,7 @@ export default function ListingPdpPhotoGallery({
         ) : null}
       </div>
 
-      {open ? (
-        <div
-          ref={dialogRef}
-          className="tv-gallery-lightbox"
-          role="dialog"
-          aria-modal="true"
-          aria-label={`${title} photos`}
-          tabIndex={-1}
-          onKeyDown={(event) => {
-            if (working.length < 2) return;
-            if (event.key === 'ArrowRight') {
-              event.preventDefault();
-              setIndex((current) => (current + 1) % working.length);
-            } else if (event.key === 'ArrowLeft') {
-              event.preventDefault();
-              setIndex((current) => (current - 1 + working.length) % working.length);
-            }
-          }}
-          onTouchStart={(event) => setTouchX(event.changedTouches[0]?.clientX ?? null)}
-          onTouchEnd={(event) => {
-            if (touchX == null) return;
-            const dx = (event.changedTouches[0]?.clientX ?? touchX) - touchX;
-            if (dx > 40) setIndex((current) => (current - 1 + working.length) % working.length);
-            if (dx < -40) setIndex((current) => (current + 1) % working.length);
-            setTouchX(null);
-          }}
-        >
-          <div className="flex items-center justify-between px-4 py-3 text-white">
-            <p className="text-sm tabular-nums">
-              {index + 1} / {working.length}
-            </p>
-            <button type="button" className="tv-gallery-lightbox__close" aria-label="Close photos" onClick={close}>
-              <X className="h-6 w-6" strokeWidth={2.25} aria-hidden />
-            </button>
-          </div>
-          <div className="relative flex min-h-0 flex-1 items-center justify-center px-4 pb-6 sm:px-12">
-            {working.length > 1 ? (
-              <button
-                type="button"
-                className="tv-gallery-lightbox__nav absolute left-3 z-10 sm:left-6"
-                aria-label="Previous photo"
-                onClick={() => setIndex((current) => (current - 1 + working.length) % working.length)}
-              >
-                <ChevronLeft className="h-5 w-5" aria-hidden />
-              </button>
-            ) : null}
-            <img
-              key={working[index]}
-              src={working[index]}
-              alt={`${title} photo ${index + 1} of ${working.length}`}
-              className="tv-gallery-lightbox__image max-h-[min(78vh,900px)] max-w-full rounded-lg object-contain shadow-2xl"
-              onError={() => markFailed(working[index])}
-            />
-            {working.length > 1 ? (
-              <button
-                type="button"
-                className="tv-gallery-lightbox__nav absolute right-3 z-10 sm:right-6"
-                aria-label="Next photo"
-                onClick={() => setIndex((current) => (current + 1) % working.length)}
-              >
-                <ChevronRight className="h-5 w-5" aria-hidden />
-              </button>
-            ) : null}
-          </div>
-        </div>
-      ) : null}
+      {lightbox}
     </>
   );
 }

@@ -7,7 +7,7 @@ describe('tourStickyBookCtaLabel', () => {
   it('names the missing booking step', () => {
     expect(
       tourStickyBookCtaLabel({ hasDate: false, hasOption: false, needsDeparture: false })
-    ).toBe('Pick a date');
+    ).toBe('Check availability');
     expect(
       tourStickyBookCtaLabel({ hasDate: true, hasOption: false, needsDeparture: false, variantsOpen: true })
     ).toBe('Select an option');

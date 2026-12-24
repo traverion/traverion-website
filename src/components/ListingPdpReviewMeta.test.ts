@@ -18,4 +18,9 @@ describe('ListingPdpReviewMeta', () => {
     expect(src).toContain('scrollIntoView');
     expect(src).toContain('const hasReviews = count > 0');
   });
+
+  it('can hide zero-review indicators on the tour PDP', () => {
+    expect(src).toContain('hideWhenEmpty');
+    expect(src).toContain('if (!hasReviews && hideWhenEmpty) return null');
+  });
 });

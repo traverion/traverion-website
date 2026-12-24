@@ -6930,6 +6930,302 @@ details:not([open]) > :not(summary) {
   padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
 }
 
+/* Phase 3A: tour product detail — photography-led marketplace layout */
+.tv-tour-pdp .tv-tour-title {
+  font-size: clamp(1.7rem, 2.7vw, 2.4rem);
+  font-weight: 750;
+  line-height: 1.14;
+  letter-spacing: -0.03em;
+}
+
+.tv-tour-pdp-action:hover {
+  background: rgba(15, 23, 42, 0.05);
+}
+
+.tv-tour-pdp-action:focus-visible {
+  outline: 2px solid #0758cb;
+  outline-offset: 2px;
+}
+
+.tv-tour-pdp-intro {
+  display: flex;
+  flex-direction: column;
+}
+
+.tv-tour-pdp-header {
+  margin-bottom: 0.9rem;
+}
+
+.tv-tour-pdp .tv-pdp-meta-row {
+  margin-top: 0.7rem;
+}
+
+.tv-tour-pdp .tv-pdp-lede {
+  margin: 0 0 1.15rem;
+  max-width: 42rem;
+  font-size: 1.05rem;
+  line-height: 1.65;
+}
+
+.tv-pdp-intro {
+  margin: 0 0 0.25rem;
+}
+
+.tv-tour-pdp .tv-pdp-main {
+  max-width: none;
+}
+
+.tv-tour-pdp .tv-pdp-below {
+  max-width: none;
+}
+
+.tv-tour-pdp .tv-booking-sticky.tv-booking-sticky--tour {
+  border: 1px solid rgba(15, 23, 42, 0.08);
+  box-shadow:
+    0 1px 2px rgba(15, 23, 42, 0.04),
+    0 16px 36px -24px rgba(15, 23, 42, 0.28);
+  padding: 1.15rem 1.15rem 1.2rem;
+}
+
+.tv-tour-pdp .tv-booking-sticky.tv-booking-sticky--tour .tv-booking-price {
+  font-size: 1.7rem;
+}
+
+.tv-pdp-highlights {
+  margin: 1.35rem 0 0;
+}
+
+.tv-pdp-highlights .tv-section-heading {
+  margin-bottom: 0.75rem;
+}
+
+.tv-tour-pdp-facts {
+  margin-top: 1.25rem;
+}
+
+.tv-pdp-gallery--immersive {
+  position: relative;
+}
+
+.tv-pdp-gallery__image {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  width: 100%;
+  object-fit: cover;
+  object-position: center;
+}
+
+.tv-pdp-mosaic {
+  position: relative;
+  gap: 0.5rem;
+  height: clamp(25rem, min(34vw, 46vh), 27.5rem);
+  overflow: hidden;
+  border-radius: 0.75rem;
+}
+
+.tv-pdp-mosaic__tile {
+  position: relative;
+  min-width: 0;
+  min-height: 0;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.tv-pdp-mosaic__tile:focus-visible {
+  outline: 2px solid #0758cb;
+  outline-offset: -2px;
+  z-index: 1;
+}
+
+.tv-pdp-mosaic--1 {
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.tv-pdp-mosaic--2 {
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.tv-pdp-mosaic--3,
+.tv-pdp-mosaic--4,
+.tv-pdp-mosaic--5 {
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-rows: minmax(0, 1fr) minmax(0, 1fr);
+}
+
+.tv-pdp-mosaic--3 .tv-pdp-mosaic__tile--hero,
+.tv-pdp-mosaic--4 .tv-pdp-mosaic__tile--hero,
+.tv-pdp-mosaic--5 .tv-pdp-mosaic__tile--hero {
+  grid-column: span 2;
+  grid-row: span 2;
+}
+
+.tv-pdp-mosaic--3 .tv-pdp-mosaic__tile:nth-child(2),
+.tv-pdp-mosaic--3 .tv-pdp-mosaic__tile:nth-child(3) {
+  grid-column: span 2;
+}
+
+.tv-pdp-mosaic--4 .tv-pdp-mosaic__tile:nth-child(4) {
+  grid-column: span 2;
+}
+
+.tv-pdp-mosaic__more {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: rgba(15, 23, 42, 0.42);
+  color: #fff;
+  font-size: 0.9rem;
+  font-weight: 650;
+}
+
+.tv-pdp-gallery__view-all {
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.96);
+  padding: 0.45rem 0.85rem;
+  font-size: 0.8125rem;
+  font-weight: 650;
+  color: #0b1b33;
+  box-shadow: 0 1px 2px rgba(15, 23, 42, 0.12);
+}
+
+.tv-pdp-gallery__view-all:focus-visible {
+  outline: 2px solid #0758cb;
+  outline-offset: 2px;
+}
+
+.tv-pdp-gallery__view-all--desktop {
+  position: absolute;
+  right: 0.85rem;
+  bottom: 0.85rem;
+  z-index: 2;
+}
+
+.tv-pdp-gallery-mobile {
+  position: relative;
+}
+
+.tv-pdp-gallery-mobile__track {
+  display: flex;
+  overflow-x: auto;
+  scroll-snap-type: x mandatory;
+  scroll-behavior: smooth;
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: none;
+}
+
+.tv-pdp-gallery-mobile__track::-webkit-scrollbar {
+  display: none;
+}
+
+.tv-pdp-gallery-mobile__track:focus-visible {
+  outline: 2px solid #0758cb;
+  outline-offset: -2px;
+}
+
+.tv-pdp-gallery-mobile__slide {
+  position: relative;
+  flex: 0 0 100%;
+  width: 100%;
+  aspect-ratio: 4 / 3;
+  scroll-snap-align: start;
+  overflow: hidden;
+  background: rgba(15, 23, 42, 0.08);
+}
+
+.tv-pdp-gallery-mobile__counter {
+  position: absolute;
+  left: 0.85rem;
+  bottom: 0.85rem;
+  z-index: 2;
+  border-radius: 9999px;
+  background: rgba(15, 23, 42, 0.62);
+  padding: 0.28rem 0.6rem;
+  color: #fff;
+  font-size: 0.75rem;
+  font-variant-numeric: tabular-nums;
+  font-weight: 650;
+}
+
+.tv-pdp-gallery-mobile__nav {
+  position: absolute;
+  top: 50%;
+  z-index: 2;
+  display: inline-flex;
+  height: 2.5rem;
+  width: 2.5rem;
+  align-items: center;
+  justify-content: center;
+  border-radius: 9999px;
+  background: rgba(255, 255, 255, 0.94);
+  color: #0b1b33;
+  box-shadow: 0 1px 3px rgba(15, 23, 42, 0.16);
+  transform: translateY(-50%);
+}
+
+.tv-pdp-gallery-mobile__nav:disabled {
+  opacity: 0.35;
+}
+
+.tv-pdp-gallery-mobile__nav--prev {
+  left: 0.7rem;
+}
+
+.tv-pdp-gallery-mobile__nav--next {
+  right: 0.7rem;
+}
+
+.tv-pdp-gallery__view-all--mobile {
+  position: absolute;
+  right: 0.85rem;
+  bottom: 0.85rem;
+  z-index: 2;
+}
+
+@media (max-width: 1023px) {
+  .tv-tour-pdp-gallery {
+    order: -1;
+    margin: 0 -1rem 1.1rem;
+    width: calc(100% + 2rem);
+  }
+
+  .tv-tour-pdp-header {
+    margin-bottom: 0.85rem;
+  }
+
+  .tv-tour-pdp .tv-tour-title {
+    font-size: clamp(1.45rem, 6.4vw, 1.85rem);
+  }
+}
+
+@media (min-width: 640px) and (max-width: 1023px) {
+  .tv-tour-pdp-gallery {
+    margin-left: -1.5rem;
+    margin-right: -1.5rem;
+    width: calc(100% + 3rem);
+  }
+}
+
+@media (min-width: 1024px) {
+  .tv-tour-pdp .tv-pdp-layout {
+    grid-template-columns: minmax(0, 1.86fr) minmax(18.25rem, 1fr);
+    gap: 2.5rem;
+    margin-top: 1.35rem;
+  }
+
+  .tv-tour-pdp-gallery {
+    margin-top: 0.15rem;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tv-pdp-gallery-mobile__track {
+    scroll-behavior: auto;
+  }
+}
+
 /* Phase 1806 + My bookings premium card polish */
 .tv-trip-card {
   border-radius: 0.875rem;

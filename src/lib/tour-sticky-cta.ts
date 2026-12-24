@@ -62,7 +62,7 @@ export function tourStickyBookCtaLabel(params: {
   if (params.selfBookCheckFailed) return 'Eligibility unavailable';
   if (params.selfBookBlocked) return 'Cannot book own listing';
   if (params.checking) return 'Checking…';
-  if (!params.hasDate) return 'Pick a date';
+  if (!params.hasDate) return 'Check availability';
   if (params.hasOption && params.dayBlocked) return 'Fix date';
   if (params.hasOption && params.needsDeparture) return 'Pick time';
   if (params.hasOption && params.capacityUnknown) return 'Capacity unavailable';

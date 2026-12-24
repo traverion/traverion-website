@@ -1,7 +1,6 @@
 import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  ArrowLeft,
   MapPin,
   Star,
   Shield,
@@ -62,7 +61,6 @@ import {
 } from '../lib/tour-calendar';
 import { addCalendarDays } from '../lib/stayOccupancy';
 import BookingPage from './BookingPage';
-import { LISTING_REVIEWS_EMPTY_COPY } from '../lib/booking-confirmation-copy';
 import { stripeSecureCheckoutFootnote } from '../lib/traveler-env-presentation';
 import {
   getPartySizeBounds,
@@ -126,6 +124,8 @@ import TourOverview from '../components/tour-detail/TourOverview';
 import TourAvailableOptions from '../components/tour-detail/TourAvailableOptions';
 import TourListingSections, { TourOperatorBlock } from '../components/tour-detail/TourListingSections';
 import { ListingReviewsModal } from '../components/ListingReviewsModal';
+import ListingPdpCheckList from '../components/ListingPdpCheckList';
+import { previewGalleryPhotos, readPdpGalleryPreviewCount } from '../lib/pdpPreviewCatalog';
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -173,6 +173,7 @@ function quotedOfferPrice(quote: BookingQuoteOk) {
 export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onCheckoutActive }: TourDetailsProps) {
   const { user, loading: authLoading, requestAuth } = useAuth();
   const [tour, setTour] = useState<TourPackage | null>(null);
+  const [galleryPreviewCount] = useState(() => readPdpGalleryPreviewCount());
   const [tourLoadError, setTourLoadError] = useState<string | null>(null);
   /** Phase 1731: loaded for Leave a review when draft/season-ended (not a live bookable PDP). */
   const [reviewOnlyAccess, setReviewOnlyAccess] = useState(false);
@@ -1764,7 +1765,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
           <div className="tv-shell px-4 sm:px-6 lg:px-8 py-4">
             <p className="mb-4 text-sm text-ink-muted">Loading tour</p>
             <Skeleton className="h-10 w-48 mb-8" />
-            <Skeleton className="h-80 w-full rounded-3xl mb-8" />
+            <Skeleton className="h-[22rem] w-full rounded-xl mb-8" />
             <div className="grid grid-cols-1 lg:grid-cols-3 gap-8">
               <div className="lg:col-span-2 space-y-4">
                 <Skeleton className="h-8 w-3/4" />
@@ -1818,8 +1819,19 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     );
   }
 
-  const images = orderedPhotoUrls(photoSlotsFromTourPackage(tour));
+  const images = previewGalleryPhotos(
+    orderedPhotoUrls(photoSlotsFromTourPackage(tour)),
+    galleryPreviewCount
+  );
   const review = publicReviewLabel(reviewAggregate);
+  const destinationLabel = tour.destination?.trim() || '';
+  const operatorLabel =
+    supplierLegal?.operatorName?.trim() && supplierLegal.operatorName.trim() !== 'Operator'
+      ? supplierLegal.operatorName.trim()
+      : '';
+  const highlightItems = (tour.highlights ?? []).map((item) => String(item).trim()).filter(Boolean);
+  const showReviewsSection =
+    reviews.length > 0 || Boolean(reviewsLoadError) || canLeaveReview || showReviewForm;
 
   if (checkoutUnlocked && checkoutFromUrl && checkoutVariant) {
     return (
@@ -1848,21 +1860,36 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
 
   return (
     <div className="min-h-screen bg-paper tv-page tv-tour-pdp pb-[calc(5.5rem+env(safe-area-inset-bottom,0px))] lg:pb-0">
-      <div className="tv-shell mx-auto px-4 sm:px-6 lg:px-8 pt-2 sm:pt-3">
-        <div className="mb-2.5 flex items-center justify-between gap-3">
-          <button
-            type="button"
-            onClick={onBack}
-            className="tv-icon-btn lux-flat inline-flex h-10 min-w-10 items-center justify-center gap-1.5 rounded-full px-3 text-sm font-medium text-ink"
-          >
-            <ArrowLeft className="h-4 w-4" aria-hidden />
-            <span className="hidden sm:inline">{backLabel}</span>
-          </button>
-          <div className="flex items-center gap-1.5">
+      <div className="tv-shell mx-auto px-4 sm:px-6 lg:px-8 pt-3 sm:pt-4">
+        <div className="tv-tour-pdp-toolbar mb-3 flex items-center justify-between gap-3">
+          <nav aria-label="Breadcrumb" className="tv-tour-pdp-crumbs min-w-0">
+            <ol className="flex min-w-0 flex-wrap items-center gap-x-1.5 gap-y-1 text-[13px] text-ink-muted">
+              <li>
+                <button
+                  type="button"
+                  onClick={onBack}
+                  className="font-medium text-ink-muted hover:text-ink focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#0758CB]"
+                >
+                  {backLabel}
+                </button>
+              </li>
+              {destinationLabel ? (
+                <>
+                  <li aria-hidden="true" className="text-ink-faint">/</li>
+                  <li className="min-w-0 truncate">{destinationLabel}</li>
+                </>
+              ) : null}
+              <li aria-hidden="true" className="hidden text-ink-faint sm:inline">/</li>
+              <li className="hidden min-w-0 truncate text-ink sm:block" aria-current="page">
+                {tour.title}
+              </li>
+            </ol>
+          </nav>
+          <div className="flex shrink-0 items-center gap-1">
             {isSupabaseListingId(tour.id) && isSupabaseConfigured() ? (
               <button
                 type="button"
-                className="tv-icon-btn lux-flat inline-flex h-10 w-10 items-center justify-center rounded-full text-ink disabled:opacity-60"
+                className="tv-tour-pdp-action inline-flex h-10 w-10 items-center justify-center rounded-full text-ink disabled:opacity-60"
                 aria-label={
                   !wishlistHeartKnown
                     ? 'Checking saved status'
@@ -1876,14 +1903,14 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                 onClick={handleToggleWishlist}
               >
                 <Heart
-                  size={17}
+                  size={18}
                   className={`${wishlistHeartKnown && savedToWishlist ? 'fill-finland text-finland' : ''} ${savePop ? 'tv-pop' : ''}`}
                 />
               </button>
             ) : null}
             <button
               type="button"
-              className="tv-icon-btn lux-flat inline-flex h-10 w-10 items-center justify-center rounded-full text-ink"
+              className="tv-tour-pdp-action inline-flex h-10 w-10 items-center justify-center rounded-full text-ink"
               aria-label={shareCopied ? 'Link copied' : 'Share'}
               onClick={() => {
                 const url = window.location.href;
@@ -1899,51 +1926,82 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                 }
               }}
             >
-              {shareCopied ? <CheckCircle size={17} className="tv-pop text-finland" /> : <Share2 size={17} />}
+              {shareCopied ? <CheckCircle size={18} className="tv-pop text-finland" /> : <Share2 size={18} />}
             </button>
           </div>
         </div>
 
-        <header>
+        <div className="tv-tour-pdp-intro">
+        <header className="tv-tour-pdp-header">
           <h1 className="tv-tour-title font-sans tracking-tight text-[#111827] break-words [overflow-wrap:anywhere]">
             {tour.title}
           </h1>
           <div className="tv-pdp-meta-row flex flex-wrap items-center gap-x-3 gap-y-1.5 text-sm">
+            {destinationLabel ? (
+              <span className="inline-flex min-w-0 items-center gap-1.5 text-[#111827]">
+                <MapPin size={14} className="shrink-0 text-[#0B397E]" aria-hidden />
+                <span className="font-medium tracking-tight break-words [overflow-wrap:anywhere]">
+                  {destinationLabel}
+                </span>
+              </span>
+            ) : null}
+            {operatorLabel ? (
+              <span className="min-w-0 font-medium tracking-tight text-[#111827] break-words [overflow-wrap:anywhere]">
+                {operatorLabel}
+              </span>
+            ) : null}
             <ListingPdpReviewMeta
               score={review.score}
               count={review.count}
               reviewsSectionId="tour-reviews"
+              hideWhenEmpty
             />
-            {tour.destination?.trim() ? (
-              <span className="inline-flex min-w-0 items-center gap-1.5 text-[#111827]">
-                <MapPin size={14} className="shrink-0 text-[#0B397E]" aria-hidden />
-                <span className="font-semibold tracking-tight break-words [overflow-wrap:anywhere]">
-                  {tour.destination.trim()}
-                </span>
-              </span>
-            ) : null}
           </div>
         </header>
 
+        <div className="tv-tour-pdp-gallery">
+          <ListingPdpPhotoGallery
+            photos={images}
+            title={tour.title}
+            emptyLabel="No photos yet for this experience"
+            presentation="immersive"
+          />
+        </div>
+        </div>
+
         <div className="tv-pdp-layout">
           <div className="tv-pdp-main">
-        <ListingPdpPhotoGallery
-          photos={images}
-          title={tour.title}
-          emptyLabel="No photos yet for this experience"
-        />
-
         {tour.subtitle?.trim() ? (
-          <p className="tv-tour-subtitle tv-pdp-lede mt-4 max-w-2xl break-words [overflow-wrap:anywhere]">
+          <p className="tv-tour-subtitle tv-pdp-lede break-words [overflow-wrap:anywhere]">
             {tour.subtitle.trim()}
           </p>
-        ) : null}
+        ) : (
+          <TourOverview
+            description={tour.description}
+            extras={overviewExtras}
+            asIntro
+          />
+        )}
 
-        <div className="mt-5">
+              {highlightItems.length > 0 ? (
+                <section className="tv-pdp-highlights">
+                  <h2 className="tv-section-heading">Highlights</h2>
+                  <ListingPdpCheckList items={highlightItems} appearance="plain" />
+                </section>
+              ) : null}
+
+        <div className="tv-tour-pdp-facts">
           <TourQuickFacts tour={tour} option={selectedOptionApplied} />
         </div>
+
+              {tour.subtitle?.trim() ? (
+              <TourOverview
+                description={tour.description}
+                extras={overviewExtras}
+              />
+              ) : null}
               {canBook && bookingVariantsOpen && bookingDate.trim() ? (
-                <div ref={optionsSectionRef} className="tv-availability-reveal mt-6 border-t border-[#E8EBF0] pt-6">
+                <div ref={optionsSectionRef} className="tv-availability-reveal mt-6">
                   <TourAvailableOptions
                     tour={tour}
                     date={bookingDate.trim()}
@@ -1989,18 +2047,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                     }}
                   />
                 </div>
-              ) : canBook ? (
-                <p className="mt-6 border-t border-[#E8EBF0] pt-6 text-sm text-ink-muted">
-                  {bookingDate.trim()
-                    ? 'Check availability to see times and options for this date.'
-                    : 'Pick a date to see times and options for this tour.'}
-                </p>
               ) : null}
-
-              <TourOverview
-                description={tour.description}
-                extras={overviewExtras}
-              />
 
               <TourListingSections
                 tour={tour}
@@ -2008,6 +2055,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                 supplierLegal={supplierLegal}
                 onOpenLegal={setLegalModal}
                 showOperator={false}
+                hideHighlights
               />
             </div>
 
@@ -2527,6 +2575,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
           </div>
         </div>
 
+      {showReviewsSection ? (
       <section id="tour-reviews" className="scroll-mt-28 border-t border-[#E8EBF0] bg-paper pt-8 pb-2">
         <div className="tv-shell mx-auto px-4 sm:px-6 lg:px-8">
           <div className="tv-pdp-below mb-4 flex flex-wrap items-end justify-between gap-3">
@@ -2551,15 +2600,6 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
               >
                 Try again
               </button>
-            </div>
-          ) : reviews.length === 0 && !showReviewForm ? (
-            <div className="tv-pdp-below mb-6 flex items-start gap-3 py-1">
-              <Star size={20} className="mt-0.5 shrink-0 text-ink-faint" aria-hidden />
-              <div>
-                <p className="max-w-md text-sm leading-relaxed text-ink-muted">
-                  {LISTING_REVIEWS_EMPTY_COPY}
-                </p>
-              </div>
             </div>
           ) : review.score ? (
             <div className="mb-4 flex items-center gap-3">
@@ -2727,6 +2767,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
           )}
         </div>
       </section>
+      ) : null}
 
       {supplierLegal ? (
         <section className="tv-pdp-after-booking border-t border-[#E8EBF0] bg-paper pb-12 pt-2">

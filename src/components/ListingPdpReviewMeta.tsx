@@ -7,6 +7,8 @@ type Props = {
   /** Element id of the Reviews section (e.g. `tour-reviews`). */
   reviewsSectionId: string;
   className?: string;
+  /** Hide the control entirely when there are no published reviews. */
+  hideWhenEmpty?: boolean;
 };
 
 function reviewCountLabel(count: number): string {
@@ -22,8 +24,10 @@ export default function ListingPdpReviewMeta({
   count,
   reviewsSectionId,
   className = '',
+  hideWhenEmpty = false,
 }: Props) {
   const hasReviews = count > 0;
+  if (!hasReviews && hideWhenEmpty) return null;
   const showScore = Boolean(score);
   const label = hasReviews
     ? showScore
