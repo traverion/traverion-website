@@ -28,7 +28,7 @@ describe('BookingPage quote-failure honesty (Phase 1545)', () => {
   });
 
   it('does not invent catalog totals when quote fails', () => {
-    expect(src).toMatch(/quoteFailed[\s\S]*total = quoted \? quoted\.totalAmount : quoteFailed \? null/);
+    expect(src).toMatch(/quoteFailed[\s\S]*quoted \? quoted\.totalAmount : quoteFailed \? null/);
     expect(src).toContain('totalLabel');
   });
 

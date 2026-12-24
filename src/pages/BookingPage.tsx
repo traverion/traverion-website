@@ -4,13 +4,8 @@
 import { useState, useEffect, useLayoutEffect, useMemo, useRef, useCallback } from 'react';
 import { createPortal } from 'react-dom';
 import {
-  User,
-  Mail,
   MapPin,
-  ChevronDown,
   X,
-  Phone,
-  Check,
   Lock,
 } from 'lucide-react';
 import { TourPackage } from '../types/tour';
@@ -95,7 +90,6 @@ import {
 } from '../lib/tourCheckoutUrl';
 import PickupLocationSearch from '../components/checkout/PickupLocationSearch';
 import PickupCoverageMap from '../components/supplier/PickupCoverageMap';
-import { optionLogisticsLines } from '../lib/option-logistics';
 import {
   checkoutSummaryPickupAddress,
   PICKUP_AREA_MISSING_MESSAGE,
@@ -127,6 +121,18 @@ import { bookingPageQuoteFailureFocusTarget } from '../lib/tour-quote-failure-fo
 import { resolveTourPickupMeetingDisplay } from '../lib/tour-pickup-meeting';
 import { listingShowsFreeCancellation } from '../lib/listingTruth';
 import CheckoutPageShell, { CHECKOUT_TWO_COL } from '../components/checkout/CheckoutPageShell';
+import CheckoutProgress from '../components/checkout/CheckoutProgress';
+import CheckoutBookingSummary from '../components/checkout/CheckoutBookingSummary';
+import TravelerCheckoutPhoneField from '../components/checkout/TravelerCheckoutPhoneField';
+import {
+  shouldOpenCheckoutOnContact,
+  tourCheckoutContactContinueLabel,
+  tourCheckoutPickupStepLabel,
+  tourCheckoutStepAfterContact,
+  tourCheckoutStepBeforeConfirm,
+  tourCheckoutUrlStep,
+  tourCheckoutVisibleSteps,
+} from '../lib/tour-checkout-journey';
 import { clearTravelerCart, saveTravelerCart } from '../lib/travelerCart';
 import { rememberAccountCart } from '../data/supabase-cart';
 
@@ -156,85 +162,18 @@ interface BookingPageProps {
     guests: number;
     mix: Record<string, number> | null;
     startTime?: string;
+    optionId?: string;
   }) => void;
 }
 
 type Step = BookingFlowStep;
 
-function BookingProgress({
-  step,
-  flow,
-  pickupLabel = 'Pickup',
-}: {
-  step: Step;
-  flow: 'page' | 'modal' | 'variant';
-  pickupLabel?: string;
-}) {
-  if (step === 'done') return null;
-  const labels = ['Details', 'Contact', pickupLabel, 'Pay'];
-  const order: Step[] =
-    flow === 'page'
-      ? ['date-guests', 'contact', 'pickup', 'confirm']
-      : ['review', 'contact', 'pickup', 'confirm'];
-  const idx = order.indexOf(step);
-  const currentIndex = idx >= 0 ? idx : -1;
-  const progressPct =
-    currentIndex <= 0 ? 0 : Math.round((currentIndex / (labels.length - 1)) * 100);
-
-  return (
-    <nav className="tv-booking-progress mb-5" aria-label="Booking steps">
-      <div className="tv-booking-progress__track" aria-hidden>
-        <div className="tv-booking-progress__fill" style={{ width: `${progressPct}%` }} />
-      </div>
-      <ol className="relative z-[1] grid grid-cols-4 gap-1">
-        {labels.map((label, i) => {
-          const done = currentIndex >= 0 && i < currentIndex;
-          const current = currentIndex >= 0 && i === currentIndex;
-          return (
-            <li key={`${label}-${i}`} className="flex flex-col items-center text-center">
-              <span
-                aria-current={current ? 'step' : undefined}
-                className={`inline-flex h-7 w-7 items-center justify-center rounded-full text-[11px] font-bold transition-colors duration-200 motion-reduce:transition-none ${
-                  done
-                    ? 'bg-emerald-600 text-white shadow-sm'
-                    : current
-                      ? 'bg-finland text-white shadow-sm ring-2 ring-finland/25'
-                      : 'bg-black/[0.06] text-ink-faint'
-                }`}
-              >
-                {done ? <Check className="h-3.5 w-3.5" strokeWidth={2.75} aria-hidden /> : i + 1}
-              </span>
-              <span
-                className={`mt-1.5 text-[10px] font-semibold tracking-wide sm:text-[11px] ${
-                  done ? 'text-emerald-800' : current ? 'text-finland' : 'text-ink-faint'
-                }`}
-              >
-                <span aria-hidden>{label}</span>
-                <span className="sr-only">
-                  {label}
-                  {current ? ', current step' : done ? ', completed' : ', upcoming'}
-                </span>
-              </span>
-            </li>
-          );
-        })}
-      </ol>
-    </nav>
-  );
-}
-
-function CheckoutLogisticsDetails({ lines }: { lines: string[] }) {
-  if (lines.length === 0) return null;
-  return (
-    <details className="rounded-lg border border-black/[0.06] bg-paper/60 px-3 py-2">
-      <summary className="cursor-pointer text-xs font-semibold text-finland">Pickup and transport details</summary>
-      <ul className="mt-2 space-y-1.5 text-xs leading-relaxed text-ink-muted">
-        {lines.map((line) => (
-          <li key={line}>{line}</li>
-        ))}
-      </ul>
-    </details>
-  );
+function focusCheckoutField(id: string) {
+  const el = document.getElementById(id);
+  el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  window.requestAnimationFrame(() => {
+    (el as HTMLElement | null)?.focus();
+  });
 }
 
 export default function BookingPage({
@@ -260,8 +199,6 @@ export default function BookingPage({
   }, [user]);
   const flowMode = presentation === 'modal' ? 'modal' : 'page';
   const hasPreselectedVariant = Boolean(selectedVariant);
-  const progressFlow: 'page' | 'modal' | 'variant' =
-    presentation === 'modal' || hasPreselectedVariant ? 'variant' : 'page';
   const [step, setStep] = useState<Step>(
     presentation === 'modal' || selectedVariant ? 'review' : 'date-guests'
   );
@@ -278,6 +215,15 @@ export default function BookingPage({
   const [pickupLater, setPickupLater] = useState(false);
   const [operatorName, setOperatorName] = useState('');
   const [specialRequests, setSpecialRequests] = useState('');
+  const [specialRequestsOpen, setSpecialRequestsOpen] = useState(false);
+  const [bookingEditOpen, setBookingEditOpen] = useState(false);
+  const [selectedStartTime, setSelectedStartTime] = useState(() => (initialStartTime ?? '').trim());
+  const [contactErrors, setContactErrors] = useState<{
+    firstName?: string;
+    lastName?: string;
+    email?: string;
+    phone?: string;
+  }>({});
   const [submitting, setSubmitting] = useState(false);
   const payInFlightRef = useRef(false);
   const [checkoutConsentAccepted, setCheckoutConsentAccepted] = useState(false);
@@ -312,7 +258,7 @@ export default function BookingPage({
   const bookingModalRef = useRef<HTMLDivElement>(null);
   const currency = normalizeCurrency(tour.price?.currency);
   const fallbackBasePrice = tour.price?.startingFrom ?? 0;
-  const departureTime = (initialStartTime ?? '').trim() || undefined;
+  const departureTime = selectedStartTime.trim() || undefined;
   const departureTimezone = resolveDepartureTimezone(tour.listingExtras?.departureTimezone);
   const experienceTodayIso = experienceTodayIsoForListing(departureTimezone);
   const appliedOption = useMemo(() => {
@@ -443,20 +389,40 @@ export default function BookingPage({
       setStep('pickup');
     }
   }, [step, pickupMode, pickupSelection.ok]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    if (bookableDepartureTimes.length === 1) {
+      const only = bookableDepartureTimes[0];
+      if (only && selectedStartTime !== only) setSelectedStartTime(only);
+      return;
+    }
+    if (selectedStartTime && confirmedDepartureReady && !bookableDepartureTimes.includes(selectedStartTime)) {
+      setSelectedStartTime('');
+      setBookingEditOpen(true);
+      setStep(selectedVariant ? 'review' : 'date-guests');
+      setError('That departure is not offered. Choose another time.');
+    }
+  }, [bookableDepartureTimes, selectedStartTime, confirmedDepartureReady, selectedVariant]);
   const acceptedPickupAddress = checkoutSummaryPickupAddress({
     fulfillment: optionFulfillment,
     area: pickupArea,
     point: selectedPickup,
   });
-  const logisticsLines = optionLogisticsLines(selectedVariant?.listingOption ?? null);
   const meetingMapsHref =
     selectedVariant?.listingOption?.meetingLat != null && selectedVariant?.listingOption?.meetingLng != null
       ? `https://www.google.com/maps/search/?api=1&query=${selectedVariant.listingOption.meetingLat},${selectedVariant.listingOption.meetingLng}`
       : meetingAddress
         ? `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(meetingAddress)}`
         : '';
-  const step3Label = pickupMode === 'meet' ? 'Meeting point' : 'Pickup';
-  const contactContinueLabel = pickupMode === 'meet' ? 'Continue to meeting point' : 'Continue to pickup details';
+  const step3Label = tourCheckoutPickupStepLabel(pickupMode);
+  const contactContinueLabel = tourCheckoutContactContinueLabel(pickupMode);
+  const checkoutSteps = tourCheckoutVisibleSteps({
+    pickupMode,
+    bookingEditOpen: bookingEditOpen || step === 'review' || step === 'date-guests',
+  });
+  const checkoutProgressId =
+    step === 'date-guests' || step === 'review' ? 'review' : step === 'done' ? 'confirm' : step;
 
   const weekdayHint = useMemo(() => {
     const opt = selectedVariant?.listingOption;
@@ -840,11 +806,22 @@ export default function BookingPage({
         setPickupLater(false);
         setSpecialRequests('');
       }
+      const restoredStep = sanitizeTourCheckoutFlowStep(
+        initialCheckoutStep ?? (fromDraft ? (draft!.step as TourCheckoutFlowStep) : 'contact'),
+        Boolean(user)
+      );
+      setBookingEditOpen(false);
+      setSpecialRequestsOpen(Boolean(fromDraft && draft?.specialRequests?.trim()));
+      setSelectedStartTime((initialStartTime ?? '').trim());
       setStep(
-        sanitizeTourCheckoutFlowStep(
-          initialCheckoutStep ?? (fromDraft ? draft!.step : 'review'),
-          Boolean(user)
-        )
+        shouldOpenCheckoutOnContact({
+          urlStep: restoredStep,
+          hasVariant: Boolean(selectedVariant),
+          date: nextDate,
+          bookingEditOpen: false,
+        })
+          ? 'contact'
+          : restoredStep
       );
       setError(null);
       hydratedRef.current = true;
@@ -970,23 +947,33 @@ export default function BookingPage({
     if (lastAppliedCheckoutStep.current === initialCheckoutStep) return;
     lastAppliedCheckoutStep.current = initialCheckoutStep;
     const next = sanitizeTourCheckoutFlowStep(initialCheckoutStep, Boolean(userRef.current));
-    const mapped: BookingFlowStep = next === 'review' && !selectedVariant ? 'date-guests' : next;
+    const mapped: BookingFlowStep =
+      next === 'review' && !selectedVariant
+        ? 'date-guests'
+        : shouldOpenCheckoutOnContact({
+              urlStep: next,
+              hasVariant: Boolean(selectedVariant),
+              date: date.trim() || initialDate || '',
+              bookingEditOpen,
+            })
+          ? 'contact'
+          : next;
     setStep((current) => (current === mapped || current === 'done' ? current : mapped));
-  }, [initialCheckoutStep, presentation, selectedVariant]);
+  }, [initialCheckoutStep, presentation, selectedVariant, bookingEditOpen, date, initialDate]);
 
   useEffect(() => {
     if (!hydratedRef.current || !onCheckoutUrlState || presentation === 'modal') return;
     if (!selectedVariant) return;
-    const urlStep: TourCheckoutFlowStep =
-      step === 'contact' || step === 'pickup' || step === 'confirm' ? step : 'review';
+    const urlStep: TourCheckoutFlowStep = bookingEditOpen ? 'review' : tourCheckoutUrlStep(step);
     onCheckoutUrlState({
       step: urlStep,
       date: date.trim(),
       guests,
       mix: Object.keys(participantMix).length > 0 ? participantMix : null,
       startTime: departureTime,
+      optionId: selectedVariant.id,
     });
-  }, [step, date, guests, participantMix, onCheckoutUrlState, presentation, selectedVariant, departureTime]);
+  }, [step, date, guests, participantMix, onCheckoutUrlState, presentation, selectedVariant, departureTime, bookingEditOpen]);
 
   useEffect(() => {
     if (presentation !== 'modal') return;
@@ -1069,6 +1056,7 @@ export default function BookingPage({
     });
     // Sign-in is required when starting Stripe — not when opening the contact step.
     setError(null);
+    setBookingEditOpen(false);
     setStep('contact');
   };
 
@@ -1197,28 +1185,37 @@ export default function BookingPage({
   };
 
   const handleContinueFromContact = async () => {
+    const nextErrors: typeof contactErrors = {};
     const fnCheck = required(firstName, 1);
-    if (!fnCheck.valid) {
-      setError('Enter your first name.');
-      return;
-    }
+    if (!fnCheck.valid) nextErrors.firstName = 'Enter your first name.';
     const lnCheck = required(lastName, 1);
-    if (!lnCheck.valid) {
-      setError('Enter your last name.');
-      return;
-    }
-    if (!maxLength(leadGuestName, 200).valid) {
-      setError('Name is too long');
-      return;
-    }
+    if (!lnCheck.valid) nextErrors.lastName = 'Enter your last name.';
+    if (!maxLength(leadGuestName, 200).valid) nextErrors.lastName = 'Name is too long.';
     const emailCheck = validateEmail(email);
-    if (!emailCheck.valid) {
-      setError(emailCheck.message ?? 'Valid email is required');
-      return;
-    }
+    if (!emailCheck.valid) nextErrors.email = emailCheck.message ?? 'Enter a valid email address.';
     const phoneDigits = phone.replace(/\D/g, '');
     if (phoneDigits.length < 8 || phoneDigits.length > 15) {
-      setError('Enter a valid phone number, including the country code.');
+      nextErrors.phone = 'Enter a valid phone number, including the country code.';
+    }
+    setContactErrors(nextErrors);
+    if (nextErrors.firstName) {
+      setError(nextErrors.firstName);
+      focusCheckoutField('booking-first-name');
+      return;
+    }
+    if (nextErrors.lastName) {
+      setError(nextErrors.lastName);
+      focusCheckoutField('booking-last-name');
+      return;
+    }
+    if (nextErrors.email) {
+      setError(nextErrors.email);
+      focusCheckoutField('booking-email');
+      return;
+    }
+    if (nextErrors.phone) {
+      setError(nextErrors.phone);
+      focusCheckoutField('booking-phone');
       return;
     }
     if (appliedOption && optionUsesAgePricing(appliedOption)) {
@@ -1263,7 +1260,7 @@ export default function BookingPage({
       }
     }
     setError(null);
-    setStep('pickup');
+    setStep(tourCheckoutStepAfterContact(pickupMode));
   };
 
   const handleContinueFromPickup = () => {
@@ -1556,20 +1553,63 @@ export default function BookingPage({
     .filter(Boolean)
     .join(' · ');
 
-  const contactBackStep: Step =
-    flowMode === 'modal' || hasPreselectedVariant ? 'review' : 'date-guests';
+  const openBookingEdit = () => {
+    setBookingEditOpen(true);
+    setError(null);
+    setStep(flowMode === 'modal' || selectedVariant ? 'review' : 'date-guests');
+  };
 
   const flowInner = (
     <>
         {step === 'review' && selectedVariant && (
           <div className="tv-card p-4 sm:p-5">
-            <BookingProgress step={step} flow={progressFlow} pickupLabel={step3Label} />
-            <h2 className="text-xl font-bold text-ink mb-1">Booking details</h2>
-            <p className="text-sm text-ink-muted mb-5">Confirm your date and participants.</p>
-            <p className="mb-5 text-sm font-semibold text-ink break-words">
-              {selectedVariant.label}
-              {departureLabel ? <span className="font-medium text-ink-muted"> · {departureLabel}</span> : null}
-            </p>
+            <CheckoutProgress
+              steps={checkoutSteps}
+              currentId={checkoutProgressId}
+              onSelectCompleted={(id) => {
+                if (id === 'review') openBookingEdit();
+                else setStep(id);
+              }}
+            />
+            <h2 className="text-xl font-bold text-ink mb-1">Edit booking</h2>
+            <p className="text-sm text-ink-muted mb-5">Change the date, departure, option, or participants. Your contact details stay saved.</p>
+            {getTourBookingVariants(tour).length > 1 ? (
+              <fieldset className="mb-5">
+                <legend className="mb-2 text-sm font-semibold text-ink">Option</legend>
+                <div className="space-y-2">
+                  {getTourBookingVariants(tour).map((variant) => (
+                    <label key={variant.id} className="flex cursor-pointer items-start gap-3 rounded-xl border border-black/10 px-3 py-2.5">
+                      <input
+                        type="radio"
+                        name="checkout-booking-option"
+                        className="mt-1"
+                        checked={selectedVariant.id === variant.id}
+                        onChange={() => {
+                          flushDraft();
+                          onCheckoutUrlState?.({
+                            step: 'review',
+                            date: date.trim(),
+                            guests,
+                            mix: Object.keys(participantMix).length > 0 ? participantMix : null,
+                            startTime: departureTime,
+                            optionId: variant.id,
+                          });
+                          setSelectedPickup(null);
+                          setPickupLater(false);
+                          setError(null);
+                        }}
+                      />
+                      <span className="min-w-0">
+                        <span className="block text-sm font-semibold text-ink break-words">{variant.label}</span>
+                        {variant.subtitle ? <span className="mt-0.5 block text-xs text-ink-muted">{variant.subtitle}</span> : null}
+                      </span>
+                    </label>
+                  ))}
+                </div>
+              </fieldset>
+            ) : (
+              <p className="mb-5 text-sm font-semibold text-ink break-words">{selectedVariant.label}</p>
+            )}
             {confirmedDepartureReady &&
             departureTime &&
             !bookableDepartureTimes.includes(departureTime) ? (
@@ -1593,6 +1633,28 @@ export default function BookingPage({
                 hint={weekdayHint}
               />
             </div>
+            {bookableDepartureTimes.length > 1 ? (
+              <fieldset className="mb-5">
+                <legend className="mb-2 text-sm font-semibold text-ink">Departure</legend>
+                <div className="flex flex-wrap gap-2">
+                  {bookableDepartureTimes.map((time) => (
+                    <button
+                      key={time}
+                      type="button"
+                      className={`rounded-lg border px-3 py-2 text-sm font-semibold ${
+                        departureTime === time ? 'border-finland bg-[#f0f4fa] text-finland' : 'border-black/10 text-ink'
+                      }`}
+                      onClick={() => {
+                        setSelectedStartTime(time);
+                        setError(null);
+                      }}
+                    >
+                      {time}
+                    </button>
+                  ))}
+                </div>
+              </fieldset>
+            ) : null}
             {usesAgePricingOnVariant && appliedOption ? (
               <div className="space-y-2">
                 <p className="text-sm font-semibold text-ink">Participants</p>
@@ -1639,7 +1701,7 @@ export default function BookingPage({
                 className="tv-btn-primary w-full sm:w-auto disabled:opacity-50"
               >
                 {/* Phase 1631 */}
-                {quoteFailed ? 'Price unavailable' : availabilityChecking ? 'Checking…' : 'Continue to contact information'}
+                {quoteFailed ? 'Price unavailable' : availabilityChecking ? 'Checking…' : 'Save booking changes'}
               </button>
             </div>
             ) : null}
@@ -1648,7 +1710,14 @@ export default function BookingPage({
 
         {step === 'date-guests' && (
           <div className="tv-card p-4 sm:p-5">
-            <BookingProgress step={step} flow={progressFlow} pickupLabel={step3Label} />
+            <CheckoutProgress
+              steps={checkoutSteps}
+              currentId={checkoutProgressId}
+              onSelectCompleted={(id) => {
+                if (id === 'review') openBookingEdit();
+                else setStep(id);
+              }}
+            />
             <h2 className="text-xl font-bold text-ink mb-1">Booking details</h2>
             <p className="text-sm text-ink-muted mb-4">Confirm your date and participants.</p>
             <div className="space-y-4">
@@ -1787,8 +1856,15 @@ export default function BookingPage({
 
         {step === 'contact' && (
           <div className="tv-card p-4 sm:p-6 lg:p-8 lg:ring-finland/15">
-            <BookingProgress step={step} flow={progressFlow} pickupLabel={step3Label} />
-            <h2 className="text-xl font-bold text-ink mb-1">Contact information</h2>
+            <CheckoutProgress
+              steps={checkoutSteps}
+              currentId={checkoutProgressId}
+              onSelectCompleted={(id) => {
+                if (id === 'review') openBookingEdit();
+                else setStep(id);
+              }}
+            />
+            <h2 className="text-xl font-bold text-ink mb-1">Your details</h2>
             <p className="text-sm text-ink-muted mb-5">
               Confirm your details so we can send your booking information.
             </p>
@@ -1798,108 +1874,121 @@ export default function BookingPage({
                   <label htmlFor="booking-first-name" className="block text-sm font-semibold text-ink mb-1.5">
                     First name
                   </label>
-                  <div className="relative">
-                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint pointer-events-none" />
-                    <input
-                      id="booking-first-name"
-                      type="text"
-                      value={firstName}
-                      onChange={(e) => setFirstName(e.target.value)}
-                      placeholder="John"
-                      autoComplete="given-name"
-                      autoCapitalize="words"
-                      enterKeyHint="next"
-                      className="tv-checkout-input"
-                    />
-                  </div>
+                  <input
+                    id="booking-first-name"
+                    type="text"
+                    value={firstName}
+                    onChange={(e) => setFirstName(e.target.value)}
+                    placeholder="First name"
+                    autoComplete="given-name"
+                    autoCapitalize="words"
+                    enterKeyHint="next"
+                    aria-invalid={Boolean(contactErrors.firstName) || undefined}
+                    aria-describedby={contactErrors.firstName ? 'booking-first-name-error' : undefined}
+                    className="tv-checkout-input tv-checkout-input--plain"
+                  />
+                  {contactErrors.firstName ? (
+                    <p id="booking-first-name-error" className="mt-1.5 text-sm text-red-800">{contactErrors.firstName}</p>
+                  ) : null}
                 </div>
                 <div>
                   <label htmlFor="booking-last-name" className="block text-sm font-semibold text-ink mb-1.5">
                     Last name
                   </label>
-                  <div className="relative">
-                    <User className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint pointer-events-none" />
-                    <input
-                      id="booking-last-name"
-                      type="text"
-                      value={lastName}
-                      onChange={(e) => setLastName(e.target.value)}
-                      placeholder="Smith"
-                      autoComplete="family-name"
-                      autoCapitalize="words"
-                      enterKeyHint="next"
-                      className="tv-checkout-input"
-                    />
-                  </div>
-                </div>
-              </div>
-              <div>
-                <label htmlFor="booking-phone" className="block text-sm font-semibold text-ink mb-1.5">
-                  Phone number
-                </label>
-                <div className="relative">
-                  <Phone className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint pointer-events-none" />
                   <input
-                    id="booking-phone"
-                    type="tel"
-                    value={phone}
-                    onChange={(e) => setPhone(e.target.value)}
-                    placeholder="+358 40 123 4567"
-                    autoComplete="tel"
-                    inputMode="tel"
+                    id="booking-last-name"
+                    type="text"
+                    value={lastName}
+                    onChange={(e) => setLastName(e.target.value)}
+                    placeholder="Last name"
+                    autoComplete="family-name"
+                    autoCapitalize="words"
                     enterKeyHint="next"
-                    className="tv-checkout-input"
+                    aria-invalid={Boolean(contactErrors.lastName) || undefined}
+                    aria-describedby={contactErrors.lastName ? 'booking-last-name-error' : undefined}
+                    className="tv-checkout-input tv-checkout-input--plain"
                   />
+                  {contactErrors.lastName ? (
+                    <p id="booking-last-name-error" className="mt-1.5 text-sm text-red-800">{contactErrors.lastName}</p>
+                  ) : null}
                 </div>
               </div>
               <div>
                 <label htmlFor="booking-email" className="block text-sm font-semibold text-ink mb-1.5">
                   Email address
                 </label>
-                <div className="relative">
-                  <Mail className="absolute left-3.5 top-1/2 -translate-y-1/2 w-4 h-4 text-ink-faint pointer-events-none" />
-                  <input
-                    id="booking-email"
-                    type="email"
-                    value={email}
-                    readOnly={Boolean(user?.email)}
-                    onChange={(e) => {
-                      if (!user?.email) setEmail(e.target.value);
-                    }}
-                    placeholder="you@example.com"
-                    autoComplete="email"
-                    inputMode="email"
-                    enterKeyHint="next"
-                    aria-readonly={Boolean(user?.email)}
-                    aria-describedby="booking-email-hint"
-                    className="tv-checkout-input"
-                  />
-                </div>
+                <input
+                  id="booking-email"
+                  type="email"
+                  value={email}
+                  readOnly={Boolean(user?.email)}
+                  onChange={(e) => {
+                    if (!user?.email) setEmail(e.target.value);
+                  }}
+                  placeholder="you@example.com"
+                  autoComplete="email"
+                  inputMode="email"
+                  enterKeyHint="next"
+                  aria-readonly={Boolean(user?.email)}
+                  aria-invalid={Boolean(contactErrors.email) || undefined}
+                  aria-describedby={contactErrors.email ? 'booking-email-error' : 'booking-email-hint'}
+                  className="tv-checkout-input tv-checkout-input--plain"
+                />
                 {user?.email ? (
                   <p id="booking-email-hint" className="mt-1.5 text-xs text-ink-muted">
                     Linked to your Traverion account.
                   </p>
                 ) : null}
+                {contactErrors.email ? (
+                  <p id="booking-email-error" className="mt-1.5 text-sm text-red-800">{contactErrors.email}</p>
+                ) : null}
               </div>
               <div>
-                <label htmlFor="booking-special-requests" className="block text-sm font-semibold text-ink mb-1.5">
-                  Special requests <span className="font-medium text-ink-muted">(optional)</span>
+                <label htmlFor="booking-phone" className="block text-sm font-semibold text-ink mb-1.5">
+                  Phone number
                 </label>
-                <textarea
-                  id="booking-special-requests"
-                  value={specialRequests}
-                  onChange={(e) => setSpecialRequests(e.target.value.slice(0, 2000))}
-                  placeholder="Anything you'd like the operator to know?"
-                  rows={2}
-                  maxLength={2000}
-                  className="tv-checkout-input tv-checkout-input--plain min-h-[4.5rem] py-3 resize-y"
-                  aria-describedby="booking-special-requests-hint"
+                <TravelerCheckoutPhoneField
+                  value={phone}
+                  countryHint={tour.country}
+                  invalid={Boolean(contactErrors.phone)}
+                  describedBy={contactErrors.phone ? 'booking-phone-error' : undefined}
+                  onChange={setPhone}
                 />
-                {/* Phase 1695: calm limit hint for optional special requests. */}
-                <p id="booking-special-requests-hint" className="mt-1.5 text-xs text-ink-faint">
-                  Up to 2000 characters
-                  {specialRequests.length > 0 ? ` · ${specialRequests.length} used` : ''}.
-                </p>
+                {contactErrors.phone ? (
+                  <p id="booking-phone-error" className="mt-1.5 text-sm text-red-800">{contactErrors.phone}</p>
+                ) : null}
+              </div>
+              <div>
+                {specialRequestsOpen || specialRequests.trim() ? (
+                  <>
+                    <label htmlFor="booking-special-requests" className="block text-sm font-semibold text-ink mb-1.5">
+                      Special requests <span className="font-medium text-ink-muted">(optional)</span>
+                    </label>
+                    <textarea
+                      id="booking-special-requests"
+                      value={specialRequests}
+                      onChange={(e) => setSpecialRequests(e.target.value.slice(0, 2000))}
+                      placeholder="Anything you'd like the operator to know?"
+                      rows={2}
+                      maxLength={2000}
+                      className="tv-checkout-input tv-checkout-input--plain min-h-[4.5rem] py-3 resize-y"
+                      aria-describedby="booking-special-requests-hint"
+                    />
+                    {/* Phase 1695: calm limit hint for optional special requests. */}
+                    <p id="booking-special-requests-hint" className="mt-1.5 text-xs text-ink-faint">
+                      Up to 2000 characters
+                      {specialRequests.length > 0 ? ` · ${specialRequests.length} used` : ''}.
+                    </p>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="text-sm font-semibold text-finland hover:underline"
+                    onClick={() => setSpecialRequestsOpen(true)}
+                  >
+                    Add a special request
+                  </button>
+                )}
               </div>
             </div>
             {error ? (
@@ -1913,7 +2002,7 @@ export default function BookingPage({
             <div className="mt-6 hidden flex-col-reverse gap-3 sm:flex-row sm:justify-end lg:flex">
               <button
                 type="button"
-                onClick={() => setStep(contactBackStep)}
+                onClick={() => openBookingEdit()}
                 className="tv-btn-ghost w-full sm:w-auto"
               >
                 Back
@@ -1932,7 +2021,14 @@ export default function BookingPage({
 
         {step === 'pickup' && (
           <div className="tv-card p-4 sm:p-6 lg:p-8">
-            <BookingProgress step={step} flow={progressFlow} pickupLabel={step3Label} />
+            <CheckoutProgress
+              steps={checkoutSteps}
+              currentId={checkoutProgressId}
+              onSelectCompleted={(id) => {
+                if (id === 'review') openBookingEdit();
+                else setStep(id);
+              }}
+            />
             {pickupMode === 'pickup' ? (
               <>
                 <h2 className="text-xl font-bold text-ink mb-1">Choose your pickup location</h2>
@@ -2065,7 +2161,7 @@ export default function BookingPage({
                   aria-describedby={pickupContinueBlocked ? 'booking-pickup-eligibility' : undefined}
                   className="tv-btn-primary w-full sm:w-auto"
                 >
-                  Continue to payment
+                  Review booking
                 </button>
               </div>
             ) : null}
@@ -2074,7 +2170,14 @@ export default function BookingPage({
 
         {step === 'confirm' && (
           <div className="tv-checkout-panel p-3.5 sm:p-4">
-            <BookingProgress step={step} flow={progressFlow} pickupLabel={step3Label} />
+            <CheckoutProgress
+              steps={checkoutSteps}
+              currentId={checkoutProgressId}
+              onSelectCompleted={(id) => {
+                if (id === 'review') openBookingEdit();
+                else setStep(id);
+              }}
+            />
             <h2 className="font-sans text-lg font-semibold tracking-tight text-ink">Review & payment</h2>
             <p className="mt-0.5 text-[13px] text-ink-muted">Confirm details, then continue to secure payment.</p>
 
@@ -2083,7 +2186,7 @@ export default function BookingPage({
                 <h3 className="text-[13px] font-semibold text-ink">Booking details</h3>
                 <button
                   type="button"
-                  onClick={() => setStep(flowMode === 'modal' || selectedVariant ? 'review' : 'date-guests')}
+                  onClick={() => openBookingEdit()}
                   className="text-[13px] font-semibold text-finland hover:underline"
                 >
                   Edit
@@ -2130,7 +2233,7 @@ export default function BookingPage({
               <div className="mb-2 flex items-center justify-between gap-3">
                 <h3 className="text-[13px] font-semibold text-ink">{pickupMode === 'meet' ? 'Meeting point' : 'Pickup'}</h3>
                 {pickupMode === 'pickup' ? (
-                  <button type="button" onClick={() => setStep('pickup')} className="text-[13px] font-semibold text-finland hover:underline">
+                  <button type="button" onClick={() => setStep(tourCheckoutStepBeforeConfirm(pickupMode))} className="text-[13px] font-semibold text-finland hover:underline">
                     Edit
                   </button>
                 ) : null}
@@ -2203,7 +2306,7 @@ export default function BookingPage({
               <div className="flex flex-col-reverse gap-3 sm:flex-row sm:items-center sm:justify-between">
                 <button
                   type="button"
-                  onClick={() => setStep('pickup')}
+                  onClick={() => setStep(tourCheckoutStepBeforeConfirm(pickupMode))}
                   className="tv-btn-ghost w-full sm:w-auto"
                 >
                   Back
@@ -2234,10 +2337,10 @@ export default function BookingPage({
               </div>
               <button
                 type="button"
-                onClick={() => setStep(flowMode === 'modal' || selectedVariant ? 'review' : 'date-guests')}
+                onClick={() => openBookingEdit()}
                 className="lux-flat self-start text-[13px] font-semibold text-[#0758cb] hover:text-[#0546a3]"
               >
-                Edit trip details
+                Edit booking
               </button>
             </div>
             ) : null}
@@ -2256,7 +2359,7 @@ export default function BookingPage({
           disabled={quoteFailed || availabilityChecking}
           className="tv-btn-primary w-full disabled:opacity-60"
         >
-          {quoteFailed ? 'Price unavailable' : availabilityChecking ? 'Checking…' : 'Continue to contact information'}
+          {quoteFailed ? 'Price unavailable' : availabilityChecking ? 'Checking…' : 'Save booking changes'}
         </button>
       ) : null}
       {step === 'date-guests' ? (
@@ -2290,7 +2393,7 @@ export default function BookingPage({
       ) : null}
       {step === 'contact' ? (
         <div className="tv-tour-checkout__nav-row">
-          <button type="button" onClick={() => setStep(contactBackStep)} className="tv-btn-ghost tv-tour-checkout__nav-back">
+          <button type="button" onClick={() => openBookingEdit()} className="tv-btn-ghost tv-tour-checkout__nav-back">
             Back
           </button>
           <button type="button" onClick={() => void handleContinueFromContact()} className="tv-btn-primary tv-tour-checkout__nav-next">
@@ -2310,14 +2413,14 @@ export default function BookingPage({
             aria-describedby={pickupContinueBlocked ? 'booking-pickup-eligibility' : undefined}
             className="tv-btn-primary tv-tour-checkout__nav-next"
           >
-            Continue to payment
+            Review booking
           </button>
         </div>
       ) : null}
       {step === 'confirm' ? (
         <div className="flex min-w-0 flex-col gap-2">
           <div className="tv-tour-checkout__nav-row">
-            <button type="button" onClick={() => setStep('pickup')} className="tv-btn-ghost tv-tour-checkout__nav-back">
+            <button type="button" onClick={() => setStep(tourCheckoutStepBeforeConfirm(pickupMode))} className="tv-btn-ghost tv-tour-checkout__nav-back">
               Back
             </button>
             <button
@@ -2346,10 +2449,10 @@ export default function BookingPage({
           </div>
           <button
             type="button"
-            onClick={() => setStep(flowMode === 'modal' || selectedVariant ? 'review' : 'date-guests')}
+            onClick={() => openBookingEdit()}
             className="lux-flat self-center text-[12px] font-semibold text-[#0758cb] hover:text-[#0546a3]"
           >
-            Edit trip details
+            Edit booking
           </button>
         </div>
       ) : null}
@@ -2438,149 +2541,75 @@ export default function BookingPage({
 
             <div className={CHECKOUT_TWO_COL}>
               <div className="min-w-0">
-                <div className="tv-checkout-panel mb-3 lg:hidden">
-                  <button
-                    type="button"
-                    className="flex w-full items-center gap-3 p-3 text-left"
-                    aria-expanded={summaryOpen}
-                    onClick={() => setSummaryOpen((open) => !open)}
-                  >
-                    {/* Phase 1632: checkout hero images describe the listing for assistive tech. */}
-                    <img src={tour.image} alt={tour.title} className="h-14 w-14 shrink-0 rounded-lg object-cover" />
-                    <span className="min-w-0 flex-1">
-                      <span className="block truncate text-sm font-bold text-ink">{tour.title}</span>
-                      {operatorName ? (
-                        <span className="mt-0.5 block truncate text-xs text-ink-muted">Operated by {operatorName}</span>
-                      ) : null}
-                      <span className="mt-0.5 block truncate text-xs text-ink-muted">
-                        {dateDisplay || 'Date'} · {participantsSummary}
-                      </span>
-                    </span>
-                    <span className="shrink-0 text-right">
-                      <span className="block text-sm font-bold tabular-nums text-ink">{totalLabel}</span>
-                      <ChevronDown className={`ml-auto h-4 w-4 text-ink-muted transition-transform ${summaryOpen ? 'rotate-180' : ''}`} aria-hidden />
-                    </span>
-                  </button>
-                  {summaryOpen ? (
-                    <dl className="space-y-2 border-t border-black/[0.06] px-3 py-3 text-sm">
-                      {selectedVariant ? (
-                        <div className="flex justify-between gap-3">
-                          <dt className="text-ink-muted">Option</dt>
-                          <dd className="max-w-[65%] text-right font-medium text-ink break-words">{selectedVariant.label}</dd>
-                        </div>
-                      ) : null}
-                      {departureLabel ? (
-                        <div className="flex justify-between gap-3">
-                          <dt className="text-ink-muted">Departure</dt>
-                          <dd className="text-right font-medium text-ink">{departureLabel}</dd>
-                        </div>
-                      ) : null}
-                      {acceptedPickupAddress ? (
-                        <div className="flex justify-between gap-3">
-                          <dt className="text-ink-muted">Pickup</dt>
-                          <dd className="max-w-[65%] text-right font-medium text-ink">{acceptedPickupAddress}</dd>
-                        </div>
-                      ) : null}
-                      {pickupMode === 'meet' && meetingAddress ? (
-                        <div className="flex justify-between gap-3">
-                          <dt className="text-ink-muted">Meeting point</dt>
-                          <dd className="max-w-[65%] text-right font-medium text-ink">{meetingAddress}</dd>
-                        </div>
-                      ) : null}
-                      {logisticsLines.length > 0 ? (
-                        <div>
-                          <dt className="sr-only">Pickup and transport</dt>
-                          <dd>
-                            <CheckoutLogisticsDetails lines={logisticsLines} />
-                          </dd>
-                        </div>
-                      ) : null}
-                      <div className="flex justify-between gap-3">
-                        <dt className="text-ink-muted">Cancellation</dt>
-                        <dd className="max-w-[65%] text-right font-medium text-ink">{cancellationShort}</dd>
-                      </div>
-                    </dl>
-                  ) : null}
+                <div className="mb-3 lg:hidden">
+                  {/* Phase 1632: checkout hero images describe the listing for assistive tech. */}
+                  <CheckoutBookingSummary
+                    compact
+                    expanded={summaryOpen}
+                    onToggleExpanded={() => setSummaryOpen((open) => !open)}
+                    title={tour.title}
+                    image={tour.image}
+                    operatorName={operatorName}
+                    optionLabel={selectedVariant?.label}
+                    dateLabel={dateDisplay || date || '—'}
+                    departureLabel={departureLabel}
+                    timezoneLabel={departureTime ? departureTimezone : null}
+                    participantsSummary={participantsSummary}
+                    locationLabel={tour.destination?.trim() || [tour.city, tour.country].filter(Boolean).join(', ') || null}
+                    pickupLabel={
+                      pickupMode === 'pickup' && (step === 'confirm' || pickupLater || Boolean(acceptedPickupAddress))
+                        ? pickupLater
+                          ? 'Pickup location to be confirmed.'
+                          : acceptedPickupAddress
+                        : null
+                    }
+                    meetingLabel={pickupMode === 'meet' ? meetingAddress || null : null}
+                    totalLabel={totalLabel}
+                    currency={currency}
+                    cancellationShort={cancellationShort}
+                    cancellationText={cancellationText}
+                    discountLabel={quoted?.discountLabel}
+                    originalTotal={quotedOriginalTotal}
+                    savings={quotedSavings}
+                    reviewedPriceNote={reviewedTotal != null}
+                    quoteRows={quoted?.guestBreakdown}
+                    onEditBooking={openBookingEdit}
+                  />
                 </div>
                 {flowInner}
               </div>
 
-              <aside className="mt-4 hidden lg:sticky lg:top-4 lg:mt-0 lg:block lg:self-start">
-                <div className="tv-checkout-panel overflow-hidden">
-                  <div className="relative h-24 bg-black/10">
-                    <img src={tour.image} alt={tour.title} className="h-full w-full object-cover" />
-                  </div>
-                  <div className="space-y-3 p-3.5 sm:p-4">
-                    <h2 className="font-sans text-[15px] font-semibold leading-snug text-ink line-clamp-3">{tour.title}</h2>
-                    {operatorName ? (
-                      <p className="text-[13px] text-ink-muted">Operated by {operatorName}</p>
-                    ) : null}
-                    <dl className="space-y-2 border-t border-black/[0.06] pt-3 text-[13px]">
-                      <div className="flex justify-between gap-3">
-                        <dt className="text-ink-muted">Date</dt>
-                        <dd className="text-right font-medium text-ink">{dateDisplay || date || '—'}</dd>
-                      </div>
-                      {departureLabel ? (
-                        <div className="flex justify-between gap-3">
-                          <dt className="text-ink-muted">Departure</dt>
-                          <dd className="text-right font-medium tabular-nums text-ink">{departureLabel}</dd>
-                        </div>
-                      ) : null}
-                      {selectedVariant ? (
-                        <div className="flex justify-between gap-3">
-                          <dt className="text-ink-muted">Option</dt>
-                          <dd className="max-w-[65%] text-right font-medium text-ink break-words">{selectedVariant.label}</dd>
-                        </div>
-                      ) : null}
-                      <div className="flex justify-between gap-3">
-                        <dt className="text-ink-muted">Participants</dt>
-                        <dd className="max-w-[65%] text-right font-medium text-ink">{participantsSummary}</dd>
-                      </div>
-                    </dl>
-                    <div className="border-t border-black/[0.08] pt-3">
-                      {quotedSavings != null && quotedOriginalTotal != null ? (
-                        <div className="mb-2 space-y-1">
-                          <p className="text-[13px] text-ink-muted">
-                            Regular price{' '}
-                            <span className="line-through tabular-nums">{formatMoney(quotedOriginalTotal, currency)}</span>
-                          </p>
-                          <p className="text-[13px] font-semibold text-emerald-800">
-                            You save {formatMoney(quotedSavings, currency)}
-                            {quoted?.discountLabel ? ` · ${quoted.discountLabel}` : ''}
-                          </p>
-                        </div>
-                      ) : quoted?.discountLabel ? (
-                        <p className="mb-2 text-[13px] font-semibold text-emerald-800">{quoted.discountLabel}</p>
-                      ) : null}
-                      {reviewedTotal != null ? (
-                        <p className="mb-2 text-[13px] text-ink-muted">
-                          Updated price. Review it before continuing to payment.
-                        </p>
-                      ) : quoted?.guestBreakdown?.length ? (
-                        <ul className="mb-2 space-y-1">
-                          {quoted.guestBreakdown.map((row) => (
-                            <li key={row.categoryId} className="flex justify-between gap-3 text-[13px] text-ink-muted">
-                              <span>
-                                {row.quantity} × {row.label}
-                              </span>
-                              <span className="tabular-nums">{formatMoney(row.quantity * row.unitPrice, currency)}</span>
-                            </li>
-                          ))}
-                        </ul>
-                      ) : null}
-                      <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-muted">Total</p>
-                      <p className="mt-1 font-sans text-[1.65rem] font-semibold leading-none tabular-nums text-ink">{totalLabel}</p>
-                    </div>
-                    <div>
-                      <p className="text-[13px] font-medium text-ink">{cancellationShort}</p>
-                      <details className="mt-1">
-                        <summary className="cursor-pointer text-[13px] font-semibold text-finland">Full cancellation terms</summary>
-                        <p className="mt-1.5 text-[12px] leading-relaxed text-ink-muted">{cancellationText}</p>
-                      </details>
-                    </div>
-                  </div>
-                </div>
-              </aside>
+              <div className="mt-4 hidden lg:sticky lg:top-4 lg:mt-0 lg:block lg:self-start">
+                <CheckoutBookingSummary
+                  title={tour.title}
+                  image={tour.image}
+                  operatorName={operatorName}
+                  optionLabel={selectedVariant?.label}
+                  dateLabel={dateDisplay || date || '—'}
+                  departureLabel={departureLabel}
+                  timezoneLabel={departureTime ? departureTimezone : null}
+                  participantsSummary={participantsSummary}
+                  locationLabel={tour.destination?.trim() || [tour.city, tour.country].filter(Boolean).join(', ') || null}
+                  pickupLabel={
+                    pickupMode === 'pickup' && (step === 'confirm' || pickupLater || Boolean(acceptedPickupAddress))
+                      ? pickupLater
+                        ? 'Pickup location to be confirmed.'
+                        : acceptedPickupAddress
+                      : null
+                  }
+                  meetingLabel={pickupMode === 'meet' ? meetingAddress || null : null}
+                  totalLabel={totalLabel}
+                  currency={currency}
+                  cancellationShort={cancellationShort}
+                  cancellationText={cancellationText}
+                  discountLabel={quoted?.discountLabel}
+                  originalTotal={quotedOriginalTotal}
+                  savings={quotedSavings}
+                  reviewedPriceNote={reviewedTotal != null}
+                  quoteRows={quoted?.guestBreakdown}
+                  onEditBooking={openBookingEdit}
+                />
+              </div>
             </div>
         </CheckoutPageShell>,
         document.body

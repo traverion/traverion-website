@@ -72,6 +72,7 @@ describe('Phase 3C tour product information', () => {
     expect(details).toContain('hideWhenEmpty');
     expect(facts).toContain('Hotel pickup');
     expect(facts).not.toContain("label = 'Pickup'");
+    expect(sections).toContain('accessibilityShownInEssentials');
   });
 
   it('keeps Phase 3B booking chrome and local content fixtures off production hosts', () => {

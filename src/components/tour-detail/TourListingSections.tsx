@@ -190,19 +190,21 @@ export default function TourListingSections({
     extras?.accessibilityFeatureIds ?? [],
     ACCESSIBILITY_FEATURES_CATALOG
   );
+  const accessibilityShownInEssentials =
+    accessibilityLabels.length > 0 || Boolean(extras?.accessibilitySummary?.trim());
   const showImportant =
     Boolean(tour.difficulty) ||
     notes.length > 0 ||
     Boolean(extras?.minGuestAge?.trim()) ||
-    Boolean(extras?.accessibilitySummary?.trim()) ||
     Boolean(extras?.knowBeforeYouGo?.trim()) ||
     Boolean(extras?.whatToBring?.trim()) ||
     whatToBringLabels.length > 0 ||
     notSuitableLabels.length > 0 ||
-    accessibilityLabels.length > 0 ||
     Boolean(extras?.requirementsNotes?.trim()) ||
     Boolean(extras?.additionalInfo?.trim()) ||
-    normalizeBookingCutoffHours(extras?.bookingCutoffHoursBeforeStart) > 0;
+    normalizeBookingCutoffHours(extras?.bookingCutoffHoursBeforeStart) > 0 ||
+    (!accessibilityShownInEssentials &&
+      (accessibilityLabels.length > 0 || Boolean(extras?.accessibilitySummary?.trim())));
   const pickup = resolveTourPickupMeetingDisplay(tour, selectedOption);
   const pickupKind = tourPickupKindLabel(tour, selectedOption);
   const pickupMap = tourPickupMapModel(tour, selectedOption);
@@ -343,8 +345,8 @@ export default function TourListingSections({
               notSuitableLabels.join(' '),
               extras?.requirementsNotes,
               extras?.minGuestAge,
-              accessibilityLabels.join(' '),
-              extras?.accessibilitySummary,
+              accessibilityShownInEssentials ? '' : accessibilityLabels.join(' '),
+              accessibilityShownInEssentials ? '' : extras?.accessibilitySummary,
               extras?.additionalInfo,
               cutoffLabel,
               ...notes,
@@ -374,10 +376,10 @@ export default function TourListingSections({
               {extras?.minGuestAge?.trim() ? (
                 <Fact label="Minimum age">{extras.minGuestAge.trim()}</Fact>
               ) : null}
-              {accessibilityLabels.length > 0 ? (
+              {!accessibilityShownInEssentials && accessibilityLabels.length > 0 ? (
                 <Fact label="Accessibility">{accessibilityLabels.join(', ')}</Fact>
               ) : null}
-              {extras?.accessibilitySummary?.trim() ? (
+              {!accessibilityShownInEssentials && extras?.accessibilitySummary?.trim() ? (
                 <Fact label="Accessibility">{extras.accessibilitySummary.trim()}</Fact>
               ) : null}
               {extras?.additionalInfo?.trim() ? (

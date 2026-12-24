@@ -11,6 +11,7 @@ describe('BookingPage checkout copy', () => {
   it('keeps contact details free of booking-record explanations', () => {
     expect(src).not.toContain('BOOKING_CONTACT_EMAIL_FIELD_NOTE');
     expect(src).toContain('Confirm your details so we can send your booking information.');
+    expect(src).toContain('Your details');
   });
 
   it('pays the verified total without a test-mode label on the button', () => {

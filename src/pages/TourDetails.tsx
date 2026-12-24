@@ -1575,6 +1575,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
       guests: number;
       mix?: Record<string, number> | null;
       startTime?: string;
+      optionId?: string;
     }) => {
       if (!tour || !checkoutFromUrl) return;
       const href = tourCheckoutPath(tour.id, {
@@ -1584,6 +1585,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
         step: patch.step,
         mix: patch.mix !== undefined ? patch.mix : checkoutFromUrl.mix,
         startTime: patch.startTime !== undefined ? patch.startTime : checkoutFromUrl.startTime,
+        optionId: patch.optionId?.trim() || checkoutFromUrl.optionId,
       });
       const current = `${window.location.pathname}${window.location.search}`;
       if (current !== href) {
@@ -1926,7 +1928,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
         optionId: selectedBookingVariant.id,
         guests: partySize,
         mix: optionUsesAgePricing(selectedOptionApplied) ? participantMix : null,
-        step: 'review',
+        step: 'contact',
         paymentCancelled: false,
         startTime: selectedDepartureTime.trim() || undefined,
       };
