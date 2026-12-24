@@ -45,7 +45,7 @@ import { optionRunsOnDate, experienceTodayIsoForListing, listingHasUpcomingBooka
 import { isListingVisibleToTravelers, listingDetailVisibleToTraveler } from '../lib/product-workflows';
 import { listingIsOnTravelerCatalog } from '../lib/inventory';
 import { reviewOnlyPackageFromListingOps } from '../lib/trip-views';
-import { fetchListingOpsByIds } from '../data/supabase-listings';
+import { fetchAllListings, fetchListingOpsByIds } from '../data/supabase-listings';
 import { listingShowsFreeCancellation, publicReviewLabel } from '../lib/listingTruth';
 import { listingHeroImageSrc, orderedPhotoUrls, photoSlotsFromTourPackage } from '../lib/listingPhotoGrid';
 import ListingPdpPhotoGallery from '../components/ListingPdpPhotoGallery';
@@ -133,6 +133,15 @@ import TourListingSections, { TourOperatorBlock } from '../components/tour-detai
 import { ListingReviewsModal } from '../components/ListingReviewsModal';
 import ListingPdpCheckList from '../components/ListingPdpCheckList';
 import { previewGalleryPhotos, readPdpGalleryPreviewCount } from '../lib/pdpPreviewCatalog';
+import {
+  applyPdpContentPreview,
+  pdpContentPreviewRelated,
+  pdpContentPreviewReviews,
+  readPdpContentPreviewMode,
+} from '../lib/pdpContentPreviewCatalog';
+import { selectRelatedTourExperiences } from '../lib/tour-related-experiences';
+import TourRelatedExperiences from '../components/tour-detail/TourRelatedExperiences';
+import type { ListingDiscount } from '../data/supabase-discounts';
 
 function prefersReducedMotion(): boolean {
   return typeof window !== 'undefined' && window.matchMedia('(prefers-reduced-motion: reduce)').matches;
@@ -181,6 +190,9 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   const { user, loading: authLoading, requestAuth } = useAuth();
   const [tour, setTour] = useState<TourPackage | null>(null);
   const [galleryPreviewCount] = useState(() => readPdpGalleryPreviewCount());
+  const [contentPreviewMode] = useState(() => readPdpContentPreviewMode());
+  const [relatedTours, setRelatedTours] = useState<TourPackage[]>([]);
+  const [relatedDiscounts, setRelatedDiscounts] = useState<Map<string, ListingDiscount[]> | null>(null);
   const [tourLoadError, setTourLoadError] = useState<string | null>(null);
   /** Phase 1731: loaded for Leave a review when draft/season-ended (not a live bookable PDP). */
   const [reviewOnlyAccess, setReviewOnlyAccess] = useState(false);
@@ -1132,6 +1144,43 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   }, [tour?.id]);
 
   useEffect(() => {
+    if (!tour?.id) {
+      setRelatedTours([]);
+      setRelatedDiscounts(null);
+      return;
+    }
+    if (contentPreviewMode === 'related') {
+      const preview = pdpContentPreviewRelated(tour);
+      setRelatedTours(preview);
+      setRelatedDiscounts(new Map());
+      return;
+    }
+    let cancelled = false;
+    fetchAllListings()
+      .then((rows) => {
+        if (cancelled) return;
+        const related = selectRelatedTourExperiences(tour, rows);
+        setRelatedTours(related);
+        if (related.length === 0) {
+          setRelatedDiscounts(new Map());
+          return;
+        }
+        return fetchDiscountsByListingIds(related.map((item) => item.id)).then((map) => {
+          if (!cancelled) setRelatedDiscounts(map);
+        });
+      })
+      .catch(() => {
+        if (!cancelled) {
+          setRelatedTours([]);
+          setRelatedDiscounts(new Map());
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [tour?.id, contentPreviewMode]);
+
+  useEffect(() => {
     if (!tour?.supplierId || !isSupabaseConfigured()) {
       setSupplierLegal(null);
       return;
@@ -1961,19 +2010,32 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     );
   }
 
+  const viewTour = applyPdpContentPreview(tour, contentPreviewMode);
   const images = previewGalleryPhotos(
     orderedPhotoUrls(photoSlotsFromTourPackage(tour)),
     galleryPreviewCount
   );
-  const review = publicReviewLabel(reviewAggregate);
-  const destinationLabel = tour.destination?.trim() || '';
+  const previewReviews = contentPreviewMode === 'reviews' ? pdpContentPreviewReviews(tour.id) : null;
+  const visibleReviews = previewReviews ?? reviews;
+  const review = previewReviews
+    ? publicReviewLabel({
+        rating: previewReviews.reduce((sum, row) => sum + row.rating, 0) / previewReviews.length,
+        count: previewReviews.length,
+      })
+    : publicReviewLabel(reviewAggregate);
+  const destinationLabel = viewTour.destination?.trim() || '';
   const operatorLabel =
     supplierLegal?.operatorName?.trim() && supplierLegal.operatorName.trim() !== 'Operator'
       ? supplierLegal.operatorName.trim()
       : '';
-  const highlightItems = (tour.highlights ?? []).map((item) => String(item).trim()).filter(Boolean);
-  const showReviewsSection =
-    reviews.length > 0 || Boolean(reviewsLoadError) || canLeaveReview || showReviewForm;
+  const highlightItems = (viewTour.highlights ?? []).map((item) => String(item).trim()).filter(Boolean);
+  const showPublicReviews = visibleReviews.length > 0 || Boolean(reviewsLoadError);
+  const showReviewCompose = canLeaveReview || showReviewForm;
+  const showReviewsSection = showPublicReviews || showReviewCompose;
+  const reviewDistribution = [5, 4, 3, 2, 1].map((stars) => ({
+    stars,
+    count: visibleReviews.filter((row) => row.rating === stars).length,
+  }));
 
   if (checkoutUnlocked && checkoutFromUrl && checkoutVariant) {
     return (
@@ -2170,17 +2232,14 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
 
         <div className="tv-pdp-layout">
           <div className="tv-pdp-main">
-        {tour.subtitle?.trim() ? (
-          <p className="tv-tour-subtitle tv-pdp-lede break-words [overflow-wrap:anywhere]">
-            {tour.subtitle.trim()}
-          </p>
-        ) : (
-          <TourOverview
-            description={tour.description}
-            extras={overviewExtras}
-            asIntro
-          />
-        )}
+        {viewTour.subtitle?.trim() ? (
+          <section className="tv-pdp-intro">
+            <h2 className="tv-section-heading">Overview</h2>
+            <p className="tv-tour-subtitle tv-pdp-lede break-words [overflow-wrap:anywhere]">
+              {viewTour.subtitle.trim()}
+            </p>
+          </section>
+        ) : null}
 
               {highlightItems.length > 0 ? (
                 <section className="tv-pdp-highlights">
@@ -2190,15 +2249,14 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
               ) : null}
 
         <div className="tv-tour-pdp-facts">
-          <TourQuickFacts tour={tour} option={selectedOptionApplied} />
+          <TourQuickFacts tour={viewTour} option={selectedOptionApplied} />
         </div>
 
-              {tour.subtitle?.trim() ? (
               <TourOverview
-                description={tour.description}
+                description={viewTour.description}
                 extras={overviewExtras}
+                heading="About this experience"
               />
-              ) : null}
               {canBook && bookingVariantsOpen && bookingDate.trim() ? (
                 <div ref={optionsSectionRef} className="tv-availability-reveal mt-6 hidden lg:block">
                   <TourAvailableOptions
@@ -2249,13 +2307,225 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
               ) : null}
 
               <TourListingSections
-                tour={tour}
+                tour={viewTour}
                 selectedOption={selectedOptionApplied}
                 supplierLegal={supplierLegal}
                 onOpenLegal={setLegalModal}
                 showOperator={false}
                 hideHighlights
               />
+
+            {showReviewsSection ? (
+      <section id="tour-reviews" className="tv-pdp-section tv-tour-reviews">
+          <div className="mb-4 flex flex-wrap items-end justify-between gap-3">
+            {showPublicReviews ? <h2 className="tv-section-heading">Reviews</h2> : <h2 className="tv-section-heading">Leave a review</h2>}
+            {visibleReviews.length > 0 ? (
+              <button
+                type="button"
+                onClick={() => setReviewsModalOpen(true)}
+                className="text-sm font-semibold text-finland hover:underline"
+              >
+                See all reviews
+              </button>
+            ) : null}
+          </div>
+          {reviewsLoadError ? (
+            <div className="mb-5 max-w-xl rounded-xl border border-[#E8EBF0] px-4 py-3">
+              <p className="text-sm text-ink-muted leading-relaxed">{reviewsLoadError}</p>
+              <button
+                type="button"
+                className="mt-2 text-sm font-semibold text-[#0758CB] hover:underline"
+                onClick={() => loadReviews()}
+              >
+                Try again
+              </button>
+            </div>
+          ) : review.score ? (
+            <div className="tv-tour-reviews__summary">
+              <p className="text-4xl font-bold tabular-nums leading-none tracking-tight text-[#111827]">{review.score}</p>
+              <div>
+                <StarRatingDisplay rating={Number(review.score) || 0} size={16} />
+                <p className="mt-1 text-sm text-ink-muted">
+                  {review.count} {review.count === 1 ? 'review' : 'reviews'}
+                </p>
+              </div>
+              <ul className="tv-tour-reviews__bars" aria-label="Rating distribution">
+                {reviewDistribution.map((row) => (
+                  <li key={row.stars}>
+                    <span>{row.stars}</span>
+                    <span className="tv-tour-reviews__track">
+                      <span
+                        style={{
+                          width: `${visibleReviews.length ? (row.count / visibleReviews.length) * 100 : 0}%`,
+                        }}
+                      />
+                    </span>
+                    <span>{row.count}</span>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <div className="mb-5 grid items-start gap-4 sm:grid-cols-2">
+            {visibleReviews.slice(0, 4).map((r) => (
+              <PublicReviewCard
+                key={r.id}
+                review={r}
+                reply={reviewReplies[r.id]}
+                replyFromLabel="operator"
+              />
+            ))}
+          </div>
+
+          {canLeaveReview && !hasReviewed && !showReviewForm && (
+            <div className="space-y-2">
+              {/* Phase 1655: eligibility microcopy before opening the form. */}
+              <p className="text-sm text-ink-muted max-w-xl">
+                Reviews are for guests who completed this paid tour.
+              </p>
+              <button
+                type="button"
+                onClick={() => setShowReviewForm(true)}
+                className="tv-btn-secondary"
+              >
+                Leave a review
+              </button>
+            </div>
+          )}
+
+          {showReviewForm && user && (
+            <div className="tv-review-compose max-w-xl">
+              <h3 className="mb-1 text-xl font-semibold tracking-tight text-ink sm:text-2xl">Write a review</h3>
+              <p className="text-sm text-ink-muted mb-4 leading-relaxed">
+                Share what stood out — rating and a short note help other travelers.
+              </p>
+              <div className="space-y-4">
+                <div>
+                  <label id="tour-review-rating-label" className="block text-sm font-medium text-ink mb-1">
+                    Rating
+                  </label>
+                  <p className="text-xs text-ink-muted mb-1.5">Tap to rate</p>
+                  <div className="flex gap-1" role="group" aria-labelledby="tour-review-rating-label">
+                    {[1, 2, 3, 4, 5].map((i) => (
+                      <button
+                        key={i}
+                        type="button"
+                        onClick={() => setReviewRating(i)}
+                        className="lux-tap-target min-h-11 min-w-11 inline-flex items-center justify-center p-0.5"
+                        aria-label={`Rate ${i} out of 5 stars`}
+                        aria-pressed={i <= reviewRating}
+                      >
+                        <Star
+                          size={28}
+                          className={i <= reviewRating ? 'text-finland fill-finland' : 'text-ink-faint'}
+                          aria-hidden
+                        />
+                      </button>
+                    ))}
+                  </div>
+                </div>
+                <div>
+                  <label htmlFor="tour-review-title" className="block text-sm font-medium text-ink mb-1">
+                    Title (optional)
+                  </label>
+                  <input
+                    id="tour-review-title"
+                    type="text"
+                    value={reviewTitle}
+                    onChange={(e) => setReviewTitle(e.target.value)}
+                    className="tv-input"
+                    placeholder="Sum up your experience"
+                  />
+                </div>
+                <div>
+                  <label htmlFor="tour-review-comment" className="block text-sm font-medium text-ink mb-1">
+                    Your review *
+                  </label>
+                  <textarea
+                    id="tour-review-comment"
+                    value={reviewComment}
+                    onChange={(e) => setReviewComment(e.target.value.slice(0, 2000))}
+                    rows={3}
+                    maxLength={2000}
+                    className="tv-input"
+                    placeholder="Tell others what you liked…"
+                    required
+                    aria-describedby="tour-review-comment-hint"
+                  />
+                  {/* Phase 1696: live length honesty on review compose. */}
+                  <p id="tour-review-comment-hint" className="mt-1.5 text-xs text-ink-faint">
+                    Up to 2000 characters
+                    {reviewComment.length > 0 ? ` · ${reviewComment.length} used` : ''}.
+                  </p>
+                </div>
+                {reviewError ? (
+                  <NoticeCallout title="Could not submit review" tone="danger">
+                    {reviewError}
+                  </NoticeCallout>
+                ) : null}
+                <div className="flex gap-3">
+                  <button
+                    type="button"
+                    disabled={reviewSubmitting || !reviewComment.trim()}
+                    aria-busy={reviewSubmitting || undefined}
+                    onClick={async () => {
+                      if (!bookingIdForReview) {
+                        setReviewError('A completed booking is required to leave a review.');
+                        return;
+                      }
+                      setReviewSubmitting(true);
+                      setReviewError(null);
+                      const res = await submitReview({
+                        listingId: tour.id,
+                        userId: user.id,
+                        guestName: travelerDisplayNameFromSources({
+                          profileDisplayName,
+                          metadata: user.user_metadata as {
+                            full_name?: string;
+                            name?: string;
+                            customer_first_name?: string;
+                            customer_last_name?: string;
+                          },
+                        }),
+                        rating: reviewRating,
+                        title: reviewTitle.trim() || undefined,
+                        comment: reviewComment.trim(),
+                        bookingId: bookingIdForReview,
+                      });
+                      setReviewSubmitting(false);
+                      if (res.success) {
+                        setShowReviewForm(false);
+                        setReviewTitle('');
+                        setReviewComment('');
+                        setHasReviewed(true);
+                        loadReviews();
+                      } else {
+                        setReviewError(userFacingError(res.error, USER_ERROR.review));
+                      }
+                    }}
+                    className="tv-btn-primary disabled:opacity-50"
+                  >
+                    {reviewSubmitting ? 'Submitting…' : 'Submit review'}
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => { setShowReviewForm(false); setReviewError(null); }}
+                    className="tv-btn-ghost"
+                  >
+                    Cancel
+                  </button>
+                </div>
+              </div>
+            </div>
+          )}
+      </section>
+            ) : null}
+
+      {supplierLegal ? (
+              <TourOperatorBlock supplierLegal={supplierLegal} onOpenLegal={setLegalModal} />
+      ) : null}
+
+            <TourRelatedExperiences tours={relatedTours} discountsByListing={relatedDiscounts} />
             </div>
 
             <div
@@ -2858,210 +3128,6 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
           </div>
         </div>
 
-      {showReviewsSection ? (
-      <section id="tour-reviews" className="scroll-mt-28 border-t border-[#E8EBF0] bg-paper pt-8 pb-2">
-        <div className="tv-shell mx-auto px-4 sm:px-6 lg:px-8">
-          <div className="tv-pdp-below mb-4 flex flex-wrap items-end justify-between gap-3">
-            <h2 className="tv-section-heading">Reviews</h2>
-            {reviews.length > 0 ? (
-              <button
-                type="button"
-                onClick={() => setReviewsModalOpen(true)}
-                className="text-sm font-semibold text-finland hover:underline"
-              >
-                See all reviews
-              </button>
-            ) : null}
-          </div>
-          {reviewsLoadError ? (
-            <div className="mb-5 max-w-xl rounded-xl border border-[#E8EBF0] px-4 py-3">
-              <p className="text-sm text-ink-muted leading-relaxed">{reviewsLoadError}</p>
-              <button
-                type="button"
-                className="mt-2 text-sm font-semibold text-[#0758CB] hover:underline"
-                onClick={() => loadReviews()}
-              >
-                Try again
-              </button>
-            </div>
-          ) : review.score ? (
-            <div className="mb-4 flex items-center gap-3">
-              <p className="text-4xl font-bold tabular-nums leading-none tracking-tight text-[#111827]">{review.score}</p>
-              <div>
-                <StarRatingDisplay rating={Number(review.score) || 0} size={16} />
-                <p className="mt-1 text-sm text-ink-muted">
-                  {review.count} {review.count === 1 ? 'review' : 'reviews'}
-                </p>
-              </div>
-            </div>
-          ) : null}
-          {/* Two columns + items-start: comfortable reading width; independent heights */}
-          <div className="mb-5 grid items-start gap-4 sm:grid-cols-2">
-            {reviews.slice(0, 4).map((r) => (
-              <PublicReviewCard
-                key={r.id}
-                review={r}
-                reply={reviewReplies[r.id]}
-                replyFromLabel="operator"
-              />
-            ))}
-          </div>
-
-          {canLeaveReview && !hasReviewed && !showReviewForm && (
-            <div className="space-y-2">
-              {/* Phase 1655: eligibility microcopy before opening the form. */}
-              <p className="text-sm text-ink-muted max-w-xl">
-                Reviews are for guests who completed this paid tour.
-              </p>
-              <button
-                type="button"
-                onClick={() => setShowReviewForm(true)}
-                className="tv-btn-secondary"
-              >
-                Leave a review
-              </button>
-            </div>
-          )}
-
-          {showReviewForm && user && (
-            <div className="tv-review-compose max-w-xl">
-              <h3 className="mb-1 text-xl font-semibold tracking-tight text-ink sm:text-2xl">Write a review</h3>
-              <p className="text-sm text-ink-muted mb-4 leading-relaxed">
-                Share what stood out — rating and a short note help other travelers.
-              </p>
-              <div className="space-y-4">
-                <div>
-                  <label id="tour-review-rating-label" className="block text-sm font-medium text-ink mb-1">
-                    Rating
-                  </label>
-                  <p className="text-xs text-ink-muted mb-1.5">Tap to rate</p>
-                  <div className="flex gap-1" role="group" aria-labelledby="tour-review-rating-label">
-                    {[1, 2, 3, 4, 5].map((i) => (
-                      <button
-                        key={i}
-                        type="button"
-                        onClick={() => setReviewRating(i)}
-                        className="lux-tap-target min-h-11 min-w-11 inline-flex items-center justify-center p-0.5"
-                        aria-label={`Rate ${i} out of 5 stars`}
-                        aria-pressed={i <= reviewRating}
-                      >
-                        <Star
-                          size={28}
-                          className={i <= reviewRating ? 'text-finland fill-finland' : 'text-ink-faint'}
-                          aria-hidden
-                        />
-                      </button>
-                    ))}
-                  </div>
-                </div>
-                <div>
-                  <label htmlFor="tour-review-title" className="block text-sm font-medium text-ink mb-1">
-                    Title (optional)
-                  </label>
-                  <input
-                    id="tour-review-title"
-                    type="text"
-                    value={reviewTitle}
-                    onChange={(e) => setReviewTitle(e.target.value)}
-                    className="tv-input"
-                    placeholder="Sum up your experience"
-                  />
-                </div>
-                <div>
-                  <label htmlFor="tour-review-comment" className="block text-sm font-medium text-ink mb-1">
-                    Your review *
-                  </label>
-                  <textarea
-                    id="tour-review-comment"
-                    value={reviewComment}
-                    onChange={(e) => setReviewComment(e.target.value.slice(0, 2000))}
-                    rows={3}
-                    maxLength={2000}
-                    className="tv-input"
-                    placeholder="Tell others what you liked…"
-                    required
-                    aria-describedby="tour-review-comment-hint"
-                  />
-                  {/* Phase 1696: live length honesty on review compose. */}
-                  <p id="tour-review-comment-hint" className="mt-1.5 text-xs text-ink-faint">
-                    Up to 2000 characters
-                    {reviewComment.length > 0 ? ` · ${reviewComment.length} used` : ''}.
-                  </p>
-                </div>
-                {reviewError ? (
-                  <NoticeCallout title="Could not submit review" tone="danger">
-                    {reviewError}
-                  </NoticeCallout>
-                ) : null}
-                <div className="flex gap-3">
-                  <button
-                    type="button"
-                    disabled={reviewSubmitting || !reviewComment.trim()}
-                    aria-busy={reviewSubmitting || undefined}
-                    onClick={async () => {
-                      if (!bookingIdForReview) {
-                        setReviewError('A completed booking is required to leave a review.');
-                        return;
-                      }
-                      setReviewSubmitting(true);
-                      setReviewError(null);
-                      const res = await submitReview({
-                        listingId: tour.id,
-                        userId: user.id,
-                        guestName: travelerDisplayNameFromSources({
-                          profileDisplayName,
-                          metadata: user.user_metadata as {
-                            full_name?: string;
-                            name?: string;
-                            customer_first_name?: string;
-                            customer_last_name?: string;
-                          },
-                        }),
-                        rating: reviewRating,
-                        title: reviewTitle.trim() || undefined,
-                        comment: reviewComment.trim(),
-                        bookingId: bookingIdForReview,
-                      });
-                      setReviewSubmitting(false);
-                      if (res.success) {
-                        setShowReviewForm(false);
-                        setReviewTitle('');
-                        setReviewComment('');
-                        setHasReviewed(true);
-                        loadReviews();
-                      } else {
-                        setReviewError(userFacingError(res.error, USER_ERROR.review));
-                      }
-                    }}
-                    className="tv-btn-primary disabled:opacity-50"
-                  >
-                    {reviewSubmitting ? 'Submitting…' : 'Submit review'}
-                  </button>
-                  <button
-                    type="button"
-                    onClick={() => { setShowReviewForm(false); setReviewError(null); }}
-                    className="tv-btn-ghost"
-                  >
-                    Cancel
-                  </button>
-                </div>
-              </div>
-            </div>
-          )}
-        </div>
-      </section>
-      ) : null}
-
-      {supplierLegal ? (
-        <section className="tv-pdp-after-booking border-t border-[#E8EBF0] bg-paper pb-12 pt-2">
-          <div className="tv-shell mx-auto px-4 sm:px-6 lg:px-8">
-            <div className="tv-pdp-below">
-              <TourOperatorBlock supplierLegal={supplierLegal} onOpenLegal={setLegalModal} />
-            </div>
-          </div>
-        </section>
-      ) : null}
-
       <TourBookingSheet open={bookingSheetOpen} onClose={closeBookingSheet} />
 
       {canBook && !checkoutFromUrl && !bookingSheetOpen
@@ -3190,7 +3256,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
       <ListingReviewsModal
         open={reviewsModalOpen}
         onClose={() => setReviewsModalOpen(false)}
-        reviews={reviews}
+        reviews={visibleReviews}
         replies={reviewReplies}
         listingTitle={tour.title}
       />

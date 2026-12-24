@@ -36,7 +36,7 @@ export default function ListingPdpCollapsible({
         className={
           open
             ? undefined
-            : `${collapsedMaxHeightClass} overflow-hidden [mask-image:linear-gradient(to_bottom,#000_55%,transparent)]`
+            : `${collapsedMaxHeightClass} overflow-hidden`
         }
       >
         {children}

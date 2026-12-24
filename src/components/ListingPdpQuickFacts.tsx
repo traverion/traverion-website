@@ -18,7 +18,7 @@ export default function ListingPdpQuickFacts({ facts, className = '', appearance
   if (facts.length === 0) return null;
   const plain = appearance === 'plain';
   return (
-    <dl className={`grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-3 ${className}`.trim()}>
+    <dl className={`${plain ? 'tv-pdp-facts-plain grid grid-cols-1 gap-x-8 gap-y-3.5 sm:grid-cols-2' : 'grid grid-cols-2 gap-x-5 gap-y-4 sm:grid-cols-3'} ${className}`.trim()}>
       {facts.map((fact) => {
         const Icon = fact.icon;
         return (

@@ -1,4 +1,4 @@
-import { Check, Info, MapPin, X } from 'lucide-react';
+import { Check, Minus } from 'lucide-react';
 import type { TourPackage } from '../../types/tour';
 import {
   TRAVERION_STANDARD_CANCELLATION_POLICY,
@@ -13,16 +13,16 @@ import { travelerItinerary } from '../../lib/tour-itinerary';
 import {
   ACCESSIBILITY_FEATURES_CATALOG,
   NOT_SUITABLE_FOR_CATALOG,
-  SPOKEN_LANGUAGE_CATALOG,
   WHAT_TO_BRING_CATALOG,
   labelsForCatalogIds,
 } from '../../lib/listing-information-catalogs';
 import { listingShowsFreeCancellation } from '../../lib/listingTruth';
+import { tourPickupKindLabel, tourPickupMapModel } from '../../lib/tour-pdp-pickup-map';
 import ListingPdpCheckList from '../ListingPdpCheckList';
 import ListingPdpCollapsible from '../ListingPdpCollapsible';
 import ListingPdpFaq, { type ListingPdpFaqItem } from '../ListingPdpFaq';
 import ListingPdpPolicyBlock from '../ListingPdpPolicyBlock';
-import ListingPdpSupplierBlock from '../ListingPdpSupplierBlock';
+import TourPickupMap from './TourPickupMap';
 
 type Legal = {
   operatorName: string;
@@ -71,13 +71,26 @@ function Fact({ label, children }: { label: string; children: string }) {
   const value = children.trim();
   if (!value) return null;
   return (
-    <div className="grid gap-1 py-3 sm:grid-cols-[8.75rem_minmax(0,1fr)] sm:gap-5 sm:items-start">
-      <dt className="text-sm font-semibold tracking-tight text-[#111827]">{label}</dt>
-      <dd className="text-sm leading-relaxed text-ink-muted break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
-        {value}
-      </dd>
+    <div className="tv-tour-important__row">
+      <dt>{label}</dt>
+      <dd>{value}</dd>
     </div>
   );
+}
+
+/** Genuine supplier FAQs only. Auto-generated repeats of visible sections are omitted. */
+export function supplierTourFaqItems(tour: TourPackage): ListingPdpFaqItem[] {
+  const extras = tour.listingExtras as { faqs?: unknown } | undefined;
+  if (!Array.isArray(extras?.faqs)) return [];
+  return extras.faqs
+    .map((row) => {
+      if (!row || typeof row !== 'object') return null;
+      const item = row as { question?: unknown; answer?: unknown };
+      const question = typeof item.question === 'string' ? item.question.trim() : '';
+      const answer = typeof item.answer === 'string' ? item.answer.trim() : '';
+      return question && answer ? { question, answer } : null;
+    })
+    .filter((item): item is ListingPdpFaqItem => Boolean(item));
 }
 
 export function TourOperatorBlock({
@@ -93,15 +106,64 @@ export function TourOperatorBlock({
   subtitle?: string;
   privacyNote?: string | null;
 }) {
+  const name = supplierLegal.operatorName.trim();
+  if (!name) return null;
+  const description = supplierLegal.public_description?.trim() || '';
+  const company = supplierLegal.company_legal_name?.trim() || '';
+  const address = supplierLegal.business_address?.trim() || '';
+  const location = publicOperatorSubtitle(supplierLegal, subtitle);
+  const hasPrivacy = Boolean(supplierLegal.privacy_policy_text?.trim());
+  const hasTerms = Boolean(supplierLegal.terms_conditions_text?.trim());
+
   return (
-    <ListingPdpSupplierBlock
-      className={sectionClass}
-      heading={heading}
-      subtitle={publicOperatorSubtitle(supplierLegal, subtitle)}
-      supplier={supplierLegal}
-      onOpenLegal={onOpenLegal}
-      privacyNote={privacyNote}
-    />
+    <section className={`${sectionClass} tv-tour-operator`}>
+      <h2 className={headingClass}>{heading}</h2>
+      <div className="tv-tour-operator__identity">
+        {supplierLegal.business_logo_url ? (
+          <img src={supplierLegal.business_logo_url} alt="" className="tv-tour-operator__logo" />
+        ) : (
+          <div className="tv-tour-operator__mark" aria-hidden>
+            {name.slice(0, 1).toUpperCase()}
+          </div>
+        )}
+        <div className="min-w-0">
+          <p className="tv-tour-operator__name">{name}</p>
+          {location ? <p className="tv-tour-operator__place">{location}</p> : null}
+        </div>
+      </div>
+      {description ? <p className="tv-tour-operator__about">{description}</p> : null}
+      {privacyNote?.trim() ? <p className="tv-tour-operator__note">{privacyNote.trim()}</p> : null}
+      {company || address ? (
+        <dl className="tv-tour-operator__legal">
+          {company ? (
+            <div>
+              <dt>Company</dt>
+              <dd>{company}</dd>
+            </div>
+          ) : null}
+          {address ? (
+            <div>
+              <dt>Registered address</dt>
+              <dd>{address}</dd>
+            </div>
+          ) : null}
+        </dl>
+      ) : null}
+      {hasPrivacy || hasTerms ? (
+        <div className="tv-tour-operator__links">
+          {hasPrivacy ? (
+            <button type="button" onClick={() => onOpenLegal('privacy')} className="tv-btn-ghost">
+              Privacy policy
+            </button>
+          ) : null}
+          {hasTerms ? (
+            <button type="button" onClick={() => onOpenLegal('terms')} className="tv-btn-ghost">
+              Terms & conditions
+            </button>
+          ) : null}
+        </div>
+      ) : null}
+    </section>
   );
 }
 
@@ -128,7 +190,6 @@ export default function TourListingSections({
     extras?.accessibilityFeatureIds ?? [],
     ACCESSIBILITY_FEATURES_CATALOG
   );
-  const spokenLabels = labelsForCatalogIds(extras?.additionalLanguages ?? [], SPOKEN_LANGUAGE_CATALOG);
   const showImportant =
     Boolean(tour.difficulty) ||
     notes.length > 0 ||
@@ -139,101 +200,69 @@ export default function TourListingSections({
     whatToBringLabels.length > 0 ||
     notSuitableLabels.length > 0 ||
     accessibilityLabels.length > 0 ||
-    spokenLabels.length > 0 ||
     Boolean(extras?.requirementsNotes?.trim()) ||
     Boolean(extras?.additionalInfo?.trim()) ||
     normalizeBookingCutoffHours(extras?.bookingCutoffHoursBeforeStart) > 0;
   const pickup = resolveTourPickupMeetingDisplay(tour, selectedOption);
+  const pickupKind = tourPickupKindLabel(tour, selectedOption);
+  const pickupMap = tourPickupMapModel(tour, selectedOption);
   const cutoffLabel = bookingCutoffTravelerLabel(
     tour.listingExtras?.bookingCutoffHoursBeforeStart ?? 0
   );
   const cancellationBody =
     tour.cancellationPolicy?.trim() || TRAVERION_STANDARD_CANCELLATION_POLICY;
-  const faqItems: ListingPdpFaqItem[] = [];
-  if (cancellationBody) {
-    faqItems.push({
-      question: 'What is the cancellation policy?',
-      answer: cancellationBody,
-    });
-  }
-  if (includes.length > 0) {
-    faqItems.push({
-      question: 'What is included?',
-      answer: includes.join('\n'),
-    });
-  }
-  if (pickup.visible && (pickup.place || pickup.modeIntro || pickup.instructions)) {
-    faqItems.push({
-      question: 'Where do we meet or get picked up?',
-      answer: [pickup.modeIntro, pickup.place, pickup.instructions]
-        .map((s) => (s ?? '').trim())
-        .filter(Boolean)
-        .join('\n\n'),
-    });
-  }
-  if (cutoffLabel) {
-    faqItems.push({
-      question: 'When does booking close?',
-      answer: cutoffLabel,
-    });
-  }
-  if (extras?.knowBeforeYouGo?.trim()) {
-    faqItems.push({
-      question: 'What should I know before I go?',
-      answer: extras.knowBeforeYouGo.trim(),
-    });
-  }
+  const faqItems = supplierTourFaqItems(tour);
+  const startLocation = tour.startLocation?.trim() || '';
+  const endLocation = tour.endLocation?.trim() || tour.dropoffLocation?.trim() || '';
 
   return (
     <div>
       {!hideHighlights && highlights.length > 0 ? (
         <section className={sectionClass}>
           <h2 className={headingClass}>Highlights</h2>
-          <ListingPdpCheckList items={highlights} />
+          <ListingPdpCheckList items={highlights} appearance="plain" />
         </section>
       ) : null}
 
       {itinerary.kind === 'steps' ? (
         <section className={sectionClass}>
           <h2 className={headingClass}>Itinerary</h2>
-          <ol className="space-y-5 border-l border-black/[0.08] pl-5">
+          <ol className="tv-tour-itinerary">
+            {startLocation ? (
+              <li className="tv-tour-itinerary__stop">
+                <p className="tv-tour-itinerary__kicker">Starting location</p>
+                <h3>{startLocation}</h3>
+              </li>
+            ) : null}
             {itinerary.steps.map((day, index) => {
-              const multiDay = itinerary.steps.length > 1;
-              const label = multiDay
-                ? `Step ${index + 1}`
-                : day.location?.trim()
-                  ? day.location.trim()
-                  : 'What happens';
-              const locationSuffix = multiDay && day.location?.trim() ? ` · ${day.location.trim()}` : '';
+              const location = day.location?.trim() || '';
+              const title = day.title?.trim() || '';
+              const description = day.description?.trim() || '';
+              const activities = (day.activities ?? []).map((a) => String(a).trim()).filter(Boolean);
               return (
-                <li key={`${day.day}-${index}`} className="relative">
-                  <span
-                    className="absolute -left-[1.45rem] top-1.5 h-2 w-2 rounded-full bg-finland"
-                    aria-hidden
-                  />
-                  <p className="text-xs font-medium text-ink-muted">
-                    {label}
-                    {locationSuffix}
+                <li key={`${day.day}-${index}`} className="tv-tour-itinerary__stop">
+                  <p className="tv-tour-itinerary__kicker">
+                    {itinerary.steps.length > 1 ? `Stop ${index + 1}` : 'Stop'}
+                    {location ? ` · ${location}` : ''}
                   </p>
-                  {day.title?.trim() ? (
-                    <h3 className="mt-1 font-semibold text-ink break-words [overflow-wrap:anywhere]">{day.title.trim()}</h3>
-                  ) : null}
-                  {day.description?.trim() ? (
-                    <p className="mt-1 text-[15px] leading-relaxed text-ink-muted break-words [overflow-wrap:anywhere] whitespace-pre-wrap">{day.description.trim()}</p>
-                  ) : null}
-                  {(day.activities ?? []).filter((a) => String(a).trim()).length > 0 ? (
-                    <ul className="mt-2 space-y-1 text-sm text-ink-muted">
-                      {(day.activities ?? [])
-                        .map((a) => String(a).trim())
-                        .filter(Boolean)
-                        .map((a) => (
-                          <li key={a} className="break-words [overflow-wrap:anywhere]">{a}</li>
-                        ))}
+                  {title ? <h3>{title}</h3> : null}
+                  {description ? <p>{description}</p> : null}
+                  {activities.length > 0 ? (
+                    <ul>
+                      {activities.map((activity) => (
+                        <li key={activity}>{activity}</li>
+                      ))}
                     </ul>
                   ) : null}
                 </li>
               );
             })}
+            {endLocation ? (
+              <li className="tv-tour-itinerary__stop">
+                <p className="tv-tour-itinerary__kicker">Return location</p>
+                <h3>{endLocation}</h3>
+              </li>
+            ) : null}
           </ol>
         </section>
       ) : null}
@@ -241,23 +270,21 @@ export default function TourListingSections({
       {itinerary.kind === 'notes' ? (
         <section className={sectionClass}>
           <h2 className={headingClass}>Itinerary</h2>
-          <p className="max-w-2xl text-[15px] leading-relaxed text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
-            {itinerary.notes}
-          </p>
+          <p className="tv-tour-description">{itinerary.notes}</p>
         </section>
       ) : null}
 
       {includes.length > 0 || excludes.length > 0 ? (
         <section className={sectionClass}>
-          <div className="grid grid-cols-1 gap-8 sm:grid-cols-2">
+          <div className="tv-tour-inclusions">
             {includes.length > 0 ? (
               <div>
                 <h2 className={headingClass}>Included</h2>
-                <ul className="space-y-2">
+                <ul>
                   {includes.map((item) => (
-                    <li key={item} className="flex items-start gap-2.5 text-[15px] font-medium text-[#111827]">
-                      <Check className="mt-0.5 h-4 w-4 shrink-0 text-[#0758CB]" strokeWidth={2.25} aria-hidden />
-                      <span className="break-words [overflow-wrap:anywhere]">{item}</span>
+                    <li key={item}>
+                      <Check className="tv-tour-inclusions__yes" strokeWidth={2.25} aria-hidden />
+                      <span>{item}</span>
                     </li>
                   ))}
                 </ul>
@@ -266,11 +293,11 @@ export default function TourListingSections({
             {excludes.length > 0 ? (
               <div>
                 <h2 className={headingClass}>Not included</h2>
-                <ul className="space-y-2">
+                <ul>
                   {excludes.map((item) => (
-                    <li key={item} className="flex items-start gap-2.5 text-[15px] text-ink">
-                      <X className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" strokeWidth={2.25} aria-hidden />
-                      <span className="break-words [overflow-wrap:anywhere]">{item}</span>
+                    <li key={item}>
+                      <Minus className="tv-tour-inclusions__no" strokeWidth={2.25} aria-hidden />
+                      <span>{item}</span>
                     </li>
                   ))}
                 </ul>
@@ -278,64 +305,35 @@ export default function TourListingSections({
             ) : null}
           </div>
         </section>
-      ) : (
-        // Phase 1603: empty inclusions — do not vanish; travelers need an honest signal.
-        <section className={sectionClass}>
-          <h2 className={headingClass}>What’s included</h2>
-          <p className="max-w-2xl text-[15px] leading-relaxed text-ink-muted">
-            This operator has not listed inclusions yet. Confirm details with them after booking, or check your
-            confirmation.
-          </p>
-        </section>
-      )}
+      ) : null}
 
       {pickup.visible ? (
         <section className={sectionClass}>
-          <h2 className={headingClass}>Pickup and meeting</h2>
-          <div className="max-w-xl rounded-xl bg-[#F7F8FA] px-4 py-3.5 sm:px-5">
-            <div className="flex gap-3 text-[15px] leading-relaxed text-ink">
-              <span className="mt-0.5 flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-white text-[#0B397E] shadow-[0_0_0_1px_rgba(28,25,23,0.06)]">
-                <MapPin className="h-3.5 w-3.5" aria-hidden />
-              </span>
-              <div className="min-w-0 space-y-2">
-                {pickup.optionScoped && pickup.optionName ? (
-                  <p className="text-xs font-semibold uppercase tracking-[0.04em] text-ink-faint">
-                    Selected option
-                  </p>
-                ) : null}
-                {pickup.multiOptionHint ? (
-                  <p className="text-ink-muted">{pickup.multiOptionHint}</p>
-                ) : null}
-                {!pickup.multiOptionHint && pickup.modeIntro ? (
-                  <p className="font-normal leading-relaxed text-ink">{pickup.modeIntro}</p>
-                ) : null}
-                {!pickup.multiOptionHint && pickup.place ? (
-                  <div>
-                    {pickup.placeLabel ? (
-                      <p className="text-xs font-medium text-ink-muted">{pickup.placeLabel}</p>
-                    ) : null}
-                    <p className="mt-0.5 font-medium break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
-                      {pickup.place}
-                    </p>
-                  </div>
-                ) : null}
-                {!pickup.multiOptionHint && pickup.instructions ? (
-                  <div className="flex gap-2 pt-0.5">
-                    <Info className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden />
-                    <p className="break-words [overflow-wrap:anywhere] whitespace-pre-wrap text-sm text-ink-muted">
-                      {pickup.instructions}
-                    </p>
-                  </div>
-                ) : null}
+          <h2 className={headingClass}>Pickup and meeting point</h2>
+          <div className="tv-tour-pickup">
+            {pickupKind ? <p className="tv-tour-pickup__kind">{pickupKind}</p> : null}
+            {pickup.optionScoped && pickup.optionName ? (
+              <p className="tv-tour-pickup__option">Selected option · {pickup.optionName}</p>
+            ) : null}
+            {pickup.multiOptionHint ? <p>{pickup.multiOptionHint}</p> : null}
+            {!pickup.multiOptionHint && pickup.modeIntro ? <p>{pickup.modeIntro}</p> : null}
+            {!pickup.multiOptionHint && pickup.place ? (
+              <div>
+                {pickup.placeLabel ? <p className="tv-tour-pickup__label">{pickup.placeLabel}</p> : null}
+                <p className="tv-tour-pickup__place">{pickup.place}</p>
               </div>
-            </div>
+            ) : null}
+            {!pickup.multiOptionHint && pickup.instructions ? (
+              <p className="tv-tour-pickup__instructions">{pickup.instructions}</p>
+            ) : null}
+            {pickupMap ? <TourPickupMap model={pickupMap} /> : null}
           </div>
         </section>
       ) : null}
 
       {showImportant ? (
         <section className={sectionClass}>
-          <h2 className={headingClass}>Good to know</h2>
+          <h2 className={headingClass}>Important information</h2>
           <ListingPdpCollapsible
             textForLength={[
               tour.difficulty,
@@ -347,7 +345,6 @@ export default function TourListingSections({
               extras?.minGuestAge,
               accessibilityLabels.join(' '),
               extras?.accessibilitySummary,
-              spokenLabels.join(' '),
               extras?.additionalInfo,
               cutoffLabel,
               ...notes,
@@ -357,7 +354,7 @@ export default function TourListingSections({
             collapseAtChars={520}
             collapsedMaxHeightClass="max-h-[18rem]"
           >
-            <dl className="max-w-xl divide-y divide-[#E8EBF0]">
+            <dl className="tv-tour-important">
               {tour.difficulty ? <Fact label="Difficulty">{tour.difficulty}</Fact> : null}
               {extras?.knowBeforeYouGo?.trim() ? (
                 <Fact label="Before you go">{extras.knowBeforeYouGo.trim()}</Fact>
@@ -383,9 +380,6 @@ export default function TourListingSections({
               {extras?.accessibilitySummary?.trim() ? (
                 <Fact label="Accessibility">{extras.accessibilitySummary.trim()}</Fact>
               ) : null}
-              {spokenLabels.length > 0 ? (
-                <Fact label="Languages">{spokenLabels.join(', ')}</Fact>
-              ) : null}
               {extras?.additionalInfo?.trim() ? (
                 <Fact label="Also note">{extras.additionalInfo.trim()}</Fact>
               ) : null}
@@ -402,6 +396,7 @@ export default function TourListingSections({
 
       <ListingPdpPolicyBlock
         className={sectionClass}
+        title="Cancellation policy"
         summary={
           listingShowsFreeCancellation(tour)
             ? 'Free cancellation up to 24 hours before departure'
@@ -410,7 +405,7 @@ export default function TourListingSections({
         body={cancellationBody}
       />
 
-      <ListingPdpFaq items={faqItems} className={sectionClass} />
+      {faqItems.length > 0 ? <ListingPdpFaq items={faqItems} className={sectionClass} /> : null}
 
       {showOperator && supplierLegal ? (
         <TourOperatorBlock supplierLegal={supplierLegal} onOpenLegal={onOpenLegal} />

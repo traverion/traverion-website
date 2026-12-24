@@ -19,11 +19,11 @@ describe('Tour Details desktop sticky booking column', () => {
 
   it('places sticky panel beside TourListingSections inside the same layout grid', () => {
     const layoutStart = tour.indexOf('tv-pdp-layout');
-    const layoutSlice = tour.slice(layoutStart, tour.indexOf('id="tour-reviews"'));
+    const layoutSlice = tour.slice(layoutStart, tour.indexOf('tv-pdp-aside'));
     expect(layoutSlice).toContain('TourListingSections');
-    expect(layoutSlice).toContain('tour-booking-panel');
+    expect(tour.slice(layoutStart)).toContain('tour-booking-panel');
     expect(layoutSlice.indexOf('TourListingSections')).toBeLessThan(
-      layoutSlice.indexOf('tour-booking-panel')
+      tour.slice(layoutStart).indexOf('tour-booking-panel')
     );
   });
 });

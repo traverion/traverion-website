@@ -7135,6 +7135,347 @@ details:not([open]) > :not(summary) {
   padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom, 0px));
 }
 
+/* Phase 3C: tour product information hierarchy */
+.tv-tour-pdp .tv-pdp-section,
+.tv-tour-pdp .tv-pdp-highlights,
+.tv-tour-pdp .tv-tour-pdp-facts,
+.tv-tour-pdp .tv-pdp-intro {
+  margin-top: 1.85rem;
+  padding-top: 0;
+  border-top: 0;
+}
+
+.tv-tour-pdp .tv-pdp-main > :first-child {
+  margin-top: 1.15rem;
+}
+
+.tv-tour-pdp .tv-pdp-highlights .tv-section-heading,
+.tv-tour-pdp .tv-tour-essential .tv-section-heading {
+  font-size: 1.2rem;
+}
+
+.tv-tour-pdp .tv-pdp-highlights li {
+  font-size: 1rem;
+  line-height: 1.5;
+}
+
+.tv-tour-essential__facts {
+  margin-top: 0.85rem;
+}
+
+.tv-tour-description {
+  max-width: 42rem;
+  color: #273244;
+  white-space: pre-wrap;
+}
+
+.tv-tour-itinerary {
+  margin: 0;
+  padding: 0 0 0 1.15rem;
+  list-style: none;
+  border-left: 1px solid rgba(15, 23, 42, 0.1);
+}
+
+.tv-tour-itinerary__stop {
+  position: relative;
+  padding: 0 0 1.25rem 0.35rem;
+}
+
+.tv-tour-itinerary__stop:last-child {
+  padding-bottom: 0;
+}
+
+.tv-tour-itinerary__stop::before {
+  content: '';
+  position: absolute;
+  left: -1.42rem;
+  top: 0.35rem;
+  width: 0.55rem;
+  height: 0.55rem;
+  border-radius: 999px;
+  background: #0758cb;
+}
+
+.tv-tour-itinerary__kicker {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  color: #475569;
+}
+
+.tv-tour-itinerary h3 {
+  margin: 0.2rem 0 0;
+  font-size: 1rem;
+  font-weight: 650;
+  color: #111827;
+}
+
+.tv-tour-itinerary p,
+.tv-tour-itinerary li {
+  margin: 0.35rem 0 0;
+  color: #273244;
+  line-height: 1.6;
+}
+
+.tv-tour-inclusions {
+  display: grid;
+  gap: 1.5rem;
+}
+
+@media (min-width: 768px) {
+  .tv-tour-inclusions {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+.tv-tour-inclusions ul {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.tv-tour-inclusions li {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.6rem;
+  margin-top: 0.55rem;
+  color: #111827;
+  font-size: 0.95rem;
+  line-height: 1.5;
+}
+
+.tv-tour-inclusions__yes {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+  color: #0f766e;
+}
+
+.tv-tour-inclusions__no {
+  width: 1rem;
+  height: 1rem;
+  margin-top: 0.15rem;
+  flex-shrink: 0;
+  color: #64748b;
+}
+
+.tv-tour-pickup {
+  display: grid;
+  gap: 0.7rem;
+  max-width: 42rem;
+}
+
+.tv-tour-pickup__kind {
+  margin: 0;
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: #111827;
+}
+
+.tv-tour-pickup__label,
+.tv-tour-pickup__option {
+  margin: 0;
+  font-size: 0.75rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.tv-tour-pickup__place {
+  margin: 0.15rem 0 0;
+  font-weight: 600;
+  color: #111827;
+}
+
+.tv-tour-pickup__instructions,
+.tv-tour-pickup p {
+  margin: 0;
+  color: #273244;
+  line-height: 1.65;
+}
+
+.tv-tour-pickup-map {
+  margin-top: 0.35rem;
+}
+
+.tv-tour-pickup-map__kind {
+  margin: 0 0 0.5rem;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: #475569;
+}
+
+.tv-tour-pickup-map__canvas {
+  height: 14rem;
+  width: 100%;
+  overflow: hidden;
+  border-radius: 0.85rem;
+  background: #f8fafc;
+}
+
+.tv-tour-important {
+  margin: 0;
+  max-width: 42rem;
+}
+
+.tv-tour-important__row {
+  display: grid;
+  gap: 0.2rem;
+  padding: 0.7rem 0;
+}
+
+@media (min-width: 640px) {
+  .tv-tour-important__row {
+    grid-template-columns: 8.75rem minmax(0, 1fr);
+    gap: 1.1rem;
+  }
+}
+
+.tv-tour-important__row dt {
+  font-size: 0.875rem;
+  font-weight: 650;
+  color: #111827;
+}
+
+.tv-tour-important__row dd {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.6;
+  color: #273244;
+  white-space: pre-wrap;
+}
+
+.tv-tour-reviews__summary {
+  display: grid;
+  gap: 1rem;
+  margin-bottom: 1.15rem;
+}
+
+@media (min-width: 640px) {
+  .tv-tour-reviews__summary {
+    grid-template-columns: auto minmax(0, 1fr);
+    align-items: start;
+  }
+}
+
+.tv-tour-reviews__bars {
+  grid-column: 1 / -1;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  max-width: 22rem;
+}
+
+.tv-tour-reviews__bars li {
+  display: grid;
+  grid-template-columns: 1rem minmax(0, 1fr) 1.5rem;
+  gap: 0.5rem;
+  align-items: center;
+  margin-top: 0.3rem;
+  font-size: 0.75rem;
+  color: #475569;
+}
+
+.tv-tour-reviews__track {
+  display: block;
+  height: 0.4rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: #e8ebf0;
+}
+
+.tv-tour-reviews__track > span {
+  display: block;
+  height: 100%;
+  background: #0758cb;
+}
+
+.tv-tour-operator__identity {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.85rem;
+}
+
+.tv-tour-operator__logo,
+.tv-tour-operator__mark {
+  width: 3rem;
+  height: 3rem;
+  flex-shrink: 0;
+  border-radius: 0.85rem;
+  object-fit: cover;
+}
+
+.tv-tour-operator__mark {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #eef4ff;
+  color: #0758cb;
+  font-weight: 700;
+}
+
+.tv-tour-operator__name {
+  margin: 0;
+  font-size: 1.05rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.tv-tour-operator__place,
+.tv-tour-operator__note {
+  margin: 0.2rem 0 0;
+  color: #475569;
+  font-size: 0.9rem;
+}
+
+.tv-tour-operator__about {
+  margin: 0.9rem 0 0;
+  max-width: 42rem;
+  color: #273244;
+  line-height: 1.65;
+  white-space: pre-wrap;
+}
+
+.tv-tour-operator__legal {
+  margin: 0.9rem 0 0;
+  max-width: 42rem;
+}
+
+.tv-tour-operator__legal div {
+  margin-top: 0.45rem;
+}
+
+.tv-tour-operator__legal dt {
+  font-size: 0.75rem;
+  font-weight: 650;
+  color: #475569;
+}
+
+.tv-tour-operator__legal dd {
+  margin: 0.1rem 0 0;
+  color: #273244;
+  white-space: pre-wrap;
+}
+
+.tv-tour-operator__links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-top: 0.85rem;
+}
+
+.tv-tour-related__grid {
+  display: grid;
+  gap: 1rem;
+}
+
+@media (min-width: 768px) {
+  .tv-tour-related__grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 .tv-pdp-gallery--immersive {
   position: relative;
 }
