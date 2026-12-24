@@ -28,4 +28,11 @@ describe('Phase 4A checkout experience', () => {
     expect(css).toContain('.tv-tour-quick-dates__row');
     expect(css).toMatch(/\.tv-tour-quick-dates__row \{[\s\S]*flex-wrap: wrap/);
   });
+
+  it('reads bookable departure times only after they are declared', () => {
+    const declared = booking.indexOf('const bookableDepartureTimes');
+    const used = booking.indexOf('bookableDepartureTimes.length === 1');
+    expect(declared).toBeGreaterThan(-1);
+    expect(used).toBeGreaterThan(declared);
+  });
 });

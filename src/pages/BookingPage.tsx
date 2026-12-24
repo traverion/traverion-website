@@ -389,21 +389,6 @@ export default function BookingPage({
       setStep('pickup');
     }
   }, [step, pickupMode, pickupSelection.ok]);
-
-  useEffect(() => {
-    if (!hydratedRef.current) return;
-    if (bookableDepartureTimes.length === 1) {
-      const only = bookableDepartureTimes[0];
-      if (only && selectedStartTime !== only) setSelectedStartTime(only);
-      return;
-    }
-    if (selectedStartTime && confirmedDepartureReady && !bookableDepartureTimes.includes(selectedStartTime)) {
-      setSelectedStartTime('');
-      setBookingEditOpen(true);
-      setStep(selectedVariant ? 'review' : 'date-guests');
-      setError('That departure is not offered. Choose another time.');
-    }
-  }, [bookableDepartureTimes, selectedStartTime, confirmedDepartureReady, selectedVariant]);
   const acceptedPickupAddress = checkoutSummaryPickupAddress({
     fulfillment: optionFulfillment,
     area: pickupArea,
@@ -592,6 +577,21 @@ export default function BookingPage({
     confirmedDepartureKeys,
     tour.listingExtras?.slotOverrides,
   ]);
+
+  useEffect(() => {
+    if (!hydratedRef.current) return;
+    if (bookableDepartureTimes.length === 1) {
+      const only = bookableDepartureTimes[0];
+      if (only && selectedStartTime !== only) setSelectedStartTime(only);
+      return;
+    }
+    if (selectedStartTime && confirmedDepartureReady && !bookableDepartureTimes.includes(selectedStartTime)) {
+      setSelectedStartTime('');
+      setBookingEditOpen(true);
+      setStep(selectedVariant ? 'review' : 'date-guests');
+      setError('That departure is not offered. Choose another time.');
+    }
+  }, [bookableDepartureTimes, selectedStartTime, confirmedDepartureReady, selectedVariant]);
 
   const selectedDaySpotsLeft = useMemo(() => {
     const day = date.trim();
