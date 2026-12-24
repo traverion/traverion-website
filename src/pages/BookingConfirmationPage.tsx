@@ -11,7 +11,7 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { CheckCircle, Calendar, LogIn, Copy, Check, Printer, MapPin, ExternalLink } from 'lucide-react';
+import { CheckCircle, Calendar, LogIn, Copy, Check, Printer, MapPin, ExternalLink, CalendarPlus } from 'lucide-react';
 import RentalCollectionMap from '../components/supplier/listing-creation/RentalCollectionMap';
 import {
   rentalPickupHandoverLabel,
@@ -57,15 +57,18 @@ import {
   displayOptionLabelFromPurchase,
   displayStartTimeFromPurchase,
   displayDepartureTimezoneFromPurchase,
-  formatTripDepartureWithTimezone,
+  formatTravelerDepartureClock,
   displayBookingContactPhoneFromPurchase,
   displayFulfillmentFromPurchase,
   displayCancellationPolicyFromPurchase,
   type PurchaseSnapshot,
 } from '../lib/purchase-snapshot';
-import { confirmationArrival } from '../lib/confirmation-arrival';
 import { optionLogisticsLines, readOptionLogistics } from '../lib/option-logistics';
-import { travelerPickupAddressFromRecord } from '../lib/pickup-area';
+import { travelerPickupPresentation } from '../lib/traveler-pickup-presentation';
+import { bookingCalendarEligible, downloadBookingIcs } from '../lib/booking-calendar';
+import { bookingConfirmationNextSteps } from '../lib/booking-next-steps';
+import { scheduleTodayIsoForBooking } from '../lib/trip-views';
+import { fetchSupplierPublicLegal } from '../data/supabase-supplier-profile';
 import { travelerPublicBookingReference } from '../lib/public-booking-reference';
 import { formatBookingContactForDisplay } from '../lib/listing-booking-contact-phone';
 import { clearBookingsUnread } from '../lib/customerBookingNotifications';
@@ -85,7 +88,7 @@ import SavedStayPrice from '../components/booking/SavedStayPrice';
 import { readStayBookingPrice } from '../lib/stay-price';
 import { formatBookingDateDisplay } from '../lib/booking-flow';
 import { travelerFacingBookingOptions } from '../lib/legacy-participant-options';
-import { travelerPaymentLabel, bookingPaymentWasCollected } from '../lib/payment-states';
+import { travelerPaymentLabel, bookingPaymentWasCollected, customerPaymentStatusLabel } from '../lib/payment-states';
 import {
   confirmationShouldReconcileCheckout,
   confirmationStillWaitingAfterReconcile,
@@ -122,9 +125,9 @@ function confirmationEmailSentence(
     return `We couldn't send the confirmation email to ${email}. Your booking is saved in My bookings.`;
   }
   if (notice === 'pending') {
-    return `Your confirmation email to ${email} is still being sent. Open My bookings if it does not arrive.`;
+    return `We are checking whether a confirmation email to ${email} was accepted. My bookings remains the durable record.`;
   }
-  return `A confirmation email goes to ${email} when the mail provider accepts it. If it does not arrive, open My bookings.`;
+  return `My bookings is the durable confirmation. If a message to ${email} does not arrive, open My bookings.`;
 }
 
 function readStoredSessionId(): string {
@@ -171,6 +174,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
   const [celebrateSuccess, setCelebrateSuccess] = useState(false);
   const [emailNotice, setEmailNotice] = useState<'idle' | 'sent' | 'failed' | 'pending' | 'unknown'>('idle');
   const [coverImage, setCoverImage] = useState('');
+  const [operatorName, setOperatorName] = useState('');
   const [meetingPoint, setMeetingPoint] = useState('');
   const [rentalCategoryId, setRentalCategoryId] = useState<RentalCategoryId | null>(null);
   const loadGenRef = useRef(0);
@@ -189,6 +193,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
     setOptionLabel('');
     setPickupPending(false);
     setCoverImage('');
+    setOperatorName('');
     setMeetingPoint('');
     setRentalCategoryId(null);
     setError(null);
@@ -230,6 +235,12 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
           if (gen !== loadGenRef.current) return;
           const meta = ops[row.listing_id];
           setCoverImage(meta?.image ?? '');
+          if (meta?.supplier_id) {
+            void fetchSupplierPublicLegal(meta.supplier_id).then((legal) => {
+              if (gen !== loadGenRef.current) return;
+              setOperatorName(legal?.display_name?.trim() || legal?.company_legal_name?.trim() || '');
+            });
+          }
           setListingTitle(
             displayListingTitleFromPurchase(
               row.purchase_snapshot,
@@ -513,27 +524,45 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
       setEmailNotice('idle');
       return;
     }
+    const client = supabase;
+    const bookingId = booking.id;
     let cancelled = false;
-    setEmailNotice('pending');
-    void supabase
-      .rpc('traveler_confirmation_email_status', { p_booking_id: booking.id })
-      .then(({ data, error: rpcError }) => {
-        if (cancelled) return;
-        if (rpcError) {
+    let attempts = 0;
+    setEmailNotice('idle');
+    const readStatus = () => {
+      void client
+        .rpc('traveler_confirmation_email_status', { p_booking_id: bookingId })
+        .then(({ data, error: rpcError }) => {
+          if (cancelled) return;
+          if (rpcError) {
+            setEmailNotice('unknown');
+            return;
+          }
+          const status = typeof data === 'string' ? data : '';
+          if (status === 'sent' || status === 'skipped') {
+            setEmailNotice('sent');
+            return;
+          }
+          if (status === 'failed') {
+            setEmailNotice('failed');
+            return;
+          }
+          attempts += 1;
+          if (attempts < 6) {
+            setEmailNotice('pending');
+            window.setTimeout(readStatus, 2000);
+            return;
+          }
           setEmailNotice('unknown');
-          return;
-        }
-        const status = typeof data === 'string' ? data : '';
-        if (status === 'sent' || status === 'skipped') setEmailNotice('sent');
-        else if (status === 'failed') setEmailNotice('failed');
-        else setEmailNotice('pending');
-      });
+        });
+    };
+    readStatus();
     return () => {
       cancelled = true;
     };
   }, [booking?.id, paidActive]);
 
-  const startHm = formatTripDepartureWithTimezone(
+  const startHm = formatTravelerDepartureClock(
     displayStartTimeFromPurchase(
       booking?.purchase_snapshot,
       booking?.start_time ? pgTimeToHm(booking.start_time) : ''
@@ -671,17 +700,19 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
         : 'neutral';
 
   const publicRef = travelerPublicBookingReference(booking?.public_reference);
-  const arrival = booking
-    ? confirmationArrival({
-        fulfillment: displayFulfillmentFromPurchase(booking.purchase_snapshot),
-        meetingPoint,
+  const pickupView = booking
+    ? travelerPickupPresentation({
+        purchaseSnapshot: booking.purchase_snapshot,
         specialRequests: booking.special_requests,
-        pickupTime: booking.pickup_time ? pgTimeToHm(booking.pickup_time) : '',
-        travelerPickupAddress: travelerPickupAddressFromRecord({
-          snapshot: booking.purchase_snapshot,
-          specialRequests: booking.special_requests,
-        }),
+        meetingPoint,
       })
+    : null;
+  const arrival = pickupView
+    ? {
+        label: pickupView.heading,
+        value: pickupView.value || null,
+        time: booking?.pickup_time ? pgTimeToHm(booking.pickup_time) : null,
+      }
     : null;
   const logistics = readOptionLogistics(booking?.purchase_snapshot);
   const logisticsLines = optionLogisticsLines({
@@ -769,11 +800,6 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
       : '')
   ).trim();
   const explorePage = isRentalBooking ? 'rentals' : stayCheckOut ? 'stays' : 'packages';
-  const participantsLabel = isRentalBooking
-    ? null
-    : stayCheckOut
-      ? 'Guests'
-      : 'Participants';
   const participantsValue = booking
     ? formatBookingParticipantsLabel(booking, participantCategories)
     : '—';
@@ -781,39 +807,60 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
     ? [rentalPickupParts?.label, rentalReturnParts ? `→ ${rentalReturnParts.label}` : null]
         .filter(Boolean)
         .join(' ')
-    : dateLabel;
+    : [dateLabel, startHm].filter(Boolean).join(' · ');
+  const calendarEligible = booking ? bookingCalendarEligible(booking) : false;
+  const departurePassed = Boolean(
+    booking?.booking_date &&
+      scheduleTodayIsoForBooking(booking) &&
+      booking.booking_date < scheduleTodayIsoForBooking(booking)
+  );
+  const nextSteps =
+    booking && paidActive
+      ? bookingConfirmationNextSteps({
+          purchaseSnapshot: booking.purchase_snapshot,
+          specialRequests: booking.special_requests,
+          meetingPoint,
+          pickupTime: booking.pickup_time ? pgTimeToHm(booking.pickup_time) : '',
+          departureLabel: summaryDateLine,
+          departurePassed,
+        })
+      : [];
+  const openVoucher = () => {
+    if (!booking?.id) return;
+    window.history.pushState({}, '', `/booking-voucher?booking=${encodeURIComponent(booking.id)}`);
+    onNavigate('booking-voucher');
+  };
   const summaryQtyLine = isRentalBooking
     ? rentalQtyLabel
     : stayCheckOut
       ? participantsValue
       : participantsValue;
-  const pickupDeferred =
-    !isRentalBooking &&
-    !stayCheckOut &&
-    Boolean(purchaseSnap?.travelerPickupDeferred) &&
-    !(arrival?.value ?? '').trim();
+  const pickupDeferred = !isRentalBooking && !stayCheckOut && pickupView?.kind === 'deferred';
   const locationAddress = isRentalBooking
     ? (rentalSnap?.pickupAddress ?? '').trim()
     : stayCheckOut
       ? (meetingPoint || '').trim()
-      : pickupDeferred
-        ? 'Pickup location to be confirmed.'
-        : (arrival?.value ?? '').trim();
-  const locationDirectionsHref = locationAddress && !pickupDeferred
-    ? confirmationMapHref(
-        locationAddress,
-        isRentalBooking
-          ? typeof rentalSnap?.pickupLat === 'number'
-            ? rentalSnap.pickupLat
-            : null
-          : pickupMapLat,
-        isRentalBooking
-          ? typeof rentalSnap?.pickupLng === 'number'
-            ? rentalSnap.pickupLng
-            : null
-          : pickupMapLng
-      )
-    : null;
+      : (pickupView?.value ?? '').trim();
+  const locationDirectionsHref =
+    locationAddress && (isRentalBooking || stayCheckOut || pickupView?.directionsQuery)
+      ? confirmationMapHref(
+          pickupView?.directionsQuery || locationAddress,
+          isRentalBooking
+            ? typeof rentalSnap?.pickupLat === 'number'
+              ? rentalSnap.pickupLat
+              : null
+            : pickupView?.kind === 'verified_pickup'
+              ? pickupMapLat
+              : null,
+          isRentalBooking
+            ? typeof rentalSnap?.pickupLng === 'number'
+              ? rentalSnap.pickupLng
+              : null
+            : pickupView?.kind === 'verified_pickup'
+              ? pickupMapLng
+              : null
+        )
+      : null;
   const hasEmbeddedPickupMap =
     isRentalBooking &&
     typeof rentalSnap?.pickupLat === 'number' &&
@@ -827,7 +874,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
   const hasTourPickupMap =
     !isRentalBooking &&
     !stayCheckOut &&
-    !pickupDeferred &&
+    pickupView?.kind === 'verified_pickup' &&
     pickupMapLat != null &&
     pickupMapLng != null;
   const locationInstructions = [
@@ -921,26 +968,29 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
               }`}
             >
               {paidActive ? (
-                <div className="flex items-start gap-2.5">
+                <div className="flex items-start gap-3">
                   <span
-                    className={`mt-0.5 inline-flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm ${
+                    className={`mt-0.5 inline-flex h-12 w-12 shrink-0 items-center justify-center rounded-full bg-emerald-600 text-white shadow-sm ${
                       celebrateSuccess ? 'tv-confirm-success-icon--animate' : ''
                     }`}
                   >
-                    <CheckCircle className="h-4 w-4" aria-hidden />
+                    <CheckCircle className="h-7 w-7" aria-hidden />
                   </span>
                   <div className="min-w-0 flex-1">
-                    <h1 className="font-sans text-xl font-bold tracking-tight text-ink sm:text-2xl">
-                      Booking confirmed!
+                    <h1 className="font-display text-3xl tracking-tight text-ink sm:text-4xl">
+                      Booking confirmed
                     </h1>
-                    <p className="mt-0.5 text-[13px] text-ink-muted">Your adventure is booked.</p>
+                    <p className="mt-1 max-w-xl text-[15px] leading-relaxed text-ink">
+                      You’re booked. Keep this reference for the experience.
+                    </p>
                     {emailLine ? (
                       <p className="mt-1 max-w-xl text-[13px] leading-snug text-ink-muted break-words [overflow-wrap:anywhere]">
                         {emailLine}
                       </p>
                     ) : null}
-                    <div className="mt-2 flex flex-wrap items-center gap-2">
-                      <StatusChip tone="good">Paid · Confirmed</StatusChip>
+                    <div className="mt-3 flex flex-wrap items-center gap-2">
+                      <StatusChip tone="good">Confirmed</StatusChip>
+                      <StatusChip tone={toneForPaymentLabel(payLabel)}>{customerPaymentStatusLabel(payLabel)}</StatusChip>
                       {showStripeTestAmountBadge(booking.checkout_session_id) ? (
                         <span className="text-[11px] font-semibold uppercase tracking-wide text-amber-800">
                           {TRAVELER_TEST_MODE_LABEL}
@@ -988,7 +1038,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                   <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
                     Booking reference
                   </p>
-                  <p className="mt-0.5 font-mono text-base font-bold tracking-wide text-ink break-all sm:text-lg">
+                  <p className="mt-0.5 font-mono text-2xl font-bold tracking-wide text-ink break-all">
                     {publicRef ?? 'Reference pending'}
                   </p>
                   {(booking.guest_name ?? '').trim() ? (
@@ -1011,12 +1061,12 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                   {/* Phase 1674: printable receipt beside Copy for offline voucher use. */}
                   <button
                     type="button"
-                    onClick={() => window.print()}
+                    onClick={openVoucher}
                     className="tv-btn-ghost text-sm print:hidden"
-                    aria-label="Print booking confirmation"
+                    aria-label="Open booking voucher"
                   >
                     <Printer className="w-4 h-4" aria-hidden />
-                    Print
+                    Voucher
                   </button>
                 </div>
               </div>
@@ -1024,22 +1074,25 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
 
             <div className={CHECKOUT_TWO_COL}>
               <div className="tv-checkout-panel min-w-0 space-y-0 p-4 sm:p-5">
-              <div className="flex flex-col gap-3 border-b border-black/[0.08] pb-3.5 sm:flex-row sm:items-center">
+              <div className="flex flex-col gap-3 border-b border-black/[0.08] pb-3.5">
                 {coverImage ? (
                   <img
                     src={coverImage}
                     alt=""
-                    className="h-28 w-full shrink-0 rounded-lg object-cover ring-1 ring-black/[0.06] sm:h-24 sm:w-36"
+                    className="h-52 w-full rounded-xl object-cover ring-1 ring-black/[0.06] sm:h-64"
                   />
                 ) : (
-                  <div className="flex h-28 w-full shrink-0 items-center justify-center rounded-lg bg-black/[0.04] ring-1 ring-black/[0.06] sm:h-24 sm:w-36">
+                  <div className="flex h-52 w-full items-center justify-center rounded-xl bg-black/[0.04] ring-1 ring-black/[0.06] sm:h-64">
                     <Calendar className="h-6 w-6 text-ink-faint" aria-hidden />
                   </div>
                 )}
                 <div className="min-w-0 flex-1">
-                  <h2 className="font-sans text-[15px] font-bold leading-snug tracking-tight text-ink break-words [overflow-wrap:anywhere] sm:text-base">
+                  <h2 className="font-sans text-lg font-bold leading-snug tracking-tight text-ink break-words [overflow-wrap:anywhere] sm:text-xl">
                     {listingTitle || (stayCheckOut ? 'Your stay' : isRentalBooking ? 'Your rental' : 'Your experience')}
                   </h2>
+                  {operatorName ? (
+                    <p className="mt-0.5 text-[13px] text-ink-muted">Operated by {operatorName}</p>
+                  ) : null}
                   {(isRentalBooking && rentalSnap?.variantName) || optionLabel ? (
                     <p className="mt-0.5 text-[13px] text-ink-muted break-words [overflow-wrap:anywhere]">
                       {isRentalBooking && rentalSnap?.variantName
@@ -1086,7 +1139,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                     <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-ink-muted" aria-hidden />
                     <div className="min-w-0 flex-1">
                       <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
-                        {pickupDeferred ? 'Pickup location' : 'Location & directions'}
+                        {pickupView?.heading || (pickupDeferred ? 'Pickup location' : 'Location & directions')}
                       </p>
                       {locationAddress ? (
                         <p
@@ -1095,10 +1148,9 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                         >
                           {locationAddress}
                         </p>
-                      ) : arrival && !arrival.value ? (
-                        <p className="mt-0.5 text-[13px] font-semibold text-ink" data-pending="true">
-                          {arrival.label} is not confirmed yet.
-                        </p>
+                      ) : null}
+                      {pickupView?.detail ? (
+                        <p className="mt-1 text-[13px] leading-snug text-ink-muted">{pickupView.detail}</p>
                       ) : null}
                       {locationDirectionsHref ? (
                         <a
@@ -1227,7 +1279,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                         ) : null}
                       </p>
                     </div>
-                    <p className="text-[13px] font-semibold text-ink">{payLabel}</p>
+                    <p className="text-[13px] font-semibold text-ink">{customerPaymentStatusLabel(payLabel)}</p>
                   </div>
                   {Number(booking.refunded_amount ?? 0) > 0 ? (
                     <p className="mt-2 text-[13px] leading-snug text-ink-muted">
@@ -1257,6 +1309,18 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                 </details>
               ) : null}
 
+              {paidActive && nextSteps.length > 0 ? (
+                <div className="border-b border-black/[0.08] py-3">
+                  <p className="text-[11px] font-semibold uppercase tracking-[0.08em] text-ink-faint">
+                    What happens next
+                  </p>
+                  <ul className="mt-2 list-disc space-y-1 pl-4 text-[13px] leading-relaxed text-ink">
+                    {nextSteps.map((step) => (
+                      <li key={step}>{step}</li>
+                    ))}
+                  </ul>
+                </div>
+              ) : (
               <p className="py-3 text-[13px] text-ink-muted">
                 {cancelled
                   ? bookingConfirmationCancelledNextStep(booking)
@@ -1266,6 +1330,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                       : 'Payment is still required. You can finish it from here or from My bookings.'
                     : 'Your booking details and updates are available in My bookings.'}
               </p>
+              )}
               {payNowError ? (
                 <NoticeCallout title="Could not open checkout" tone="danger">
                   {payNowError}
@@ -1289,8 +1354,36 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                   className={needsPay ? 'tv-btn-secondary w-full' : 'tv-btn-primary w-full'}
                 >
                   {/* Phase 1616: primary trip action from this confirmation. */}
-                  View in My bookings
+                  View my booking
                 </button>
+                {calendarEligible ? (
+                  <button
+                    type="button"
+                    className="tv-btn-secondary w-full"
+                    onClick={() =>
+                      downloadBookingIcs({
+                        id: booking.id,
+                        status: booking.status,
+                        payment_status: booking.payment_status,
+                        booking_date: booking.booking_date,
+                        start_time: booking.start_time,
+                        special_requests: booking.special_requests,
+                        purchase_snapshot: booking.purchase_snapshot,
+                        public_reference: publicRef,
+                        title: listingTitle || 'Traverion booking',
+                        meetingPoint,
+                      })
+                    }
+                  >
+                    <CalendarPlus className="h-4 w-4" aria-hidden />
+                    Add to calendar
+                  </button>
+                ) : null}
+                {paidActive || cancelled ? (
+                  <button type="button" className="tv-btn-secondary w-full" onClick={openVoucher}>
+                    Open voucher
+                  </button>
+                ) : null}
                 <button
                   type="button"
                   onClick={() => onNavigate(explorePage)}

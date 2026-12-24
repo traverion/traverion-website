@@ -250,7 +250,7 @@
       ]
     },
     {
-      "source": "/(auth|log-in|login|sign-up|account|bookings|trips|cart|wishlist|saved|set-password|reset-password|booking-confirmed|email-confirmed)",
+      "source": "/(auth|log-in|login|sign-up|account|bookings|trips|cart|wishlist|saved|set-password|reset-password|booking-confirmed|booking-voucher|email-confirmed)",
       "headers": [
         {
           "key": "X-Robots-Tag",

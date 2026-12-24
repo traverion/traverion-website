@@ -78,6 +78,7 @@ import { HERO_IMG } from './lib/heroImages';
 
 const Blog = lazy(() => import('./pages/Blog'));
 const BookingConfirmationPage = lazy(() => import('./pages/BookingConfirmationPage'));
+const BookingVoucherPage = lazy(() => import('./pages/BookingVoucherPage'));
 const CheckoutUiPreview = lazy(() => import('./pages/dev/CheckoutUiPreview'));
 const AccountPage = lazy(() => import('./pages/AccountPage'));
 const WishlistPage = lazy(() => import('./pages/WishlistPage'));
@@ -463,6 +464,7 @@ function App() {
       'bookings': '/bookings',
       'cart': '/cart',
       'booking-confirmed': '/booking-confirmed',
+      'booking-voucher': '/booking-voucher',
       'checkout-ui-preview': '/checkout-ui-preview',
       'blog': '/blog',
       'contact': '/contact',
@@ -497,7 +499,9 @@ function App() {
         : (urlMapping[currentPage] ?? '/');
     if (window.location.pathname !== newUrl) {
       const keepSearch =
-        currentPage === 'checkout-ui-preview' || currentPage === 'booking-confirmed'
+        currentPage === 'checkout-ui-preview' ||
+        currentPage === 'booking-confirmed' ||
+        currentPage === 'booking-voucher'
           ? window.location.search
           : '';
       window.history.replaceState({}, '', `${newUrl}${keepSearch}`);
@@ -600,6 +604,10 @@ function App() {
         title: 'Booking confirmed',
         description: bookingConfirmedMetaDescription(),
       },
+      'booking-voucher': {
+        title: 'Booking voucher',
+        description: 'Printable booking voucher for a reservation on your Traverion account.',
+      },
       blog: { title: 'Stories coming later', description: 'Traverion is not publishing editorial articles yet.' },
       contact: { title: 'Contact', description: 'Get in touch with Traverion.' },
       privacy: { title: 'Privacy Policy', description: 'Traverion privacy policy.' },
@@ -631,6 +639,7 @@ function App() {
       currentPage === 'cart' ||
       currentPage === 'booking' ||
       currentPage === 'booking-confirmed' ||
+      currentPage === 'booking-voucher' ||
       currentPage === 'not-found';
     setRobotsNoIndex(privateTravelerPage);
     if (privateTravelerPage) {
@@ -641,6 +650,7 @@ function App() {
     const pathMap: Record<string, string> = {
       home: '/', packages: '/packages', stays: '/stays', auth: '/auth', 'reset-password': '/set-password', 'email-confirmed': '/email-confirmed', account: '/account', wishlist: '/wishlist', bookings: '/bookings', cart: '/cart',
       'booking-confirmed': '/booking-confirmed',
+      'booking-voucher': '/booking-voucher',
       blog: '/blog', contact: '/contact', privacy: '/privacy', terms: '/terms', cookies: '/cookies',
       about: '/about', sitemap: '/sitemap',
       'legal-notice': '/legal-notice', affiliate: '/affiliate', 'content-creator': '/content-creator',
@@ -1004,6 +1014,8 @@ function App() {
         );
       case 'booking-confirmed':
         return <BookingConfirmationPage onNavigate={handleNavigate} />;
+      case 'booking-voucher':
+        return <BookingVoucherPage onNavigate={handleNavigate} />;
       case 'checkout-ui-preview':
         return import.meta.env.DEV ? <CheckoutUiPreview /> : null;
       case 'contact':
@@ -1114,6 +1126,7 @@ function App() {
 
   const minimalTravelerChrome =
     currentPage === 'booking-confirmed' ||
+    currentPage === 'booking-voucher' ||
     currentPage === 'checkout-ui-preview' ||
     currentPage === 'reset-password' ||
     currentPage === 'auth';

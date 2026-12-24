@@ -20,6 +20,13 @@ describe('tour listing deep links', () => {
   });
 });
 
+describe('booking voucher route', () => {
+  it('opens the dedicated voucher page', () => {
+    expect(parsePathname('/booking-voucher').page).toBe('booking-voucher');
+    expect(parsePathname('/booking-voucher/').page).toBe('booking-voucher');
+  });
+});
+
 describe('rental listing routes', () => {
   const rentalId = 'a1b2c3d4-e5f6-4789-a012-3456789abcde';
 

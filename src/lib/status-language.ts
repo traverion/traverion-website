@@ -17,8 +17,10 @@ export function bookingLifecycleLabel(
   const st = (status ?? '').trim().toLowerCase();
   const pay = (paymentStatus ?? '').trim().toLowerCase();
   if (st === 'cancelled') return 'Cancelled';
-  if (pay === 'refunded') return 'Cancelled';
-  if (st === 'confirmed' && (pay === 'paid' || pay === 'complete' || pay === 'succeeded')) return 'Confirmed';
+  // Compensation refunds keep the reservation confirmed. Payment status is shown separately.
+  if (st === 'confirmed' && (pay === 'paid' || pay === 'complete' || pay === 'succeeded' || pay === 'refunded')) {
+    return 'Confirmed';
+  }
   if (pay === 'failed') return 'Payment failed';
   if (
     pay === 'authorized' ||

@@ -1963,6 +1963,32 @@ export async function fetchMyBookingByCheckoutSessionId(
   throw new Error(lastError ?? 'Could not load booking');
 }
 
+/** Fetch one booking owned by the signed-in traveler. RLS hides every other row. */
+export async function fetchMyBookingById(bookingId: string): Promise<BookingWithPaymentRow | null> {
+  if (!supabase) return null;
+  const id = bookingId.trim();
+  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const columnTiers = [
+    BOOKING_PAYMENT_COLUMNS,
+    BOOKING_PAYMENT_COLUMNS_NO_SNAPSHOT,
+    BOOKING_PAYMENT_COLUMNS_NO_HOLD,
+    BOOKING_PAYMENT_COLUMNS_NO_BREAKDOWN,
+    BOOKING_PAYMENT_COLUMNS_NO_HOLD_NO_BREAKDOWN,
+    BOOKING_PAYMENT_COLUMNS_LEGACY,
+  ];
+  let lastError: string | null = null;
+  for (const columns of columnTiers) {
+    const { data, error } = await supabase.from('bookings').select(columns).eq('id', id).maybeSingle();
+    if (!error) {
+      const row = (data ?? null) as BookingWithPaymentRow | null;
+      return row ? redactUnpaidStayCheckInAddress(row) : null;
+    }
+    lastError = error.message;
+    if (!isLikelyMissingColumnError(error.message)) break;
+  }
+  throw new Error(lastError ?? 'Could not load booking');
+}
+
 /** Ask the server to promote a paid Stripe Checkout session if the webhook lagged. */
 export async function reconcileCheckoutSession(sessionId: string): Promise<{
   success: boolean;

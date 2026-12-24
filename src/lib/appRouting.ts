@@ -30,6 +30,7 @@ const PATH_TO_PAGE: Record<string, string> = {
   '/bookings': 'bookings',
   '/trips': 'bookings',
   '/booking-confirmed': 'booking-confirmed',
+  '/booking-voucher': 'booking-voucher',
   '/blog': 'blog',
   '/contact': 'contact',
   '/privacy': 'privacy',

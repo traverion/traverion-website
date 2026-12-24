@@ -21,7 +21,7 @@ export default function StatusChip({
 export function toneForPaymentLabel(label: string): Tone {
   const l = label.toLowerCase();
   if (l === 'paid' || l === 'confirmed') return 'good';
-  if (l === 'refunded') return 'info';
+  if (l === 'refunded' || l === 'partially refunded') return 'info';
   if (l === 'refund due' || l === 'refund delayed') return 'warn';
   if (l === 'refund processing') return 'info';
   if (l === 'no refund') return 'neutral';

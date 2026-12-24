@@ -18,6 +18,6 @@ describe('Phase 1823: booking confirmation receipt polish', () => {
     expect(src).toContain('CHECKOUT_TWO_COL');
     expect(src).toContain('tv-confirm-fact');
     expect(src).toContain('font-sans text-2xl font-bold tabular-nums');
-    expect(src).toContain('Booking confirmed!');
+    expect(src).toContain('Booking confirmed');
   });
 });

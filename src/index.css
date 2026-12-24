@@ -17978,11 +17978,16 @@ details:not([open]) > :not(summary) {
 }
 
 @media print {
-  .tv-confirm-no-print {
+  .tv-confirm-no-print,
+  .tv-voucher-toolbar {
     display: none !important;
   }
-  .tv-confirm-shell {
+  .tv-confirm-shell,
+  .tv-voucher {
     box-shadow: none;
+  }
+  .tv-voucher-page {
+    background: #fff !important;
   }
 }
 

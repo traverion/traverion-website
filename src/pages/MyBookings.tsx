@@ -89,7 +89,7 @@ import RentalCollectionMap from '../components/supplier/listing-creation/RentalC
 import { formatRentalQuantityLabel, rentalReturnPoint } from '../lib/rental-presentation';
 import { rentalBookingSimpleStatusLabel } from '../lib/rental-booking-status';
 import { isRentalCategoryId } from '../types/rental';
-import { travelerPickupAddressFromRecord } from '../lib/pickup-area';
+import { travelerPickupPresentation } from '../lib/traveler-pickup-presentation';
 import {
   displayListingTitleFromPurchase,
   displayOptionLabelFromPurchase,
@@ -221,6 +221,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   const [reviewTarget, setReviewTarget] = useState<TravelerReviewTarget | null>(null);
   const [reviewProfileDisplayName, setReviewProfileDisplayName] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<{ title: string; body: string } | null>(null);
+  const [refundWatchId, setRefundWatchId] = useState<string | null>(null);
   // Phase 1677: copy feedback for expanded trip reference.
   const [copiedTripRefId, setCopiedTripRefId] = useState<string | null>(null);
   const loadGenRef = useRef(0);
@@ -274,6 +275,18 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
       freeCancelHours: policy.freeCancelHours,
     });
   }, [getSelfCancelStartHm]);
+
+  useEffect(() => {
+    if (!refundWatchId) return;
+    const row = bookings.find((item) => item.id === refundWatchId);
+    if (!row) return;
+    if (customerRefundPhase(row) !== 'completed') return;
+    setActionSuccess({
+      title: 'Booking cancelled',
+      body: customerRefundExplanation(row) || 'Your refund has been processed.',
+    });
+    setRefundWatchId(null);
+  }, [bookings, refundWatchId]);
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured() || !user?.id) {
@@ -447,6 +460,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
           : TRAVELER_SELF_CANCEL_SUCCESS_NO_REFUND;
       if (!serverUnpaid && serverChoice === 'full_refund' && res.refundExecution?.success) {
         baseBody = pendingBody;
+        setRefundWatchId(b.id);
       } else if (
         !serverUnpaid &&
         serverChoice === 'full_refund' &&
@@ -1080,30 +1094,13 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
               const tripPickupInstructions = tripPickup.pickupInstructions;
               const tripDuration = displayDurationFromPurchase(b.purchase_snapshot, null);
               const tripFulfillment = displayFulfillmentFromPurchase(b.purchase_snapshot);
-              const chosenPickup =
-                tripFulfillment === 'pickup'
-                  ? travelerPickupAddressFromRecord({
-                      snapshot: b.purchase_snapshot,
-                      specialRequests: b.special_requests,
-                    })
-                  : '';
-              const pickupDeferred =
-                tripFulfillment === 'pickup' &&
-                !chosenPickup &&
-                Boolean(
-                  b.purchase_snapshot &&
-                    typeof b.purchase_snapshot === 'object' &&
-                    (b.purchase_snapshot as { travelerPickupDeferred?: unknown }).travelerPickupDeferred === true
-                );
-              const tripPlaceHeading =
-                tripFulfillment === 'pickup'
-                  ? pickupDeferred || chosenPickup
-                    ? 'Pickup location'
-                    : 'Pickup area'
-                  : 'Meeting point';
-              const tripPlaceValue = pickupDeferred
-                ? 'Pickup location to be confirmed.'
-                : chosenPickup || tripMeeting;
+              const pickupView = travelerPickupPresentation({
+                purchaseSnapshot: b.purchase_snapshot,
+                specialRequests: b.special_requests,
+                meetingPoint: tripMeeting,
+              });
+              const tripPlaceHeading = pickupView.heading;
+              const tripPlaceValue = pickupView.value;
               const tripLogistics = optionLogisticsLines({
                 ...readOptionLogistics(b.purchase_snapshot),
                 fulfillment: tripFulfillment,
@@ -1122,7 +1119,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 !b.pickup_time;
               const thumb = ops?.image ?? null;
               const placeLine = (() => {
-                if (pickupDeferred) return 'Pickup location to be confirmed.';
+                if (!isStay && !isRental && pickupView.value) return pickupView.value;
                 if (rentalSnap?.pickupAddress?.trim()) return rentalSnap.pickupAddress.trim();
                 const snapAddr = displayCheckInAddressFromPurchase(
                   b.purchase_snapshot,
@@ -1131,8 +1128,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 if (snapAddr) return snapAddr;
                 return (ops?.city || ops?.destination || '').trim() || null;
               })();
-              const placeLabel = pickupDeferred
-                ? 'Pickup location'
+              const placeLabel = !isStay && !isRental && pickupView.value
+                ? pickupView.heading
                 : rentalSnap?.pickupAddress?.trim()
                 ? 'Collection'
                 : displayCheckInAddressFromPurchase(
@@ -1723,16 +1720,19 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         </dt>
                         <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
                           {tripPlaceValue}
-                          {pickupDeferred ? null : (
+                          {pickupView.detail ? (
+                            <span className="mt-1 block text-sm font-normal text-ink-muted">{pickupView.detail}</span>
+                          ) : null}
+                          {pickupView.directionsQuery ? (
                           <a
-                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(tripPlaceValue)}`}
+                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickupView.directionsQuery)}`}
                             target="_blank"
                             rel="noreferrer"
                             className="mt-1 block text-sm font-semibold text-finland underline-offset-2 hover:underline"
                           >
                             Directions
                           </a>
-                          )}
+                          ) : null}
                         </dd>
                         {tripLogistics.map((line) => (
                           <dd key={line} className="mt-0.5 text-sm text-ink-muted">{line}</dd>
@@ -1829,11 +1829,14 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                           <button
                             type="button"
                             className="tv-btn-ghost text-xs min-h-9 px-2 print:hidden"
-                            aria-label="Print booking details"
-                            onClick={() => window.print()}
+                            aria-label="Open booking voucher"
+                            onClick={() => {
+                              window.history.pushState({}, '', `/booking-voucher?booking=${encodeURIComponent(b.id)}`);
+                              onNavigate('booking-voucher');
+                            }}
                           >
                             <Printer className="w-3.5 h-3.5" aria-hidden />
-                            Print
+                            Voucher
                           </button>
                         </dd>
                       </div>
@@ -1978,7 +1981,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     (b.status === 'pending' || b.status === 'confirmed') &&
                     !isStay &&
                     tripFulfillment === 'pickup' &&
-                    !chosenPickup && (
+                    pickupView.kind !== 'verified_pickup' && (
                     <div className="max-w-lg">
                       <label htmlFor={`stay-${b.id}`} className="block text-xs font-medium text-ink-muted mb-1">
                         Place of stay

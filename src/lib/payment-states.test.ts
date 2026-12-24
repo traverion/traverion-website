@@ -166,6 +166,15 @@ describe('payment states', () => {
     expect(customerRefundPhase(paid)).toBe('none');
     expect(customerRefundExplanation(paid)).toBeNull();
     expect(customerPaymentStatusLabel(travelerPaymentLabel(paid))).toBe('Paid');
+    expect(
+      travelerPaymentLabel({
+        status: 'confirmed',
+        payment_status: 'paid',
+        amount_paid: 29,
+        original_amount_paid: 49,
+        refunded_amount: 20,
+      })
+    ).toBe('Partially refunded');
 
     const due = { status: 'cancelled', payment_status: 'paid', amount_paid: 180, currency: 'EUR' };
     expect(travelerPaymentLabel(due)).toBe('Refund due');

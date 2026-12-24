@@ -95,7 +95,14 @@ export function travelerPaymentLabel(b: MoneyBookingRowWithAutoRefund): string {
   if (cancelled) return 'Cancelled';
   if (pay === 'failed') return 'Payment failed';
   if (pay === 'authorized') return 'Authorized · awaiting host';
-  if (isPaidPaymentStatus(pay)) return 'Paid';
+  if (isPaidPaymentStatus(pay)) {
+    const refunded = Number(b.refunded_amount ?? 0);
+    const net = Number(b.amount_paid ?? 0);
+    if (Number.isFinite(refunded) && refunded > 0 && (!Number.isFinite(net) || net > 0)) {
+      return 'Partially refunded';
+    }
+    return 'Paid';
+  }
   if (pay === 'pending' || b.checkout_session_id) {
     if (pay === 'pending' && unpaidCheckoutSessionIsLive(b)) {
       return 'Checkout hold';
