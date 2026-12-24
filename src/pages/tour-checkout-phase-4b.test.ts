@@ -39,5 +39,7 @@ describe('Phase 4B pickup and payment conversion', () => {
     expect(css).toContain('.tv-checkout-progress__label-compact');
     expect(details).toContain('checkoutRequestedFromUrl');
     expect(details).toContain('incompleteCheckoutSheetRef');
+    expect(details).toContain('listingHasActiveCheckoutFlag');
+    expect(details).toContain('Incomplete checkout');
   });
 });

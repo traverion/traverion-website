@@ -112,7 +112,10 @@ import { tourStickyBookCtaLabel } from '../lib/tour-sticky-cta';
 import { tourQuoteFailureFocusTarget } from '../lib/tour-quote-failure-focus';
 import { saveTravelerCart } from '../lib/travelerCart';
 import { rememberAccountCart } from '../data/supabase-cart';
-import { scrubListingBookingSelectionFromLocation } from '../lib/listing-booking-fresh';
+import {
+  listingHasActiveCheckoutFlag,
+  scrubListingBookingSelectionFromLocation,
+} from '../lib/listing-booking-fresh';
 import { readTourSearchBookingIntent } from '../lib/tour-search-booking-intent';
 import {
   tourBrowseFromPriceLabel,
@@ -1550,7 +1553,10 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     setGuests(intent.guests ?? 1);
     inheritedGuestsRef.current = intent.guests;
     setBookingCardError(null);
-    setBookingSheetOpen(false);
+    const incompleteCheckout = listingHasActiveCheckoutFlag(window.location.search);
+    setBookingSheetOpen(
+      incompleteCheckout && typeof window !== 'undefined' && window.innerWidth < 1024
+    );
     setCalendarOpen(false);
   }, [tour, checkoutFromUrl]);
 
@@ -1578,6 +1584,9 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
 
   useEffect(() => {
     if (!tour || checkoutFromUrl) return;
+    // Incomplete checkout (`book=1` without a restorable date/option) must keep
+    // the flag so compact viewports can reopen booking selection.
+    if (listingHasActiveCheckoutFlag(window.location.search)) return;
     const href = tourListingPath(tour.id);
     commitLocation(href, 'replace');
   }, [tour?.id, checkoutFromUrl, commitLocation]);
