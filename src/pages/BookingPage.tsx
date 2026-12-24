@@ -254,6 +254,8 @@ export default function BookingPage({
   const partyBounds = useMemo(() => getPartySizeBounds(tour), [tour]);
 
   const hydratedRef = useRef(false);
+  const checkoutSessionHydratedRef = useRef(false);
+  const checkoutSessionTourIdRef = useRef(tour.id);
   const profileHydratedRef = useRef(false);
   const bookingModalRef = useRef<HTMLDivElement>(null);
   const currency = normalizeCurrency(tour.price?.currency);
@@ -774,6 +776,14 @@ export default function BookingPage({
     hydratedRef.current = false;
     const bounds = getPartySizeBounds(tour);
     const startOnReview = presentation === 'modal' || Boolean(selectedVariant);
+    if (checkoutSessionTourIdRef.current !== tour.id) {
+      checkoutSessionTourIdRef.current = tour.id;
+      checkoutSessionHydratedRef.current = false;
+    }
+    const resumeBookingEdit =
+      checkoutSessionHydratedRef.current &&
+      presentation !== 'modal' &&
+      initialCheckoutStep === 'review';
     if (startOnReview) {
       profileHydratedRef.current = false;
       const draft = loadBookingDraft(tour.id);
@@ -810,21 +820,24 @@ export default function BookingPage({
         initialCheckoutStep ?? (fromDraft ? (draft!.step as TourCheckoutFlowStep) : 'contact'),
         Boolean(user)
       );
-      setBookingEditOpen(false);
+      setBookingEditOpen(resumeBookingEdit);
       setSpecialRequestsOpen(Boolean(fromDraft && draft?.specialRequests?.trim()));
       setSelectedStartTime((initialStartTime ?? '').trim());
       setStep(
-        shouldOpenCheckoutOnContact({
-          urlStep: restoredStep,
-          hasVariant: Boolean(selectedVariant),
-          date: nextDate,
-          bookingEditOpen: false,
-        })
-          ? 'contact'
-          : restoredStep
+        resumeBookingEdit
+          ? 'review'
+          : shouldOpenCheckoutOnContact({
+                urlStep: restoredStep,
+                hasVariant: Boolean(selectedVariant),
+                date: nextDate,
+                bookingEditOpen: false,
+              })
+            ? 'contact'
+            : restoredStep
       );
       setError(null);
       hydratedRef.current = true;
+      checkoutSessionHydratedRef.current = true;
       return;
     }
     profileHydratedRef.current = false;
@@ -858,6 +871,7 @@ export default function BookingPage({
       setStep('date-guests');
     }
     hydratedRef.current = true;
+    checkoutSessionHydratedRef.current = true;
     // eslint-disable-next-line react-hooks/exhaustive-deps -- user is read once for initial email/draft sanitize
   }, [tour.id, initialDate, initialGuests, presentation, selectedVariant?.id]);
 
