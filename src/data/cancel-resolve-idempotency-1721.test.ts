@@ -11,8 +11,8 @@ describe('Phase 1721: cancel Accept/Decline notify per request id', () => {
   });
 
   it('MyBookings passes req.id as requestId', () => {
-    const src = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
+    const src = readFileSync(resolve(__dirname, '../pages/TravelerBookingDetailPage.tsx'), 'utf8');
     expect(src).toContain('Phase 1721');
-    expect(src).toContain('requestId: req.id');
+    expect(src).toContain('requestId: openCancel.id');
   });
 });

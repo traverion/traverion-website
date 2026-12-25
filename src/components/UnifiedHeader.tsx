@@ -308,7 +308,7 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                   type="button"
                   className="lux-flat relative hidden h-10 w-10 items-center justify-center rounded-full text-ink transition-colors duration-150 hover:bg-black/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-finland lg:inline-flex"
                   aria-label={hasUnreadBookings ? 'My bookings, unread updates' : 'My bookings'}
-                  aria-current={currentPage === 'bookings' ? 'page' : undefined}
+                  aria-current={currentPage === 'bookings' || currentPage === 'booking-detail' ? 'page' : undefined}
                   onPointerEnter={prefetchMyBookingsPage}
                   onClick={openBookings}
                 >
@@ -416,10 +416,10 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                         <button
                           type="button"
                           onClick={openBookings}
-                          aria-current={currentPage === 'bookings' ? 'page' : undefined}
+                          aria-current={currentPage === 'bookings' || currentPage === 'booking-detail' ? 'page' : undefined}
                           aria-label={hasUnreadBookings ? 'My bookings, unread updates' : 'My bookings'}
                           className={`lux-flat tv-profile-menu__item justify-between${
-                            currentPage === 'bookings' ? ' is-active' : ''
+                            currentPage === 'bookings' || currentPage === 'booking-detail' ? ' is-active' : ''
                           }`}
                         >
                           <span className="inline-flex items-center gap-2.5">
@@ -707,10 +707,10 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                     <button
                       type="button"
                       onClick={openBookings}
-                      aria-current={currentPage === 'bookings' ? 'page' : undefined}
+                      aria-current={currentPage === 'bookings' || currentPage === 'booking-detail' ? 'page' : undefined}
                       aria-label={hasUnreadBookings ? 'My bookings, unread updates' : 'My bookings'}
                       className={`lux-flat tv-profile-menu__item w-full justify-between ${
-                        currentPage === 'bookings' ? 'is-active' : ''
+                        currentPage === 'bookings' || currentPage === 'booking-detail' ? 'is-active' : ''
                       }`}
                     >
                       <span className="inline-flex items-center gap-2.5">

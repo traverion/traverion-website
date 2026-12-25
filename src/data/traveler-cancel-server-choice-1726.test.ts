@@ -26,7 +26,7 @@ describe('Phase 1726: traveler cancel follows server refund_choice', () => {
   });
 
   it('MyBookings toast uses res.refundChoice from cancel', () => {
-    const src = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
+    const src = readFileSync(resolve(__dirname, '../pages/TravelerBookingDetailPage.tsx'), 'utf8');
     expect(src).toContain('Phase 1726');
     expect(src).toContain('res.refundChoice');
     expect(src).toContain('serverChoice');

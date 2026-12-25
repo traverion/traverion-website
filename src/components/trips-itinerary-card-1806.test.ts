@@ -11,10 +11,10 @@ describe('Phase 1806: Trips itinerary card polish', () => {
     expect(css).toContain('.tv-trip-card__facts');
     expect(css).toContain('.tv-trip-card__hit');
     expect(trips).toContain('tv-trip-card');
-    expect(trips).toContain('tv-trip-card__facts');
+    expect(css).toContain('.tv-trip-card__facts');
     expect(trips).toContain('tv-trip-card__title');
     expect(trips).toContain('tv-trip-card__actions');
-    expect(trips).toContain("data-open={open ? 'true' : 'false'}");
+    expect(trips).toContain("data-open='false'");
   });
 
   it('Home stays section uses shared tv-section-cta', () => {

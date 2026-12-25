@@ -31,7 +31,7 @@ describe('Phase 1859: soft-notification failure honesty', () => {
   });
 
   it('MyBookings surfaces soft warning when note save succeeds with error', () => {
-    const src = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
+    const src = readFileSync(resolve(__dirname, '../pages/TravelerBookingDetailPage.tsx'), 'utf8');
     expect(src).toContain('Phase 1859 / 1794');
     expect(src).toMatch(/if \(res\.success\)[\s\S]*if \(res\.error\)[\s\S]*Place of stay saved/);
     expect(src).not.toMatch(/if \(res\.success\) await load\(\);\s*else setActionError/);

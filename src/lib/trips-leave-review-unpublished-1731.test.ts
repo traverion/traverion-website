@@ -8,8 +8,9 @@ describe('Phase 1731: Leave a review after listing unpublish', () => {
     expect(tripAllowsLeaveReview({ status: 'draft' })).toBe(true);
     expect(tripAllowsLeaveReview({ status: 'published' })).toBe(true);
     const trips = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
-    expect(trips).toContain('Phase 1731');
+    const detail = readFileSync(resolve(__dirname, '../pages/TravelerBookingDetailPage.tsx'), 'utf8');
     expect(trips).toContain('tripAllowsLeaveReview(ops)');
+    expect(detail).toContain('tripAllowsLeaveReview(ops)');
   });
 
   it('TourDetails and StayDetails hydrate review-only PDP via party ops', () => {

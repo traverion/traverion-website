@@ -24,10 +24,12 @@ import { USER_ERROR, userFacingError } from '../lib/userFacingError';
 import { useAuth } from '../contexts/AuthContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { fetchMyBookingByCheckoutSessionId,
+  fetchMyBookingById,
   reconcileCheckoutSession,
   resumePendingBookingCheckout,
   type BookingWithPaymentRow,
 } from '../data/supabase-bookings';
+import { readTravelerBookingIdFromSearch, travelerBookingDetailPath } from '../lib/traveler-booking-route';
 import { fetchListingById, fetchListingOpsByIds, pgTimeToHm } from '../data/supabase-listings';
 import { BRAND_LOGO_SRC } from '../lib/brandAssets';
 import CheckoutPageShell, { CHECKOUT_TWO_COL } from '../components/checkout/CheckoutPageShell';
@@ -145,9 +147,97 @@ interface BookingConfirmationPageProps {
   onNavigate: (page: string) => void;
 }
 
+function BookingIdRecovery({
+  onNavigate,
+  goToBookings,
+  goSignIn,
+}: {
+  onNavigate: (page: string) => void;
+  goToBookings: () => void;
+  goSignIn: () => void;
+}) {
+  const { user, loading: authLoading } = useAuth();
+  const bookingId = typeof window === 'undefined' ? null : readTravelerBookingIdFromSearch(window.location.search);
+  const [status, setStatus] = useState<'idle' | 'checking' | 'missing'>('idle');
+
+  useEffect(() => {
+    if (!bookingId || authLoading) return;
+    if (!user?.id) {
+      setStatus('idle');
+      return;
+    }
+    let cancelled = false;
+    setStatus('checking');
+    void fetchMyBookingById(bookingId)
+      .then((row) => {
+        if (cancelled) return;
+        if (!row) {
+          setStatus('missing');
+          return;
+        }
+        window.history.replaceState({}, '', travelerBookingDetailPath(row.id));
+        onNavigate('booking-detail');
+      })
+      .catch(() => {
+        if (!cancelled) setStatus('missing');
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [authLoading, bookingId, onNavigate, user?.id]);
+
+  const title = !bookingId
+    ? 'No checkout in this link'
+    : !user?.id && !authLoading
+      ? 'Log in to open this booking'
+      : status === 'missing'
+        ? 'This booking is not available for your account'
+        : 'Opening your booking';
+  const body = !bookingId
+    ? 'This page needs the return link from payment. Open My bookings if you already booked.'
+    : !user?.id && !authLoading
+      ? 'Sign in to continue. Booking details stay hidden until ownership is confirmed.'
+      : status === 'missing'
+        ? 'Open My bookings to see the reservations on this account.'
+        : 'Checking that this reservation belongs to your account.';
+
+  return (
+    <div className="min-h-screen flex flex-col items-center justify-center px-6 py-16 bg-paper">
+      <div className="w-full max-w-md tv-card p-4 sm:p-5 text-center">
+        <img src={BRAND_LOGO_SRC} alt="Traverion" className="h-9 w-auto mx-auto mb-6 opacity-90" />
+        <p className="tv-eyebrow mb-2">Booking confirmation</p>
+        <h1 className="font-display text-2xl tracking-tight text-ink">{title}</h1>
+        <p className="text-ink-muted text-sm mt-2 mb-6 leading-relaxed">{body}</p>
+        <div className="flex flex-col gap-2">
+          {bookingId && !user?.id && !authLoading ? (
+            <button type="button" onClick={goSignIn} className="tv-btn-primary w-full">
+              Log in
+            </button>
+          ) : null}
+          <button type="button" onClick={goToBookings} className="tv-btn-primary w-full">
+            <Calendar className="w-4 h-4" aria-hidden />
+            Open My bookings
+          </button>
+          <button type="button" onClick={() => onNavigate('packages')} className="tv-btn-ghost w-full justify-center">
+            Browse tours
+          </button>
+          <button type="button" onClick={() => onNavigate('stays')} className="tv-btn-ghost w-full justify-center">
+            Browse stays
+          </button>
+        </div>
+      </div>
+    </div>
+  );
+}
+
 export default function BookingConfirmationPage({ onNavigate }: BookingConfirmationPageProps) {
   const { user, loading: authLoading } = useAuth();
   const [sessionId] = useState(() => readStoredSessionId());
+  const urlHasCheckoutSession =
+    typeof window !== 'undefined' &&
+    /^cs_(test|live)_/.test(new URLSearchParams(window.location.search).get('session_id')?.trim() ?? '');
+  const urlBookingId =
+    typeof window === 'undefined' ? null : readTravelerBookingIdFromSearch(window.location.search);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -606,33 +696,13 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
     );
   }
 
-  if (!sessionId) {
+  if (!urlHasCheckoutSession && (urlBookingId || !sessionId)) {
     return (
-      <div className="min-h-screen flex flex-col items-center justify-center px-6 py-16 bg-paper">
-        <div className="w-full max-w-md tv-card p-4 sm:p-5 text-center">
-          <img src={BRAND_LOGO_SRC} alt="Traverion" className="h-9 w-auto mx-auto mb-6 opacity-90" />
-          <p className="tv-eyebrow mb-2">Booking confirmation</p>
-          <h1 className="font-display text-2xl tracking-tight text-ink">No checkout in this link</h1>
-          <p className="text-ink-muted text-sm mt-2 mb-6 leading-relaxed">
-            {userFacingError(
-              error,
-              'This page needs the return link from payment. Open My bookings if you already booked.'
-            )}
-          </p>
-          <div className="flex flex-col gap-2">
-            <button type="button" onClick={goToBookings} className="tv-btn-primary w-full">
-              <Calendar className="w-4 h-4" aria-hidden />
-              Open My bookings
-            </button>
-            <button type="button" onClick={() => onNavigate('packages')} className="tv-btn-ghost w-full justify-center">
-              Browse tours
-            </button>
-            <button type="button" onClick={() => onNavigate('stays')} className="tv-btn-ghost w-full justify-center">
-              Browse stays
-            </button>
-          </div>
-        </div>
-      </div>
+      <BookingIdRecovery
+        onNavigate={onNavigate}
+        goToBookings={goToBookings}
+        goSignIn={goSignIn}
+      />
     );
   }
 

@@ -5,7 +5,7 @@ import { describe, expect, it } from 'vitest';
 describe('TravelerReviewComposeDialog multi-step journey', () => {
   it('uses submitReview with bookingId, anonymity, and modal success — not a Trips banner', () => {
     const dialog = readFileSync(resolve(__dirname, 'TravelerReviewComposeDialog.tsx'), 'utf8');
-    const trips = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
+    const trips = `${readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8')}\n${readFileSync(resolve(__dirname, '../pages/TravelerBookingDetailPage.tsx'), 'utf8')}`;
     const css = readFileSync(resolve(__dirname, '../index.css'), 'utf8');
 
     expect(dialog).toContain('submitReview');

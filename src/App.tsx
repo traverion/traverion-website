@@ -32,6 +32,10 @@ import {
   navigateBackOrFallback,
 } from './lib/appRouting';
 import {
+  readTravelerBookingIdFromSearch,
+  travelerBookingDetailPath,
+} from './lib/traveler-booking-route';
+import {
   normalizeLegacyTourUuidQueryParam,
   resolveTourListingIdFromSearch,
 } from './lib/tour-listing-query';
@@ -97,6 +101,7 @@ const AffiliatePage = lazy(() => import('./pages/AffiliatePage'));
 const ContentCreatorPage = lazy(() => import('./pages/ContentCreatorPage'));
 const Packages = lazy(() => import('./pages/Packages'));
 const MyBookings = lazy(() => import('./pages/MyBookings'));
+const TravelerBookingDetailPage = lazy(() => import('./pages/TravelerBookingDetailPage'));
 const CartPage = lazy(() => import('./pages/CartPage'));
 const AuthPage = lazy(() => import('./pages/AuthPage'));
 const TourDetails = lazy(() => import('./pages/TourDetails'));
@@ -140,6 +145,11 @@ function readInitialRoute(): { page: string; destinationSlug: string | null } {
   }
   if (page === 'stays' && stayParam && /^[0-9a-f-]{36}$/i.test(stayParam)) {
     return { page: 'stay-details', destinationSlug };
+  }
+  const legacyBookingId = page === 'bookings' ? readTravelerBookingIdFromSearch(window.location.search) : null;
+  if (legacyBookingId) {
+    window.history.replaceState(window.history.state, '', travelerBookingDetailPath(legacyBookingId));
+    return { page: 'booking-detail', destinationSlug: legacyBookingId };
   }
   return { page, destinationSlug };
 }
@@ -188,8 +198,16 @@ function App() {
     if (!adminHost && page === 'stays' && stayParam && /^[0-9a-f-]{36}$/i.test(stayParam)) {
       page = 'stay-details';
     }
+    let nextDestinationSlug = destinationSlug;
+    const legacyBookingId =
+      !adminHost && page === 'bookings' ? readTravelerBookingIdFromSearch(window.location.search) : null;
+    if (legacyBookingId) {
+      window.history.replaceState(window.history.state, '', travelerBookingDetailPath(legacyBookingId));
+      page = 'booking-detail';
+      nextDestinationSlug = legacyBookingId;
+    }
     setCurrentPage(page);
-    setDestinationSlug(destinationSlug);
+    setDestinationSlug(nextDestinationSlug);
     const keepTourForDeepLink =
       !adminHost &&
       ((page === 'tour-details' && Boolean(tourParam)) ||
@@ -441,6 +459,16 @@ function App() {
       }
       return;
     }
+    if (currentPage === 'booking-detail') {
+      const id =
+        destinationSlug && /^[0-9a-f-]{36}$/i.test(destinationSlug)
+          ? destinationSlug
+          : window.location.pathname.match(/^\/(?:bookings|trips)\/([0-9a-f-]{36})$/i)?.[1];
+      if (id && window.location.pathname.replace(/\/$/, '') !== `/bookings/${id}`) {
+        window.history.replaceState(window.history.state, '', `/bookings/${id}${window.location.hash}`);
+      }
+      return;
+    }
     if (currentPage === 'inventory-reserved') {
       if (window.location.pathname !== '/experiences') {
         window.history.replaceState(window.history.state, '', '/experiences');
@@ -599,6 +627,7 @@ function App() {
       account: { title: 'My account', description: 'Your profile, trips, and saved tours and stays.' },
       wishlist: { title: 'Saved', description: 'Tours and stays you have saved.' },
       bookings: { title: 'My bookings', description: 'View your confirmed tours and stays.' },
+      'booking-detail': { title: 'Booking', description: 'Your Traverion booking details.' },
       cart: { title: 'Cart', description: 'Finish an open checkout. Confirmed trips stay in My bookings.' },
       'booking-confirmed': {
         title: 'Booking confirmed',
@@ -636,6 +665,7 @@ function App() {
       currentPage === 'account' ||
       currentPage === 'wishlist' ||
       currentPage === 'bookings' ||
+      currentPage === 'booking-detail' ||
       currentPage === 'cart' ||
       currentPage === 'booking' ||
       currentPage === 'booking-confirmed' ||
@@ -662,6 +692,8 @@ function App() {
           ? '/rentals'
           : currentPage === 'rental-details'
             ? `/rentals/${destinationSlug || ''}`
+          : currentPage === 'booking-detail'
+            ? `/bookings/${destinationSlug || ''}`
         : currentPage === 'inventory-reserved'
           ? '/experiences'
           : currentPage === 'not-found'
@@ -707,7 +739,16 @@ function App() {
       }
     }
     if (page === 'cart') {
-      setCurrentPage('bookings');
+      if (window.location.pathname !== '/cart') {
+        window.history.pushState({}, '', '/cart');
+      }
+      setCurrentPage('cart');
+      return;
+    }
+    if (page === 'booking-detail') {
+      const id = window.location.pathname.match(/^\/(?:bookings|trips)\/([0-9a-f-]{36})$/i)?.[1] ?? null;
+      if (id) setDestinationSlug(id);
+      setCurrentPage('booking-detail');
       return;
     }
     if (page === 'auth') {
@@ -1008,6 +1049,14 @@ function App() {
       case 'bookings':
         return (
           <MyBookings
+            onNavigate={handleNavigate}
+            onTourSelect={(t) => handleTourSelect(t as TourPackageType)}
+          />
+        );
+      case 'booking-detail':
+        return (
+          <TravelerBookingDetailPage
+            bookingId={destinationSlug}
             onNavigate={handleNavigate}
             onTourSelect={(t) => handleTourSelect(t as TourPackageType)}
           />

@@ -158,7 +158,7 @@ describe('Launch Certification Sprint 01 — cancel / refund honesty (T8 contrac
   });
 
   it('traveler Trips surfaces refund processing and delayed states', () => {
-    const trips = read('src/pages/MyBookings.tsx');
+    const trips = `${read('src/pages/MyBookings.tsx')}\n${read('src/pages/TravelerBookingDetailPage.tsx')}`;
     expect(trips).toContain('customerRefundExplanation');
     expect(trips).toContain('customerRefundPhase');
     expect(trips).toContain('Refund status:');

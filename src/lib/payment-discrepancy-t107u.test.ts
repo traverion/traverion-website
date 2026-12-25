@@ -28,7 +28,8 @@ describe('t107u payment discrepancy repairs', () => {
     const phrase = 'Pickup location to be confirmed.';
     expect(read('src/pages/BookingPage.tsx')).toContain(phrase);
     expect(read('src/pages/BookingConfirmationPage.tsx')).toContain(phrase);
-    expect(read('src/pages/MyBookings.tsx')).toContain(phrase);
+    expect(read('src/lib/traveler-pickup-presentation.ts')).toContain(phrase);
+    expect(read('src/pages/TravelerBookingDetailPage.tsx')).toContain('travelerPickupPresentation');
     expect(read('src/lib/partner-booking-logistics.ts')).toContain(phrase);
     expect(read('src/components/admin/AdminBookingDrawer.tsx')).toContain(phrase);
     expect(read('supabase/functions/notify-customer-booking/index.ts')).toContain(phrase);

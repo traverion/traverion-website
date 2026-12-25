@@ -9,7 +9,7 @@ describe('Phase 4: booking support cases & customer protection', () => {
     resolve(root, 'supabase/migrations/269_booking_support_cases_phase4.sql'),
     'utf8'
   );
-  const trips = readFileSync(resolve(root, 'src/pages/MyBookings.tsx'), 'utf8');
+  const trips = readFileSync(resolve(root, 'src/pages/TravelerBookingDetailPage.tsx'), 'utf8');
   const panel = readFileSync(
     resolve(root, 'src/components/BookingSupportCasePanel.tsx'),
     'utf8'

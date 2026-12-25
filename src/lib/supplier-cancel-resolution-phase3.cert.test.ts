@@ -26,7 +26,7 @@ describe('Phase 3: supplier cancel → customer refund or reschedule', () => {
     resolve(root, 'src/components/SupplierCancelResolutionPanel.tsx'),
     'utf8'
   );
-  const trips = readFileSync(resolve(root, 'src/pages/MyBookings.tsx'), 'utf8');
+  const trips = readFileSync(resolve(root, 'src/pages/TravelerBookingDetailPage.tsx'), 'utf8');
 
   it('migration claims refund, reschedules tours, and processes deadlines', () => {
     expect(mig).toContain('claim_supplier_cancel_refund_choice');

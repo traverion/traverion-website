@@ -24,10 +24,13 @@ describe('Phase 1716: traveler sees host pickup note overrides', () => {
 
   it('Trips and confirmation wire resolvePartnerPickupCopy; pickup copy save notifies', () => {
     const trips = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
+    const detail = readFileSync(resolve(__dirname, '../pages/TravelerBookingDetailPage.tsx'), 'utf8');
     const conf = readFileSync(resolve(__dirname, '../pages/BookingConfirmationPage.tsx'), 'utf8');
     const bookings = readFileSync(resolve(__dirname, '../data/supabase-bookings.ts'), 'utf8');
     expect(trips).toContain('Phase 1716');
     expect(trips).toContain('resolvePartnerPickupCopy');
+    expect(detail).toContain('Phase 1716');
+    expect(detail).toContain('resolvePartnerPickupCopy');
     expect(conf).toContain('Phase 1716');
     expect(conf).toContain('resolvePartnerPickupCopy');
     expect(bookings).toContain('Phase 1716');

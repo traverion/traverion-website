@@ -148,6 +148,13 @@ export function parsePathname(pathname: string, options?: ParsePathnameOptions):
   if (rentalDeepLink) {
     return { page: 'rental-details', destinationSlug: rentalDeepLink[1] };
   }
+  const travelerBookingDetail = /^\/(?:bookings|trips)\/([0-9a-f-]{36})$/i.exec(normalized);
+  if (travelerBookingDetail) {
+    return { page: 'booking-detail', destinationSlug: travelerBookingDetail[1] };
+  }
+  if (/^\/(?:bookings|trips)\/.+/i.test(normalized)) {
+    return { page: 'not-found', destinationSlug: null };
+  }
   const reservedFamily = reservedInventoryFamilyFromPath(normalized);
   if (reservedFamily) {
     return { page: 'inventory-reserved', destinationSlug: reservedFamily };

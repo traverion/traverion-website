@@ -15,7 +15,8 @@ describe('Phase 1705: cancel Accept/Decline notify allowlists', () => {
   });
 
   it('MyBookings still routes Accept/Decline through notifyCancellationResolved', () => {
-    const src = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
+    const list = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
+    const src = `${list}\n${readFileSync(resolve(__dirname, '../pages/TravelerBookingDetailPage.tsx'), 'utf8')}`;
     expect(src).toContain('notifyCancellationResolved');
     expect(src).toContain('respondToCancellationRequest');
   });

@@ -15,7 +15,7 @@ describe('Phase 1773: Pay now resume passes customerName when guest_name empty',
   });
 
   it('MyBookings and Confirmation Pay now supply a fallback name', () => {
-    const trips = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
+    const trips = `${readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8')}\n${readFileSync(resolve(__dirname, '../pages/TravelerBookingDetailPage.tsx'), 'utf8')}`;
     expect(trips).toContain('Phase 1773');
     expect(trips).toContain('customerName');
     expect(trips).toContain('resumePendingBookingCheckout({ bookingId: b.id, customerName })');

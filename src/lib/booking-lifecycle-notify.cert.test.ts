@@ -24,7 +24,7 @@ describe('booking lifecycle notifications', () => {
   });
 
   it('keeps the supplier explanation out of customer reads and mail', () => {
-    const trips = src('src/pages/MyBookings.tsx');
+    const trips = `${src('src/pages/MyBookings.tsx')}\n${src('src/pages/TravelerBookingDetailPage.tsx')}`;
     const client = src('src/data/supabase-booking-ops.ts');
     const customerMail = src('supabase/functions/notify-customer-booking/index.ts');
     const supplierMail = src('supabase/functions/notify-supplier-event/index.ts');

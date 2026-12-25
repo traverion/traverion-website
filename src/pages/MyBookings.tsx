@@ -3,7 +3,7 @@
  * RLS ensures only rows where guest_email = auth user email are returned.
  */
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
-import { LogIn, RefreshCw, CalendarDays, MapPin, ChevronDown, X, Copy, Check, Printer, Star, MoreHorizontal } from 'lucide-react';
+import { LogIn, RefreshCw, CalendarDays, MapPin, X, Star, MoreHorizontal } from 'lucide-react';
 import TravelerReviewComposeDialog, {
   type TravelerReviewTarget,
 } from '../components/TravelerReviewComposeDialog';
@@ -15,31 +15,19 @@ import { useDialogFocus } from '../hooks/useDialogFocus';
 import { SkeletonListItem, SkeletonConsumerPage } from '../components/ui/Skeleton';
 import { useAuth } from '../contexts/AuthContext';
 import { fetchConsumerProfileRow } from '../data/supabase-consumer-profile';
-import { displayReviewGuestName } from '../lib/review-public-identity';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import {
   fetchMyBookings,
   cancelBookingAsCustomer,
-  executeBookingRefund,
-  updateGuestBookingSpecialRequests,
   resumePendingBookingCheckout,
   type BookingRow,
 } from '../data/supabase-bookings';
-import StayRequestActions from '../components/StayRequestActions';
-import SupplierCancelResolutionPanel from '../components/SupplierCancelResolutionPanel';
-import BookingSupportCasePanel from '../components/BookingSupportCasePanel';
-import { isStayRequestAwaitingHost } from '../lib/stay-request-approval';
-import {
-  fetchSupportCasesForBookings,
-  type BookingSupportCaseRow,
-} from '../data/supabase-support-cases';
 import { fetchListingOpsByIds, pgTimeToHm, type ListingOpsMeta } from '../data/supabase-listings';
 import { stayRangeFromBooking, nightsOccupiedByStay } from '../lib/stayOccupancy';
 import {
   stayPaidAdjacentNightCount,
 } from '../lib/booking-confirmation-copy';
 import { formatMoney } from '../lib/money';
-import { travelerBookingMoneyBreakdown } from '../lib/traveler-booking-money';
 import {
   travelerPaymentLabel,
   REFUND_DELAYED_COPY,
@@ -48,7 +36,6 @@ import {
   customerRefundAmountLabel,
   customerRefundExplanation,
   customerRefundPhase,
-  customerRefundStatusTitle,
 } from '../lib/payment-states';
 import { formatBookingParticipantsLabel } from '../lib/participant-mix';
 import { formatBookingDateDisplay } from '../lib/booking-flow';
@@ -56,10 +43,7 @@ import { bookingLifecycleLabel } from '../lib/status-language';
 import {
   travelerSelfCancelRefundChoice,
   travelerSelfCancelDeadlineMs,
-  travelerSelfCancelAvailable,
-  travelerSelfCancelUnavailableMessage,
   travelerSelfCancelStartHm,
-  customerFacingCancellationReason,
   travelerSelfCancelBlock,
   travelerSelfCancelError,
   travelerSelfCancelIsUnpaidCheckout,
@@ -68,13 +52,11 @@ import { resolveStayCancelPolicyFromSnapshot } from '../lib/stay-cancellation-pr
 import { resolveDepartureTimezone } from '../lib/tour-departure-cutoff';
 import { openHostCancelRequestVisible } from '../lib/host-cancel-request-visibility';
 import {
-  messagingComposeBlock,
   fetchCancellationRequestsForBookings,
   notifyCancellationResolved,
   respondToCancellationRequest,
   type CancellationRequestRow,
 } from '../data/supabase-booking-ops';
-import BookingMessageThread from '../components/BookingMessageThread';
 import StatusChip, { toneForPaymentLabel } from '../components/StatusChip';
 import NoticeCallout from '../components/NoticeCallout';
 import {
@@ -85,8 +67,7 @@ import {
   resolvePartnerPickupCopy,
 } from '../lib/pickup-completeness';
 import { parseRentalPurchaseSnapshot } from '../lib/rental-booking-domain';
-import RentalCollectionMap from '../components/supplier/listing-creation/RentalCollectionMap';
-import { formatRentalQuantityLabel, rentalReturnPoint } from '../lib/rental-presentation';
+import { formatRentalQuantityLabel } from '../lib/rental-presentation';
 import { rentalBookingSimpleStatusLabel } from '../lib/rental-booking-status';
 import { isRentalCategoryId } from '../types/rental';
 import { travelerPickupPresentation } from '../lib/traveler-pickup-presentation';
@@ -96,27 +77,13 @@ import {
   displayStartTimeFromPurchase,
   displayDepartureTimezoneFromPurchase,
   formatTravelerDepartureClock,
-  displayDurationFromPurchase,
-  displayCancellationPolicyFromPurchase,
   displayCheckInAddressFromPurchase,
-  displayBookingContactPhoneFromPurchase,
-  displayFulfillmentFromPurchase,
   displayStayCheckInTimeFromPurchase,
-  displayStayCheckOutTimeFromPurchase,
-  displayStayHouseRulesFromPurchase,
-  displayIncludesFromPurchase,
-  displayExcludesFromPurchase,
   type PurchaseSnapshot,
 } from '../lib/purchase-snapshot';
-import { optionLogisticsLines, readOptionLogistics } from '../lib/option-logistics';
-import SavedStayPrice from '../components/booking/SavedStayPrice';
-import { readStayBookingPrice } from '../lib/stay-price';
-import { TRAVERION_STANDARD_CANCELLATION_POLICY } from '../types/listingExtras';
-import { formatBookingContactForDisplay } from '../lib/listing-booking-contact-phone';
 import { decrementAvailabilityBooked } from '../data/supabase-availability';
 import { clearBookingsUnread } from '../lib/customerBookingNotifications';
-import { guestFacingBookingNotes } from '../lib/booking-notes';
-import { bookingMatchesTripView, travelerTripIsLive, travelerBookingNeedsPayNow, travelerTripReferenceLabel, tripAllowsBrowseLiveListing, tripAllowsLeaveReview, travelerActiveCartHold, travelerHoldExpiresAtMs } from '../lib/trip-views';
+import { bookingMatchesTripView, travelerTripIsLive, travelerBookingNeedsPayNow, travelerTripReferenceLabel, tripAllowsLeaveReview, travelerActiveCartHold, travelerHoldExpiresAtMs } from '../lib/trip-views';
 import {
   TRAVELER_TRIP_PAGE_SIZE,
   featuredUpcomingTrip,
@@ -127,6 +94,11 @@ import {
   type TravelerTripSort,
 } from '../lib/traveler-trip-list';
 import { bookingCalendarEligible, downloadBookingIcs } from '../lib/booking-calendar';
+import {
+  readTravelerBookingsListState,
+  saveTravelerBookingsListState,
+  travelerBookingDetailPath,
+} from '../lib/traveler-booking-route';
 import { travelerPublicBookingReference } from '../lib/public-booking-reference';
 import { bookingEligibleForReview } from '../lib/review-eligibility';
 import { partnerBookingNumberMatchesFilterQuery } from '../lib/partner-bookings-search';
@@ -135,12 +107,8 @@ import {
   BOOKING_CONFIRMED_UI_FOLLOWUP_NOTE,
   STRIPE_CHECKOUT_CANCELLED_TOUR_COPY,
   STRIPE_CHECKOUT_CANCELLED_STAY_COPY,
-  TRAVELER_CANCELLATION_RESPONSE_DELIVERY_NOTE,
   TRAVELER_SELF_CANCEL_DELIVERY_NOTE,
   TRAVELER_SELF_CANCEL_FULL_REFUND_POLICY,
-  TRAVELER_ACCEPT_HOST_CANCEL_REFUND_POLICY,
-  TRAVELER_PICKUP_PENDING_UI_NOTE,
-  TRAVELER_SELF_CANCEL_CTA,
   TRAVELER_SELF_CANCEL_SUCCESS_REFUND_DUE,
   TRAVELER_SELF_CANCEL_SUCCESS_NO_REFUND,
   TRAVELER_CANCEL_UNPAID_CHECKOUT_CTA,
@@ -148,40 +116,13 @@ import {
   TRAVELER_CANCEL_UNPAID_CHECKOUT_POLICY,
   TRAVELER_ACCEPT_CANCEL_SUCCESS,
   TRAVELER_DECLINE_CANCEL_SUCCESS,
-  TRAVELER_HOLD_EXPIRED_PAY_NOW_NOTE,
   readStripeCheckoutReturnBanner,
 } from '../lib/booking-confirmation-copy';
-import {
-  showStripeTestAmountBadge,
-  STRIPE_TEST_AMOUNT_BADGE,
-  travelerPayNowCtaLabel,
-} from '../lib/traveler-env-presentation';
+import { travelerPayNowCtaLabel } from '../lib/traveler-env-presentation';
 
 interface MyBookingsProps {
   onNavigate: (page: string) => void;
   onTourSelect?: (tour: { id: string; listingExtras?: { inventoryFamily?: 'tour' | 'stay' } }) => void;
-}
-
-function extractPlaceOfStay(notes: string | null | undefined): string {
-  const text = (notes ?? '').trim();
-  if (!text) return '';
-  const line = text
-    .split(/\n+/)
-    .map((l) => l.trim())
-    .find((l) => /^place of stay:/i.test(l));
-  return line ? line.replace(/^place of stay:/i, '').trim() : '';
-}
-
-function mergePlaceOfStayIntoNotes(notes: string | null | undefined, place: string): string {
-  const raw = (notes ?? '').trim();
-  const kept = raw
-    .split(/\n+/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0)
-    .filter((l) => !/^place of stay:/i.test(l));
-  const normalized = place.trim();
-  if (normalized) kept.unshift(`Place of stay: ${normalized}`);
-  return kept.join('\n');
 }
 
 const TRIPS_HEADING_ID = 'trips-heading';
@@ -191,16 +132,13 @@ function tripsTabId(view: 'upcoming' | 'past' | 'cancelled'): string {
   return `trips-tab-${view}`;
 }
 
-export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps) {
+export default function MyBookings({ onNavigate }: MyBookingsProps) {
   const { user, loading: authLoading } = useAuth();
   const [bookings, setBookings] = useState<BookingRow[]>([]);
   const [titles, setTitles] = useState<Record<string, string>>({});
   const [listingOps, setListingOps] = useState<Record<string, ListingOpsMeta>>({});
   const [cancelRequests, setCancelRequests] = useState<Record<string, CancellationRequestRow>>({});
   const [cancelRequestsError, setCancelRequestsError] = useState<string | null>(null);
-  const [supportCasesByBooking, setSupportCasesByBooking] = useState<
-    Record<string, BookingSupportCaseRow[]>
-  >({});
   const [respondingId, setRespondingId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -211,32 +149,23 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   const cancelSheetRef = useRef<HTMLDivElement>(null);
   const closeCancelConfirm = useCallback(() => setCancelConfirm(null), []);
   useDialogFocus(cancelConfirm !== null, cancelSheetRef, closeCancelConfirm);
-  const [stayDrafts, setStayDrafts] = useState<Record<string, string>>({});
-  const [staySavingId, setStaySavingId] = useState<string | null>(null);
   const [paymentBanner, setPaymentBanner] = useState<'success' | 'cancelled' | null>(() =>
     typeof window === 'undefined' ? null : readStripeCheckoutReturnBanner(window.location.search)
   );
-  const [tripView, setTripView] = useState<'upcoming' | 'past' | 'cancelled'>('upcoming');
-  const [tripSearchQuery, setTripSearchQuery] = useState('');
-  const [tripSort, setTripSort] = useState<TravelerTripSort>('departure');
-  const [tripPageSize, setTripPageSize] = useState(TRAVELER_TRIP_PAGE_SIZE);
+  const restoredList = typeof window === 'undefined' ? null : readTravelerBookingsListState();
+  const [tripView, setTripView] = useState<'upcoming' | 'past' | 'cancelled'>(
+    restoredList?.tripView ?? 'upcoming'
+  );
+  const [tripSearchQuery, setTripSearchQuery] = useState(restoredList?.search ?? '');
+  const [tripSort, setTripSort] = useState<TravelerTripSort>(restoredList?.sort ?? 'departure');
+  const [tripPageSize, setTripPageSize] = useState(restoredList?.pageSize ?? TRAVELER_TRIP_PAGE_SIZE);
+  const [showAllHolds, setShowAllHolds] = useState(false);
   const [actionMenuId, setActionMenuId] = useState<string | null>(null);
-  const [openTripId, setOpenTripId] = useState<string | null>(null);
-  const [tripDetailTab, setTripDetailTab] = useState<'overview' | 'details' | 'messages'>('overview');
-  const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
   const [reviewedListingIds, setReviewedListingIds] = useState<Set<string>>(new Set());
-  const [myReviewsByListing, setMyReviewsByListing] = useState<
-    Record<
-      string,
-      { rating: number; comment: string; guest_name: string; is_anonymous: boolean }
-    >
-  >({});
   const [reviewTarget, setReviewTarget] = useState<TravelerReviewTarget | null>(null);
   const [reviewProfileDisplayName, setReviewProfileDisplayName] = useState<string | null>(null);
   const [actionSuccess, setActionSuccess] = useState<{ title: string; body: string } | null>(null);
   const [refundWatchId, setRefundWatchId] = useState<string | null>(null);
-  // Phase 1677: copy feedback for expanded trip reference.
-  const [copiedTripRefId, setCopiedTripRefId] = useState<string | null>(null);
   const loadGenRef = useRef(0);
   const tripsUserIdRef = useRef<string | null>(null);
 
@@ -269,18 +198,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
     const snapTz = displayDepartureTimezoneFromPurchase(b.purchase_snapshot);
     const policy = resolveStayCancelPolicyFromSnapshot(b.purchase_snapshot);
     return travelerSelfCancelRefundChoice({
-      bookingDate: b.booking_date,
-      startTimeHm: getSelfCancelStartHm(b),
-      departureTimezone: snapTz,
-      paymentStatus: b.payment_status,
-      freeCancelHours: policy.freeCancelHours,
-    });
-  }, [getSelfCancelStartHm]);
-
-  const getSelfCancelAvailable = useCallback((b: BookingRow): boolean => {
-    const snapTz = displayDepartureTimezoneFromPurchase(b.purchase_snapshot);
-    const policy = resolveStayCancelPolicyFromSnapshot(b.purchase_snapshot);
-    return travelerSelfCancelAvailable({
       bookingDate: b.booking_date,
       startTimeHm: getSelfCancelStartHm(b),
       departureTimezone: snapTz,
@@ -339,14 +256,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
         // Keep prior open-cancel map — infrastructure failure must not hide Accept/Decline.
         setCancelRequestsError(userFacingError(cancelErr, USER_ERROR.trips));
       }
-      try {
-        const cases = await fetchSupportCasesForBookings(list.map((b) => b.id));
-        if (gen !== loadGenRef.current) return;
-        setSupportCasesByBooking(cases);
-      } catch {
-        if (gen !== loadGenRef.current) return;
-        // Keep prior cases — support UI is additive.
-      }
       if (supabase && user?.id) {
         const { data: reviewed, error: reviewErr } = await supabase
           .from('reviews')
@@ -367,7 +276,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
               is_anonymous: Boolean((row as { is_anonymous?: boolean | null }).is_anonymous),
             };
           }
-          setMyReviewsByListing(byListing);
           setReviewedListingIds(new Set(Object.keys(byListing)));
         }
       }
@@ -397,46 +305,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
       cancelled = true;
     };
   }, [user?.id]);
-
-  useEffect(() => {
-    setStayDrafts((prev) => {
-      const next: Record<string, string> = {};
-      for (const b of bookings) {
-        // Keep in-progress edits; seed only new booking ids from saved notes.
-        if (Object.prototype.hasOwnProperty.call(prev, b.id)) {
-          next[b.id] = prev[b.id]!;
-        } else {
-          next[b.id] = extractPlaceOfStay(b.special_requests);
-        }
-      }
-      return next;
-    });
-  }, [bookings]);
-
-  const handleSaveStay = useCallback(
-    async (b: BookingRow) => {
-      setActionError(null);
-      const place = (stayDrafts[b.id] ?? '').trim();
-      const nextNotes = mergePlaceOfStayIntoNotes(b.special_requests, place);
-      if (nextNotes.trim() === (b.special_requests ?? '').trim()) {
-        return;
-      }
-      setStaySavingId(b.id);
-      setActionSuccess(null);
-      const res = await updateGuestBookingSpecialRequests(b.id, nextNotes);
-      setStaySavingId(null);
-      // Phase 1859 / 1794: success:true may still carry a soft secondary warning (thread/email).
-      if (res.success) {
-        await load();
-        if (res.error) {
-          setActionSuccess({ title: 'Place of stay saved', body: res.error });
-        }
-      } else {
-        setActionError(userFacingError(res.error, 'Could not save place of stay.'));
-      }
-    },
-    [stayDrafts, load]
-  );
 
   const handleCancelBooking = useCallback(async (b: BookingRow) => {
     setCancellingId(b.id);
@@ -576,6 +444,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
       return;
     }
     if (tripsUserIdRef.current !== user.id) {
+      const switchingAccount = tripsUserIdRef.current != null;
       tripsUserIdRef.current = user.id;
       loadGenRef.current += 1;
       setBookings([]);
@@ -584,11 +453,10 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
       setCancelRequests({});
       setCancelRequestsError(null);
       setLoadError(null);
-      setOpenTripId(null);
       setActionError(null);
       setActionSuccess(null);
       setCancelConfirm(null);
-      setTripSearchQuery('');
+      if (switchingAccount) setTripSearchQuery('');
     }
   }, [user?.id]);
 
@@ -604,39 +472,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   useEffect(() => {
     if (user?.id) clearBookingsUnread(user.id);
   }, [user?.id]);
-
-  useEffect(() => {
-    if (typeof window === 'undefined') return;
-    const read = () => {
-      const id = new URLSearchParams(window.location.search).get('booking')?.trim() || null;
-      setOpenTripId(id);
-      if (id) setTripDetailTab('overview');
-    };
-    read();
-    window.addEventListener('popstate', read);
-    return () => window.removeEventListener('popstate', read);
-  }, []);
-
-  useEffect(() => {
-    if (!openTripId || bookings.length === 0) return;
-    const b = bookings.find((row) => row.id === openTripId);
-    if (!b) return;
-    if (bookingMatchesTripView(b, 'cancelled')) setTripView('cancelled');
-    else if (bookingMatchesTripView(b, 'past')) setTripView('past');
-    else setTripView('upcoming');
-  }, [openTripId, bookings]);
-
-  useEffect(() => {
-    if (loading || !openTripId) return;
-    if (bookings.some((b) => b.id === openTripId)) return;
-    // Phase 1369/1379: foreign or stale ?booking= must not stick after account switch or a failed load.
-    setOpenTripId(null);
-    if (typeof window === 'undefined') return;
-    const url = new URL(window.location.href);
-    if (!url.searchParams.get('booking')) return;
-    url.searchParams.delete('booking');
-    window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [bookings, loading, openTripId]);
 
   /** Webhook may lag a few seconds behind the redirect — refresh once more after payment. */
   useEffect(() => {
@@ -659,24 +494,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
     window.history.replaceState({}, '', next);
   }, []);
 
-  const selectTripView = useCallback(
-    (view: 'upcoming' | 'past' | 'cancelled') => {
-      setTripView(view);
-      setTripDetailTab((tab) => (view !== 'upcoming' && tab === 'details' ? 'overview' : tab));
-      setOpenTripId((current) => {
-        if (!current) return null;
-        const row = bookings.find((b) => b.id === current);
-        if (row && bookingMatchesTripView(row, view)) return current;
-        if (typeof window !== 'undefined') {
-          const url = new URL(window.location.href);
-          url.searchParams.delete('booking');
-          window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-        }
-        return null;
-      });
-    },
-    [bookings]
-  );
+  const selectTripView = useCallback((view: 'upcoming' | 'past' | 'cancelled') => {
+    setTripView(view);
+  }, []);
 
   const tripViewBookings = useMemo(() => {
     const rows = bookings.filter((b) => bookingMatchesTripView(b, tripView));
@@ -744,13 +564,40 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const raw = window.sessionStorage.getItem('tv-bookings-scroll');
-    if (!raw) return;
-    const y = Number(raw);
-    window.sessionStorage.removeItem('tv-bookings-scroll');
-    if (Number.isFinite(y)) {
+    const saved = readTravelerBookingsListState();
+    const y = raw ? Number(raw) : saved?.scrollY;
+    if (raw) window.sessionStorage.removeItem('tv-bookings-scroll');
+    if (y != null && Number.isFinite(y)) {
       window.requestAnimationFrame(() => window.scrollTo(0, y));
     }
   }, [loading]);
+
+  const persistListState = useCallback(() => {
+    saveTravelerBookingsListState({
+      tripView,
+      search: tripSearchQuery,
+      sort: tripSort,
+      pageSize: tripPageSize,
+      scrollY: typeof window === 'undefined' ? 0 : window.scrollY,
+    });
+  }, [tripPageSize, tripSearchQuery, tripSort, tripView]);
+
+  const openBookingPage = useCallback(
+    (id: string, hash?: string) => {
+      persistListState();
+      window.history.pushState({}, '', travelerBookingDetailPath(id, hash));
+      onNavigate('booking-detail');
+    },
+    [onNavigate, persistListState]
+  );
+
+  useEffect(() => {
+    if (!user?.id || typeof window === 'undefined') return;
+    const ret = window.sessionStorage.getItem('tv-booking-auth-return');
+    if (!ret || !/^[0-9a-f-]{36}$/i.test(ret)) return;
+    window.sessionStorage.removeItem('tv-booking-auth-return');
+    openBookingPage(ret);
+  }, [user?.id, openBookingPage]);
 
   if (!isSupabaseConfigured()) {
     return (
@@ -979,7 +826,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 <h2 id="finish-booking-heading" className="tv-section-heading">Finish your booking</h2>
                 <p className="mt-1 text-sm text-ink-muted">These checkouts are not confirmed trips yet.</p>
                 <ul className="mt-3 space-y-3">
-                  {cartHolds.map((row) => {
+                  {(showAllHolds ? cartHolds : cartHolds.slice(0, 1)).map((row) => {
                     const title = displayListingTitleFromPurchase(row.purchase_snapshot, titles[row.listing_id], bookingProductNoun(row));
                     const amount =
                       typeof row.total_amount === 'number' && row.total_amount > 0 && row.currency
@@ -1011,6 +858,11 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     );
                   })}
                 </ul>
+                {cartHolds.length > 1 && !showAllHolds ? (
+                  <button type="button" className="tv-btn-ghost mt-3" onClick={() => setShowAllHolds(true)}>
+                    View all unfinished checkouts
+                  </button>
+                ) : null}
               </section>
             ) : (
               <EmptyState
@@ -1037,7 +889,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 <h2 id="finish-booking-heading" className="tv-section-heading">Finish your booking</h2>
                 <p className="mt-1 text-sm text-ink-muted">These checkouts are not confirmed trips yet.</p>
                 <ul className="mt-3 space-y-3">
-                  {cartHolds.map((row) => {
+                  {(showAllHolds ? cartHolds : cartHolds.slice(0, 1)).map((row) => {
                     const title = displayListingTitleFromPurchase(row.purchase_snapshot, titles[row.listing_id], bookingProductNoun(row));
                     const amount =
                       typeof row.total_amount === 'number' && row.total_amount > 0 && row.currency
@@ -1069,6 +921,11 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     );
                   })}
                 </ul>
+                {cartHolds.length > 1 && !showAllHolds ? (
+                  <button type="button" className="tv-btn-ghost mt-3" onClick={() => setShowAllHolds(true)}>
+                    View all unfinished checkouts
+                  </button>
+                ) : null}
               </section>
             ) : null}
             <div className="tv-trips-toolbar">
@@ -1193,7 +1050,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
               <p className="tv-trips-kicker">Next upcoming experience</p>
             ) : null}
             {pagedBookings.map((b) => {
-              const open = openTripId === b.id;
               const lifecycle = bookingIsRental(b)
                 ? rentalBookingSimpleStatusLabel(b)
                 : bookingLifecycleLabel(
@@ -1209,7 +1065,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     }
                   );
               const payLabel = travelerPaymentLabel(b);
-              const guestNotes = guestFacingBookingNotes(b.special_requests);
               const openCancelRaw = cancelRequests[b.id];
               const openCancel =
                 openCancelRaw &&
@@ -1237,7 +1092,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                   typeof extrasCat === 'string' && isRentalCategoryId(extrasCat) ? extrasCat : null;
                 return formatRentalQuantityLabel(rentalSnap.quantity, cat ?? fromExtras);
               })();
-              const rentalReturn = rentalSnap ? rentalReturnPoint(rentalSnap) : null;
               const tripTitle = displayListingTitleFromPurchase(
                 b.purchase_snapshot,
                 titles[b.listing_id] || ops?.title,
@@ -1254,24 +1108,11 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
               });
               const tripMeeting = tripPickup.meetingPoint;
               const tripPickupInstructions = tripPickup.pickupInstructions;
-              const tripDuration = displayDurationFromPurchase(b.purchase_snapshot, null);
-              const tripFulfillment = displayFulfillmentFromPurchase(b.purchase_snapshot);
               const pickupView = travelerPickupPresentation({
                 purchaseSnapshot: b.purchase_snapshot,
                 specialRequests: b.special_requests,
                 meetingPoint: tripMeeting,
               });
-              const tripPlaceHeading = pickupView.heading;
-              const tripPlaceValue = pickupView.value;
-              const tripLogistics = optionLogisticsLines({
-                ...readOptionLogistics(b.purchase_snapshot),
-                fulfillment: tripFulfillment,
-              });
-              const tripHidesExactPickup = readOptionLogistics(b.purchase_snapshot)?.pickupTiming === 'before_start';
-              const tripCancelPolicy = displayCancellationPolicyFromPurchase(
-                b.purchase_snapshot,
-                TRAVERION_STANDARD_CANCELLATION_POLICY
-              );
               const liveTrip = travelerTripIsLive(b);
               const pickupMissing =
                 liveTrip &&
@@ -1294,16 +1135,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 if (snapAddr) return snapAddr;
                 return (ops?.city || ops?.destination || '').trim() || null;
               })();
-              const placeLabel = !isStay && !isRental && pickupView.value
-                ? pickupView.heading
-                : rentalSnap?.pickupAddress?.trim()
-                ? 'Collection'
-                : displayCheckInAddressFromPurchase(
-                      b.purchase_snapshot,
-                      b.payment_status
-                    )
-                  ? 'Check-in address'
-                  : 'Place';
               const dateLine = (() => {
                 if (rentalSnap?.pickupAt && rentalSnap.returnAt) {
                   const pick = new Date(rentalSnap.pickupAt);
@@ -1363,34 +1194,16 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 <p className="tv-trips-kicker">Remaining reservations</p>
               ) : null}
               <article
-                data-open={open ? 'true' : 'false'}
+                data-open='false'
                 className={`tv-trip-card${
                   featuredTrip?.id === b.id ? ' tv-trip-card--featured' : ''
                 }${
-                  openCancel && !open ? ' tv-trip-card--host-cancel' : ''
+                  openCancel ? ' tv-trip-card--host-cancel' : ''
                 }`}
               >
                 <button
                   type="button"
-                  aria-expanded={open}
-                  aria-controls={`trip-panel-${b.id}`}
-                  onClick={() => {
-                    const next = open ? null : b.id;
-                    setOpenTripId(next);
-                    if (next) setTripDetailTab('overview');
-                    const url = new URL(window.location.href);
-                    if (next) url.searchParams.set('booking', next);
-                    else url.searchParams.delete('booking');
-                    window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-                    // Phase 1629: keep expanded trip details on-screen on mobile (Inbox parity).
-                    if (next) {
-                      window.requestAnimationFrame(() => {
-                        document
-                          .getElementById(`trip-panel-${next}`)
-                          ?.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
-                      });
-                    }
-                  }}
+                  onClick={() => openBookingPage(b.id)}
                   className="tv-trip-card__hit lux-flat"
                 >
                   {thumb ? (
@@ -1423,24 +1236,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                           {tripOption ? ` · ${tripOption}` : ''}
                         </p>
                       </div>
-                      <div className="tv-trip-card__aside">
-                        {(() => {
-                          const money = travelerBookingMoneyBreakdown(b);
-                          if (!money?.showRefundBreakdown) return null;
-                          return (
-                            <StatusChip tone="warn">
-                              {customerPaymentStatusLabel(payLabel)}
-                            </StatusChip>
-                          );
-                        })()}
-                        <span className="tv-trip-card__view" aria-hidden>
-                          {open ? 'Close' : 'View booking'}
-                          <ChevronDown
-                            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-180 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
-                            aria-hidden
-                          />
-                        </span>
-                      </div>
+                      <div className="tv-trip-card__aside" />
                     </div>
                     <div className="tv-trip-card__meta">
                       <span className="tv-trip-card__chips">
@@ -1471,20 +1267,14 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     </div>
                   </div>
                 </button>
-                {!open && tripView !== 'cancelled' ? (
+                {tripView !== 'cancelled' ? (
                   <div className="tv-trip-card__actions">
                     <button
                       type="button"
                       className={`tv-trip-card__action-link lux-flat${
                         featuredTrip?.id === b.id ? ' tv-trip-card__action-link--primary' : ''
                       }`}
-                      onClick={() => {
-                        setOpenTripId(b.id);
-                        setTripDetailTab('overview');
-                        const url = new URL(window.location.href);
-                        url.searchParams.set('booking', b.id);
-                        window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-                      }}
+                      onClick={() => openBookingPage(b.id)}
                     >
                       View booking
                     </button>
@@ -1493,6 +1283,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         type="button"
                         className="tv-trip-card__action-link lux-flat"
                         onClick={() => {
+                          persistListState();
                           window.sessionStorage.setItem('tv-bookings-scroll', String(window.scrollY));
                           window.history.pushState({}, '', `/booking-voucher?booking=${encodeURIComponent(b.id)}`);
                           onNavigate('booking-voucher');
@@ -1539,11 +1330,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                             role="menuitem"
                             onClick={() => {
                               setActionMenuId(null);
-                              setOpenTripId(b.id);
-                              setTripDetailTab('messages');
-                              const url = new URL(window.location.href);
-                              url.searchParams.set('booking', b.id);
-                              window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+                              openBookingPage(b.id, 'messages');
                             }}
                           >
                             {isStay ? 'Message host' : 'Contact operator'}
@@ -1554,11 +1341,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                               role="menuitem"
                               onClick={() => {
                                 setActionMenuId(null);
-                                setOpenTripId(b.id);
-                                setTripDetailTab('details');
-                                const url = new URL(window.location.href);
-                                url.searchParams.set('booking', b.id);
-                                window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+                                openBookingPage(b.id, 'pickup');
                               }}
                             >
                               Pickup or meeting details
@@ -1592,26 +1375,20 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     </div>
                   </div>
                 ) : null}
-                {!open && tripView === 'cancelled' ? (
+                {tripView === 'cancelled' ? (
                   <div className="tv-trip-card__actions">
                     <button
                       type="button"
                       className="tv-trip-card__action-link lux-flat"
-                      onClick={() => {
-                        setOpenTripId(b.id);
-                        setTripDetailTab('overview');
-                        const url = new URL(window.location.href);
-                        url.searchParams.set('booking', b.id);
-                        window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-                      }}
+                      onClick={() => openBookingPage(b.id)}
                     >
                       View cancellation details
                     </button>
                   </div>
                 ) : null}
-                {(needsPay && !open) || (openCancel && !open) ? (
+                {needsPay || openCancel ? (
                   <div className="tv-trip-card__urgent">
-                    {needsPay && !open ? (
+                    {needsPay ? (
                       <button
                         type="button"
                         onClick={() => void handlePayNow(b)}
@@ -1621,7 +1398,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         {travelerPayNowCtaLabel(payingId === b.id)}
                       </button>
                     ) : null}
-                    {openCancel && !open ? (
+                    {openCancel ? (
                       <>
                         <button
                           type="button"
@@ -1642,834 +1419,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       </>
                     ) : null}
                   </div>
-                ) : null}
-                {open ? (
-                <div
-                  id={`trip-panel-${b.id}`}
-                  className="tv-trip-card__panel space-y-3 border-t border-black/[0.06] px-3.5 py-3 sm:px-4 motion-safe:animate-fade-in"
-                  data-trip-lifecycle={tripView}
-                >
-                  <div className="tv-trip-card__tabs flex gap-1" role="tablist" aria-label="Booking sections">
-                    {(
-                      tripView === 'upcoming'
-                        ? ([
-                            ['overview', 'Overview'],
-                            ['details', 'Details'],
-                            ['messages', 'Messages'],
-                          ] as const)
-                        : ([
-                            ['overview', 'Overview'],
-                            ['messages', 'Messages'],
-                          ] as const)
-                    ).map(([id, label]) => (
-                      <button
-                        key={id}
-                        type="button"
-                        role="tab"
-                        aria-selected={tripDetailTab === id}
-                        onClick={() => setTripDetailTab(id)}
-                        className={`min-h-8 rounded-md px-2.5 text-[12.5px] font-semibold ${
-                          tripDetailTab === id
-                            ? 'bg-finland text-white'
-                            : 'text-ink-muted hover:bg-black/[0.04]'
-                        }`}
-                      >
-                        {label}
-                      </button>
-                    ))}
-                  </div>
-                  {tripDetailTab === 'overview' &&
-                  tripView === 'past' &&
-                  tripAllowsLeaveReview(ops) &&
-                  bookingEligibleForReview(b) ? (
-                    (() => {
-                      const mine = myReviewsByListing[b.listing_id];
-                      if (mine && mine.rating >= 1) {
-                        const preview =
-                          mine.comment.length > 140
-                            ? `${mine.comment.slice(0, 140).trimEnd()}…`
-                            : mine.comment;
-                        const identityLabel = mine.is_anonymous
-                          ? 'Posted anonymously'
-                          : `Posted as ${displayReviewGuestName(mine)}`;
-                        return (
-                          <div className="tv-trip-card__review-summary">
-                            <div className="min-w-0 flex-1">
-                              <div className="flex flex-wrap items-center gap-2">
-                                <span
-                                  className="inline-flex items-center gap-0.5"
-                                  aria-label={`${mine.rating} out of 5 stars`}
-                                >
-                                  {[1, 2, 3, 4, 5].map((i) => (
-                                    <Star
-                                      key={i}
-                                      className={`h-3.5 w-3.5 ${
-                                        i <= mine.rating
-                                          ? 'fill-[#073b83] text-[#073b83]'
-                                          : 'text-[#d1d5db]'
-                                      }`}
-                                      aria-hidden
-                                    />
-                                  ))}
-                                </span>
-                                <span className="text-[12px] font-semibold tabular-nums text-ink">
-                                  {mine.rating}/5
-                                </span>
-                              </div>
-                              {preview ? (
-                                <p className="mt-1 text-[12.5px] leading-snug text-ink-muted line-clamp-2">
-                                  {preview}
-                                </p>
-                              ) : null}
-                              <p className="mt-1 text-[11.5px] text-ink-faint">{identityLabel}</p>
-                            </div>
-                            <button
-                              type="button"
-                              onClick={() =>
-                                setReviewTarget({
-                                  bookingId: b.id,
-                                  listingId: b.listing_id,
-                                  listingTitle: tripTitle,
-                                  imageUrl: thumb,
-                                  mode: 'edit',
-                                })
-                              }
-                              className="tv-btn-ghost shrink-0 !min-h-9 !px-2.5 !text-[13px]"
-                            >
-                              Edit review
-                            </button>
-                          </div>
-                        );
-                      }
-                      return (
-                        <div className="tv-trip-card__review-invite">
-                          <div className="min-w-0">
-                            <p className="text-[13px] font-semibold text-ink">
-                              {isStay ? 'How was your stay?' : 'How was the experience?'}
-                            </p>
-                            <p className="mt-0.5 text-[12.5px] text-ink-muted">
-                              Share feedback for other travelers.
-                            </p>
-                          </div>
-                          <button
-                            type="button"
-                            onClick={() =>
-                              setReviewTarget({
-                                bookingId: b.id,
-                                listingId: b.listing_id,
-                                listingTitle: tripTitle,
-                                imageUrl: thumb,
-                                mode: 'write',
-                              })
-                            }
-                            className="tv-btn-secondary shrink-0 !min-h-9 !px-3 !text-[13px]"
-                          >
-                            <Star className="h-3.5 w-3.5" aria-hidden />
-                            Write a review
-                          </button>
-                        </div>
-                      );
-                    })()
-                  ) : null}
-                  {tripDetailTab === 'overview' && isStayRequestAwaitingHost(b) ? (
-                    <StayRequestActions
-                      role="traveler"
-                      booking={{
-                        ...b,
-                        listingTitle: tripTitle,
-                      }}
-                      onDone={() => void load()}
-                    />
-                  ) : null}
-                  {tripDetailTab === 'overview' && tripView === 'upcoming' ? (
-                    <SupplierCancelResolutionPanel
-                      booking={b}
-                      listingExtras={ops?.listing_extras}
-                      onContactOperator={() => {
-                        setTripDetailTab('messages');
-                        setFocusMessageId(b.id);
-                      }}
-                      onContactSupport={() => onNavigate('contact')}
-                      onResolved={(opts) => {
-                        void load().then(() => {
-                          if (opts?.newBookingId) {
-                            setOpenTripId(opts.newBookingId);
-                            setTripView('upcoming');
-                            const url = new URL(window.location.href);
-                            url.searchParams.set('booking', opts.newBookingId);
-                            window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-                          }
-                        });
-                      }}
-                    />
-                  ) : null}
-                  {tripDetailTab === 'overview' && tripView !== 'past' ? (
-                    <BookingSupportCasePanel
-                      booking={b}
-                      cases={supportCasesByBooking[b.id] ?? []}
-                      onContactOperator={() => {
-                        setTripDetailTab('messages');
-                        setFocusMessageId(b.id);
-                      }}
-                      onContactSupport={() => onNavigate('contact')}
-                      onOpened={() => void load()}
-                    />
-                  ) : null}
-                  <dl className={`tv-trip-card__facts ${tripDetailTab === 'messages' ? 'hidden' : ''}`}>
-                    {tripDetailTab === 'overview' && travelerBookingMoneyBreakdown(b)?.showRefundBreakdown ? (
-                    <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                        Payment
-                      </dt>
-                      <dd className="mt-1 text-sm font-semibold text-ink leading-snug">
-                        {(() => {
-                          const money = travelerBookingMoneyBreakdown(b);
-                          if (!money) return null;
-                          return `Paid ${money.originalMajor != null ? formatMoney(money.originalMajor, b.currency) : '—'} · Refunded ${formatMoney(money.refundedMajor, b.currency)} · Net ${money.netMajor != null ? formatMoney(money.netMajor, b.currency) : '—'}`;
-                        })()}
-                      </dd>
-                    </div>
-                    ) : null}
-                    {tripDetailTab === 'overview' ? (
-                    <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                        {isStay ? 'Stay dates' : 'Departure'}
-                      </dt>
-                      <dd className="mt-1 text-sm font-semibold text-ink leading-snug">
-                        {dateLine}
-                        {timeBit ? ` · ${timeBit}` : ''}
-                      </dd>
-                    </div>
-                    ) : null}
-                    {tripDetailTab === 'overview' && placeLine ? (
-                      <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          {placeLabel}
-                        </dt>
-                        <dd className="mt-1 text-sm font-semibold text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap leading-snug">
-                          {placeLine}
-                        </dd>
-                        {isRental && rentalReturn?.address ? (
-                          <p className="mt-1 text-sm text-ink-muted">
-                            Return: {rentalReturn.sameAsPickup ? `same place · ${rentalReturn.address}` : rentalReturn.address}
-                          </p>
-                        ) : null}
-                        {isRental && !rentalReturn?.sameAsPickup && rentalSnap?.returnInstructions ? (
-                          <p className="mt-1 text-sm text-ink-muted">{rentalSnap.returnInstructions}</p>
-                        ) : null}
-                        {isRental &&
-                        typeof rentalSnap?.pickupLat === 'number' &&
-                        typeof rentalSnap.pickupLng === 'number' ? (
-                          <div className="mt-3 max-w-md">
-                            <RentalCollectionMap
-                              lat={rentalSnap.pickupLat}
-                              lng={rentalSnap.pickupLng}
-                              label={rentalReturn?.sameAsPickup ? 'Pickup and return map' : 'Pickup location map'}
-                            />
-                          </div>
-                        ) : null}
-                        {isRental && rentalReturn && !rentalReturn.sameAsPickup && rentalReturn.lat != null && rentalReturn.lng != null ? (
-                          <div className="mt-3 max-w-md">
-                            <RentalCollectionMap lat={rentalReturn.lat} lng={rentalReturn.lng} label="Return location map" />
-                          </div>
-                        ) : null}
-                        {isRental &&
-                        (rentalSnap?.cancellationLabel?.trim() || rentalSnap?.depositDisclosure?.trim()) ? (
-                          <div className="mt-3">
-                            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                              Rental terms
-                            </p>
-                            {rentalSnap?.cancellationLabel?.trim() ? (
-                              <p className="mt-1 text-sm text-ink">{rentalSnap.cancellationLabel.trim()}</p>
-                            ) : null}
-                            {rentalSnap?.depositDisclosure?.trim() ? (
-                              <p className="mt-1 text-sm text-ink-muted">
-                                {rentalSnap.depositDisclosure.trim()}
-                              </p>
-                            ) : null}
-                            <p className="mt-1 text-[12px] text-ink-faint">
-                              Damage liability follows these terms. Traverion does not add automatic damage charges.
-                            </p>
-                          </div>
-                        ) : null}
-                      </div>
-                    ) : null}
-                    {isStay && tripDetailTab === 'overview' && readStayBookingPrice(b.purchase_snapshot) ? (
-                      <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">Price</dt>
-                        <dd>
-                          <SavedStayPrice
-                            snapshot={b.purchase_snapshot}
-                            currency={b.currency}
-                            amountPaid={bookingPaymentWasCollected(b.payment_status) ? Number(b.original_amount_paid ?? b.amount_paid) : null}
-                          />
-                        </dd>
-                      </div>
-                    ) : null}
-                    {isStay &&
-                    tripView === 'upcoming' &&
-                    (() => {
-                      const inT = displayStayCheckInTimeFromPurchase(b.purchase_snapshot, null);
-                      const outT = displayStayCheckOutTimeFromPurchase(b.purchase_snapshot, null);
-                      if (!inT && !outT) return null;
-                      return (
-                        <div className="sm:col-span-2">
-                          <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                            House times
-                          </dt>
-                          <dd className="mt-0.5 text-sm text-ink">
-                            {[
-                              inT ? `Check-in from ${inT}` : null,
-                              outT ? `Check-out by ${outT}` : null,
-                            ]
-                              .filter(Boolean)
-                              .join(' · ')}
-                          </dd>
-                        </div>
-                      );
-                    })()}
-                    {isStay && tripDetailTab === 'details' && displayStayHouseRulesFromPurchase(b.purchase_snapshot) ? (
-                      <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          House rules (when you booked)
-                        </dt>
-                        <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
-                          {displayStayHouseRulesFromPurchase(b.purchase_snapshot)}
-                        </dd>
-                      </div>
-                    ) : null}
-                    {tripDetailTab === 'details' && !isStay && (displayIncludesFromPurchase(b.purchase_snapshot)?.length ?? 0) > 0 ? (
-                      <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          Included (when you booked)
-                        </dt>
-                        <dd className="mt-0.5 text-sm text-ink">
-                          <ul className="list-disc space-y-1 pl-4">
-                            {displayIncludesFromPurchase(b.purchase_snapshot)!.map((line) => (
-                              <li key={line}>{line}</li>
-                            ))}
-                          </ul>
-                        </dd>
-                      </div>
-                    ) : null}
-                    {tripDetailTab === 'details' && !isStay && (displayExcludesFromPurchase(b.purchase_snapshot)?.length ?? 0) > 0 ? (
-                      <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          Not included (when you booked)
-                        </dt>
-                        <dd className="mt-0.5 text-sm text-ink">
-                          <ul className="list-disc space-y-1 pl-4">
-                            {displayExcludesFromPurchase(b.purchase_snapshot)!.map((line) => (
-                              <li key={line}>{line}</li>
-                            ))}
-                          </ul>
-                        </dd>
-                      </div>
-                    ) : null}
-                    {tripDetailTab === 'overview' &&
-                    tripView === 'upcoming' &&
-                    !isStay &&
-                    tripPlaceValue ? (
-                      <div className="sm:col-span-2">
-                        {placeLine ? null : (
-                          <>
-                            <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                              {tripPlaceHeading}
-                            </dt>
-                            <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
-                              {tripPlaceValue}
-                            </dd>
-                          </>
-                        )}
-                        {pickupView.detail ? (
-                          <dd className="mt-0.5 text-sm text-ink-muted break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
-                            {pickupView.detail}
-                          </dd>
-                        ) : null}
-                        {pickupView.directionsQuery ? (
-                          <dd>
-                            <a
-                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickupView.directionsQuery)}`}
-                              target="_blank"
-                              rel="noreferrer"
-                              className="mt-1 block text-sm font-semibold text-finland underline-offset-2 hover:underline"
-                            >
-                              Directions
-                            </a>
-                          </dd>
-                        ) : null}
-                        {tripLogistics.map((line) => (
-                          <dd key={line} className="mt-0.5 text-sm text-ink-muted">{line}</dd>
-                        ))}
-                      </div>
-                    ) : null}
-                    {tripDetailTab === 'details' && !isStay && tripPickupInstructions && !pickupMissing ? (
-                      <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          Pickup
-                        </dt>
-                        <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
-                          {b.pickup_time && !tripHidesExactPickup ? `${pgTimeToHm(b.pickup_time)} · ` : ''}
-                          {tripPickupInstructions}
-                        </dd>
-                      </div>
-                    ) : null}
-                    {tripDetailTab === 'details' && !isStay &&
-                    (() => {
-                      const phone = displayBookingContactPhoneFromPurchase(
-                        b.purchase_snapshot,
-                        b.payment_status
-                      );
-                      if (!phone) return null;
-                      return (
-                        <div className="sm:col-span-2">
-                          <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                            Experience provider contact
-                          </dt>
-                          <dd className="mt-0.5 text-sm text-ink">
-                            <a
-                              href={`tel:${phone}`}
-                              className="font-semibold text-finland underline-offset-2 hover:underline"
-                            >
-                              {formatBookingContactForDisplay(phone)}
-                            </a>
-                          </dd>
-                        </div>
-                      );
-                    })()}
-                    {tripDetailTab === 'details' && !isStay && tripDuration ? (
-                      <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          Duration
-                        </dt>
-                        <dd className="mt-0.5 text-sm text-ink">{tripDuration}</dd>
-                      </div>
-                    ) : null}
-                    {tripDetailTab === 'overview' ? (
-                    <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                        {isRental
-                          ? 'Quantity'
-                          : isStay
-                            ? 'Guests'
-                            : b.guest_breakdown && b.guest_breakdown.length > 0
-                              ? 'Participants'
-                              : 'Participants'}
-                      </dt>
-                      <dd className="mt-0.5 text-sm text-ink">
-                        {isRental ? rentalQtyLabel : formatBookingParticipantsLabel(b)}
-                        {!isRental ? stayNightsSuffix : ''}
-                      </dd>
-                    </div>
-                    ) : null}
-                    {tripDetailTab === 'overview' && ref ? (
-                      <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          Reference
-                        </dt>
-                        <dd className="mt-0.5 flex flex-wrap items-center gap-2">
-                          <span className="font-mono text-sm font-semibold tracking-wide text-finland">{ref}</span>
-                          {/* Phase 1677: Copy/Print parity with booking confirmation. */}
-                          <button
-                            type="button"
-                            className="tv-btn-ghost text-xs min-h-9 px-2 print:hidden"
-                            aria-label="Copy booking reference"
-                            onClick={() => {
-                              void navigator.clipboard?.writeText(ref).then(() => {
-                                setCopiedTripRefId(b.id);
-                                window.setTimeout(() => {
-                                  setCopiedTripRefId((cur) => (cur === b.id ? null : cur));
-                                }, 2000);
-                              });
-                            }}
-                          >
-                            {copiedTripRefId === b.id ? (
-                              <Check className="w-3.5 h-3.5" aria-hidden />
-                            ) : (
-                              <Copy className="w-3.5 h-3.5" aria-hidden />
-                            )}
-                            {copiedTripRefId === b.id ? 'Copied' : 'Copy'}
-                          </button>
-                          <button
-                            type="button"
-                            className="tv-btn-ghost text-xs min-h-9 px-2 print:hidden"
-                            aria-label="Open booking voucher"
-                            onClick={() => {
-                              window.history.pushState({}, '', `/booking-voucher?booking=${encodeURIComponent(b.id)}`);
-                              onNavigate('booking-voucher');
-                            }}
-                          >
-                            <Printer className="w-3.5 h-3.5" aria-hidden />
-                            Voucher
-                          </button>
-                        </dd>
-                      </div>
-                    ) : null}
-                    {tripDetailTab === 'details' && tripCancelPolicy ? (
-                      <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          Cancellation (at purchase)
-                        </dt>
-                        <dd className="mt-0.5 text-sm text-ink-muted break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
-                          {tripCancelPolicy}
-                        </dd>
-                      </div>
-                    ) : null}
-                  </dl>
-                  {tripDetailTab === 'overview' &&
-                  tripView === 'upcoming' &&
-                  b.pickup_time &&
-                  !tripHidesExactPickup &&
-                  (pickupMissing || !tripPickupInstructions) ? (
-                    <p className="text-sm text-ink-muted">Pickup {pgTimeToHm(b.pickup_time)}</p>
-                  ) : tripDetailTab === 'overview' && tripView === 'upcoming' && pickupMissing ? (
-                    <NoticeCallout title="Pickup details pending" tone="warn">
-                      {TRAVELER_PICKUP_PENDING_UI_NOTE}
-                    </NoticeCallout>
-                  ) : null}
-                  {tripDetailTab === 'overview' && openCancel && tripView === 'upcoming' ? (
-                    <NoticeCallout
-                      title="The host requested cancellation"
-                      tone="danger"
-                      action={
-                        <div className="flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            className="tv-btn-primary bg-red-700 hover:bg-red-800"
-                            disabled={respondingId === openCancel.id}
-                            onClick={() => void handleRespondCancellation(b, openCancel, true)}
-                          >
-                            {respondingId === openCancel.id ? 'Saving…' : 'Accept cancellation'}
-                          </button>
-                          <button
-                            type="button"
-                            className="tv-btn-secondary"
-                            disabled={respondingId === openCancel.id}
-                            onClick={() => void handleRespondCancellation(b, openCancel, false)}
-                          >
-                            Keep booking
-                          </button>
-                        </div>
-                      }
-                    >
-                      <p>
-                        Reason: {customerFacingCancellationReason(openCancel.reason_code)}
-                      </p>
-                      <p className="mt-1">
-                        {TRAVELER_ACCEPT_HOST_CANCEL_REFUND_POLICY}
-                        {openCancel.expires_at
-                          ? ` (request noted until ${new Date(openCancel.expires_at).toLocaleString()}).`
-                          : '.'}{' '}
-                        {TRAVELER_CANCELLATION_RESPONSE_DELIVERY_NOTE}
-                      </p>
-                    </NoticeCallout>
-                  ) : null}
-                  {tripDetailTab === 'overview' && b.status === 'cancelled' && customerRefundPhase(b) !== 'none' ? (
-                    <section className="rounded-xl border border-black/[0.06] bg-white px-4 py-3" aria-label="Refund status">
-                      <p className="text-sm text-ink">Booking status: Cancelled</p>
-                      <p className="mt-1 text-sm font-semibold text-ink">
-                        Refund status: {customerRefundStatusTitle(customerRefundPhase(b))}
-                      </p>
-                      {customerRefundAmountLabel(b) ? (
-                        <p className="mt-1 text-sm text-ink">Refund amount: {customerRefundAmountLabel(b)}</p>
-                      ) : null}
-                      <p className="mt-2 text-sm text-ink-muted">{customerRefundExplanation(b)}</p>
-                      {customerRefundPhase(b) === 'attention' ? (
-                        <div className="mt-3 flex flex-wrap gap-2">
-                          <button
-                            type="button"
-                            className="tv-btn-secondary"
-                            disabled={cancellingId === b.id}
-                            onClick={async () => {
-                              setCancellingId(b.id);
-                              const retry = await executeBookingRefund(b.id);
-                              setCancellingId(null);
-                              if (retry.success) {
-                                const amount = customerRefundAmountLabel(b);
-                                setActionSuccess({
-                                  title: 'Refund resubmitted',
-                                  body: amount
-                                    ? `Your refund of ${amount} is being processed by Traverion.`
-                                    : 'Your refund is being processed by Traverion.',
-                                });
-                                load();
-                              } else {
-                                setActionError(
-                                  userFacingError(retry.error, 'Could not resubmit this refund. Try again shortly.')
-                                );
-                              }
-                            }}
-                          >
-                            {cancellingId === b.id ? 'Retrying…' : 'Retry refund'}
-                          </button>
-                          <button type="button" className="tv-btn-ghost" onClick={() => onNavigate('contact')}>
-                            Contact Traverion Support
-                          </button>
-                        </div>
-                      ) : null}
-                      {customerRefundPhase(b) === 'due' && bookingIsStayNight(b) ? (
-                        <button
-                          type="button"
-                          className="tv-btn-secondary mt-3"
-                          disabled={cancellingId === b.id}
-                          onClick={async () => {
-                            setCancellingId(b.id);
-                            const retry = await executeBookingRefund(b.id);
-                            setCancellingId(null);
-                            if (retry.success) {
-                              const amount = customerRefundAmountLabel(b);
-                              setActionSuccess({
-                                title: 'Refund submitted',
-                                body: amount
-                                  ? `Your refund of ${amount} is being processed by Traverion.`
-                                  : 'Your refund is being processed by Traverion.',
-                              });
-                              load();
-                            } else {
-                              setActionError(
-                                userFacingError(retry.error, 'Could not submit this refund. Try again shortly.')
-                              );
-                            }
-                          }}
-                        >
-                          {cancellingId === b.id ? 'Submitting…' : 'Submit refund'}
-                        </button>
-                      ) : null}
-                    </section>
-                  ) : null}
-                  {b.status === 'cancelled' && guestNotes ? (
-                    <p className="text-sm text-ink-muted break-words [overflow-wrap:anywhere] whitespace-pre-wrap">{guestNotes}</p>
-                  ) : null}
-                  {tripDetailTab === 'details' &&
-                  liveTrip &&
-                    (b.status === 'pending' || b.status === 'confirmed') &&
-                    !isStay &&
-                    tripFulfillment === 'pickup' &&
-                    pickupView.kind !== 'verified_pickup' && (
-                    <div className="max-w-lg">
-                      <label htmlFor={`stay-${b.id}`} className="block text-xs font-medium text-ink-muted mb-1">
-                        Place of stay
-                      </label>
-                      <input
-                        id={`stay-${b.id}`}
-                        type="text"
-                        value={stayDrafts[b.id] ?? ''}
-                        onChange={(e) =>
-                          setStayDrafts((d) => ({
-                            ...d,
-                            [b.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="Hotel name or address"
-                        className="tv-input"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleSaveStay(b)}
-                        disabled={staySavingId === b.id}
-                        className="tv-btn-secondary mt-2"
-                      >
-                        {staySavingId === b.id ? 'Saving…' : 'Save place of stay'}
-                      </button>
-                    </div>
-                  )}
-                  <div className={`flex flex-wrap items-center gap-2 ${tripDetailTab === 'overview' ? '' : 'hidden'}`}>
-                    <button
-                      type="button"
-                      onClick={() => {
-                        setTripDetailTab('messages');
-                        setFocusMessageId(b.id);
-                      }}
-                      className="tv-btn-secondary !min-h-9 !text-[13px]"
-                    >
-                      {isStay ? 'Message host' : 'Contact operator'}
-                    </button>
-                    {tripView === 'upcoming' &&
-                    onTourSelect &&
-                    tripAllowsBrowseLiveListing(ops) ? (
-                      <button
-                        type="button"
-                        onClick={() => {
-                          onTourSelect({
-                            id: b.listing_id,
-                            ...(isStay
-                              ? { listingExtras: { inventoryFamily: 'stay' as const } }
-                              : {}),
-                          });
-                        }}
-                        className="tv-btn-ghost !min-h-9 !text-[13px]"
-                        title="Opens the live marketplace page. Details above are what you booked."
-                      >
-                        {isStay ? 'Browse listing' : 'Browse tour'}
-                      </button>
-                    ) : null}
-                    {tripView === 'upcoming' &&
-                    liveTrip &&
-                    (payLabel === 'Checkout expired' || payLabel === 'Hold expired') &&
-                    travelerBookingNeedsPayNow(b) ? (
-                      <NoticeCallout title="Checkout expired" tone="warn">
-                        {TRAVELER_HOLD_EXPIRED_PAY_NOW_NOTE}
-                      </NoticeCallout>
-                    ) : null}
-                    {tripView === 'upcoming' && liveTrip && travelerBookingNeedsPayNow(b) && (
-                      <button
-                        type="button"
-                        onClick={() => void handlePayNow(b)}
-                        disabled={payingId === b.id}
-                        className="tv-btn-primary !min-h-9"
-                      >
-                        {travelerPayNowCtaLabel(payingId === b.id)}
-                      </button>
-                    )}
-                    {tripView === 'upcoming' &&
-                      liveTrip &&
-                      !openCancel &&
-                      (travelerBookingNeedsPayNow(b) || b.status === 'confirmed') &&
-                      getSelfCancelAvailable(b) && (
-                      <div className="tv-trip-card__cancel-strip w-full">
-                        <p className="text-[12.5px] leading-relaxed text-ink-muted">
-                          {(() => {
-                            if (travelerSelfCancelIsUnpaidCheckout(b)) {
-                              return 'No payment taken — you can cancel this checkout hold.';
-                            }
-                            const policy = resolveStayCancelPolicyFromSnapshot(b.purchase_snapshot);
-                            const tz = resolveDepartureTimezone(
-                              displayDepartureTimezoneFromPurchase(b.purchase_snapshot)
-                            );
-                            const deadline = travelerSelfCancelDeadlineMs({
-                              bookingDate: b.booking_date,
-                              startTimeHm: getSelfCancelStartHm(b),
-                              departureTimezone: tz,
-                              freeCancelHours: policy.freeCancelHours,
-                            });
-                            const when = deadline
-                              ? new Intl.DateTimeFormat('en-GB', {
-                                  timeZone: tz,
-                                  day: 'numeric',
-                                  month: 'short',
-                                  hour: '2-digit',
-                                  minute: '2-digit',
-                                  hourCycle: 'h23',
-                                }).format(new Date(deadline))
-                              : null;
-                            const hours =
-                              policy.freeCancelHours != null
-                                ? `${policy.freeCancelHours}h free cancel`
-                                : 'Cancellation policy applies';
-                            return when
-                              ? `${hours} · deadline ${when} (local) · full refund if cancelled in time`
-                              : hours;
-                          })()}
-                        </p>
-                        <button
-                          type="button"
-                          onClick={() => setCancelConfirm(b)}
-                          disabled={cancellingId !== null}
-                          className="tv-btn-ghost !min-h-9 text-red-700"
-                        >
-                          {travelerSelfCancelIsUnpaidCheckout(b)
-                            ? TRAVELER_CANCEL_UNPAID_CHECKOUT_CTA
-                            : TRAVELER_SELF_CANCEL_CTA}
-                        </button>
-                      </div>
-                    )}
-                    {tripView === 'upcoming' &&
-                      liveTrip &&
-                      !openCancel &&
-                      b.status === 'confirmed' &&
-                      !travelerSelfCancelIsUnpaidCheckout(b) &&
-                      !getSelfCancelAvailable(b) && (
-                      <p className="w-full text-[12.5px] leading-relaxed text-ink-muted">
-                        {(() => {
-                          const policy = resolveStayCancelPolicyFromSnapshot(b.purchase_snapshot);
-                          const tz = resolveDepartureTimezone(
-                            displayDepartureTimezoneFromPurchase(b.purchase_snapshot)
-                          );
-                          const deadline = travelerSelfCancelDeadlineMs({
-                            bookingDate: b.booking_date,
-                            startTimeHm: getSelfCancelStartHm(b),
-                            departureTimezone: tz,
-                            freeCancelHours: policy.freeCancelHours,
-                          });
-                          const when = deadline
-                            ? new Intl.DateTimeFormat('en-GB', {
-                                timeZone: tz,
-                                day: 'numeric',
-                                month: 'long',
-                                hour: '2-digit',
-                                minute: '2-digit',
-                                hourCycle: 'h23',
-                              }).format(new Date(deadline))
-                            : null;
-                          if (policy.freeCancelHours == null) {
-                            return travelerSelfCancelUnavailableMessage({ freeCancelHours: null });
-                          }
-                          return when
-                            ? `Self-cancellation closed at ${when} (local). Contact the operator or Traverion Support if you need help.`
-                            : travelerSelfCancelUnavailableMessage({
-                                freeCancelHours: policy.freeCancelHours,
-                              });
-                        })()}
-                      </p>
-                    )}
-                    {tripView === 'cancelled' ? (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('contact')}
-                        className="tv-btn-ghost !min-h-9 !text-[13px]"
-                      >
-                        Contact Traverion Support
-                      </button>
-                    ) : null}
-                    {tripView === 'past' ? (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('contact')}
-                        className="tv-btn-ghost !min-h-9 !text-[13px] text-ink-muted"
-                      >
-                        Report a problem
-                      </button>
-                    ) : null}
-                    {tripView === 'upcoming' ? (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('contact')}
-                        className="tv-btn-ghost !min-h-9 !text-[13px] text-ink-muted"
-                      >
-                        Traverion Support
-                      </button>
-                    ) : null}
-                  </div>
-                  {(() => {
-                    const msg = {
-                      status: b.status,
-                      payment_status: b.payment_status,
-                      openCancellation: Boolean(openCancel),
-                    };
-                    const block = messagingComposeBlock(msg);
-                    if (tripDetailTab !== 'messages') return null;
-                    return (
-                    <BookingMessageThread
-                      bookingId={b.id}
-                      canCompose={block === 'none'}
-                      composeBlock={block === 'closed' ? 'closed' : 'unpaid'}
-                      viewerRole="traveler"
-                      listingTitle={displayListingTitleFromPurchase(
-                        b.purchase_snapshot,
-                        titles[b.listing_id],
-                        'Booking'
-                      )}
-                      listingId={b.listing_id}
-                      supplierId={ops?.supplier_id}
-                      customerEmail={b.guest_email}
-                      customerName={b.guest_name}
-                      bookingNumber={typeof b.booking_number === 'number' ? b.booking_number : undefined}
-                      bookingDate={b.booking_date}
-                      autoFocus={focusMessageId === b.id}
-                    />
-                    );
-                  })()}
-                </div>
                 ) : null}
               </article>
               </div>
@@ -2661,27 +1610,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
               next.add(listingId);
               return next;
             });
-            // Refresh this listing's review preview without a full trips reload.
-            if (supabase && user?.id) {
-              void supabase
-                .from('reviews')
-                .select('listing_id, rating, comment, guest_name, is_anonymous')
-                .eq('user_id', user.id)
-                .eq('listing_id', listingId)
-                .maybeSingle()
-                .then(({ data }) => {
-                  if (!data) return;
-                  setMyReviewsByListing((prev) => ({
-                    ...prev,
-                    [listingId]: {
-                      rating: Number(data.rating) || 0,
-                      comment: String(data.comment ?? '').trim(),
-                      guest_name: String(data.guest_name ?? '').trim(),
-                      is_anonymous: Boolean(data.is_anonymous),
-                    },
-                  }));
-                });
-            }
           }}
         />
       ) : null}
