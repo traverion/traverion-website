@@ -45,14 +45,13 @@ describe('Rental Instant Book no pre-payment inventory hold', () => {
   it('consumer copy does not claim spots/nights/inventory are held during unpaid checkout', () => {
     expect(bookingPage).not.toContain('Spots are held for');
     expect(bookingPage).toContain('Spots stay available until payment succeeds');
-    expect(cartPage).toContain('Checkout open · not reserved');
+    expect(cartPage).toContain('travelerCheckoutHoldCopy');
     expect(cartPage).not.toMatch(/Held for \$\{remaining\}/);
     expect(confirmPage).toMatch(/inventory reserved after payment succeeds/i);
     expect(confirmPage).not.toContain('Inventory is held only after payment starts');
     expect(confirmPage).not.toContain('Spots are held for');
     expect(copy).toContain('Inventory is reserved only after payment succeeds');
-    expect(copy).toContain('Spots were not reserved');
-    expect(copy).toContain('Dates were not reserved');
+    expect(copy).toContain('finish it from Cart');
     expect(copy).toContain('Inventory was not reserved');
   });
 

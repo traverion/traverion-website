@@ -83,7 +83,7 @@ export function confirmationLoadErrorShouldSurface(hasBookingRow: boolean): bool
 export const BOOKING_CONFIRMATION_NEEDS_PAY_TITLE = 'Payment not completed';
 
 export const BOOKING_CONFIRMATION_NEEDS_PAY_BODY =
-  'Checkout expired or did not finish. You were not charged for a completed booking. Use Pay now to open checkout again, or manage the booking from My bookings.';
+  'Checkout expired or did not finish. You were not charged for a completed booking. If checkout is still open, finish it from Cart.';
 
 export function bookingConfirmationCancelledBody(b: MoneyBookingRow): string {
   const explanation = customerRefundExplanation(b);
@@ -160,13 +160,13 @@ export const STRIPE_CHECKOUT_CANCELLED_NO_EMAIL =
   'No confirmation email is sent for an unfinished checkout.';
 
 export const STRIPE_CHECKOUT_CANCELLED_TOUR_COPY =
-  `Checkout was cancelled. You were not charged. ${STRIPE_CHECKOUT_CANCELLED_NO_EMAIL} If checkout is still open in My bookings, use Pay now to finish — you do not need to start over. Spots were not reserved.`;
+  `Checkout was cancelled. You were not charged. ${STRIPE_CHECKOUT_CANCELLED_NO_EMAIL} If checkout is still open, finish it from Cart. You do not need to start over.`;
 
 export const STRIPE_CHECKOUT_CANCELLED_STAY_COPY =
-  `Checkout was cancelled and no payment was taken. ${STRIPE_CHECKOUT_CANCELLED_NO_EMAIL} If checkout is still open in My bookings, use Pay now to finish — you do not need to choose dates again unless the checkout window already closed. Dates were not reserved.`;
+  `Checkout was cancelled and no payment was taken. ${STRIPE_CHECKOUT_CANCELLED_NO_EMAIL} If checkout is still open, finish it from Cart. You do not need to choose dates again unless the checkout window already closed.`;
 
 export const STRIPE_CHECKOUT_CANCELLED_RENTAL_COPY =
-  `Checkout was cancelled. You were not charged. ${STRIPE_CHECKOUT_CANCELLED_NO_EMAIL} If checkout is still open in My bookings, use Pay now to finish — you do not need to pick pickup and return again unless the checkout window already closed. Inventory was not reserved.`;
+  `Checkout was cancelled. You were not charged. ${STRIPE_CHECKOUT_CANCELLED_NO_EMAIL} If checkout is still open, finish it from Cart. You do not need to pick pickup and return again unless the checkout window already closed. Inventory was not reserved.`;
 
 /** Auth/SMTP confirmation request — do not claim inbox delivery as proven. */
 export const AUTH_CONFIRMATION_EMAIL_REQUESTED =
@@ -247,7 +247,7 @@ export const TRAVELER_PAY_NOW_TEST_CTA = 'Pay now · test mode';
 
 /** Traveler My bookings — Pay now after the unpaid Stripe checkout window closed. */
 export const TRAVELER_HOLD_EXPIRED_PAY_NOW_NOTE =
-  'Checkout ended before payment. Inventory was never reserved. Pay now opens a new checkout if the selection is still available.';
+  'Checkout ended before payment. Pay now opens a new checkout if the selection is still available.';
 
 /** Tour / stay sticky + booking card — continue into checkout (Stripe TEST disclosed beside CTA). */
 export const TRAVELER_CONTINUE_TEST_CTA = 'Continue to checkout';

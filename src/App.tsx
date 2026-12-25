@@ -599,7 +599,7 @@ function App() {
       account: { title: 'My account', description: 'Your profile, trips, and saved tours and stays.' },
       wishlist: { title: 'Saved', description: 'Tours and stays you have saved.' },
       bookings: { title: 'My bookings', description: 'View your confirmed tours and stays.' },
-      cart: { title: 'Cart', description: 'Open checkouts you can finish — nights are not reserved until payment succeeds.' },
+      cart: { title: 'Cart', description: 'Finish an open checkout. Confirmed trips stay in My bookings.' },
       'booking-confirmed': {
         title: 'Booking confirmed',
         description: bookingConfirmedMetaDescription(),

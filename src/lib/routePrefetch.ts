@@ -74,6 +74,10 @@ export function prefetchWishlistPage() {
   warm(() => import('../pages/WishlistPage'));
 }
 
+export function prefetchCartPage() {
+  warm(() => import('../pages/CartPage'));
+}
+
 export function prefetchBookingConfirmationPage() {
   warm(() => import('../pages/BookingConfirmationPage'));
 }

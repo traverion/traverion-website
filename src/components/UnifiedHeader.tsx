@@ -15,6 +15,7 @@ import {
   Map,
   Home,
   KeyRound,
+  ShoppingBag,
 } from 'lucide-react';
 import {
   prefetchAccountPage,
@@ -24,7 +25,10 @@ import {
   prefetchRentalsPage,
   prefetchStaysPage,
   prefetchWishlistPage,
+  prefetchCartPage,
 } from '../lib/routePrefetch';
+import { fetchMyBookings } from '../data/supabase-bookings';
+import { travelerActiveCartHold } from '../lib/trip-views';
 import { useAuth } from '../contexts/AuthContext';
 import { isSupabaseConfigured } from '../lib/supabase';
 import { BRAND_LOGO_SRC } from '../lib/brandAssets';
@@ -48,6 +52,7 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [hasUnreadBookings, setHasUnreadBookings] = useState(false);
+  const [cartHoldCount, setCartHoldCount] = useState(0);
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userMenuPanelRef = useRef<HTMLDivElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
@@ -70,6 +75,25 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
       window.removeEventListener(eventName, refresh);
     };
   }, [user?.id]);
+
+  useEffect(() => {
+    if (!isSupabaseConfigured() || !user?.id) {
+      setCartHoldCount(0);
+      return;
+    }
+    let cancelled = false;
+    void fetchMyBookings()
+      .then((rows) => {
+        if (cancelled) return;
+        setCartHoldCount(rows.filter((row) => travelerActiveCartHold(row)).length);
+      })
+      .catch(() => {
+        if (!cancelled) setCartHoldCount(0);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, currentPage]);
 
   const openBookings = () => {
     if (user?.id) clearBookingsUnread(user.id);
@@ -268,6 +292,21 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                 <button
                   type="button"
                   className="lux-flat relative hidden h-10 w-10 items-center justify-center rounded-full text-ink transition-colors duration-150 hover:bg-black/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-finland lg:inline-flex"
+                  aria-label={cartHoldCount > 0 ? `Cart, ${cartHoldCount} unfinished checkout${cartHoldCount === 1 ? '' : 's'}` : 'Cart'}
+                  aria-current={currentPage === 'cart' ? 'page' : undefined}
+                  onPointerEnter={prefetchCartPage}
+                  onClick={() => onNavigate('cart')}
+                >
+                  <ShoppingBag className="h-4 w-4" aria-hidden />
+                  {cartHoldCount > 0 ? (
+                    <span className="absolute right-1.5 top-1.5 min-w-4 rounded-full bg-finland px-1 text-[10px] font-semibold leading-4 text-white" aria-hidden>
+                      {cartHoldCount}
+                    </span>
+                  ) : null}
+                </button>
+                <button
+                  type="button"
+                  className="lux-flat relative hidden h-10 w-10 items-center justify-center rounded-full text-ink transition-colors duration-150 hover:bg-black/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-finland lg:inline-flex"
                   aria-label={hasUnreadBookings ? 'My bookings, unread updates' : 'My bookings'}
                   aria-current={currentPage === 'bookings' ? 'page' : undefined}
                   onPointerEnter={prefetchMyBookingsPage}
@@ -404,6 +443,25 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                         >
                           <Heart className="tv-profile-menu__icon h-4 w-4" aria-hidden />
                           Saved
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setIsUserMenuOpen(false);
+                            onNavigate('cart');
+                          }}
+                          aria-current={currentPage === 'cart' ? 'page' : undefined}
+                          className={`lux-flat tv-profile-menu__item justify-between${
+                            currentPage === 'cart' ? ' is-active' : ''
+                          }`}
+                        >
+                          <span className="inline-flex items-center gap-2.5">
+                            <ShoppingBag className="tv-profile-menu__icon h-4 w-4" aria-hidden />
+                            Cart
+                          </span>
+                          {cartHoldCount > 0 ? (
+                            <span className="text-xs font-semibold tabular-nums text-finland">{cartHoldCount}</span>
+                          ) : null}
                         </button>
                         <button
                           type="button"
@@ -676,6 +734,25 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                     >
                       <Heart className="tv-profile-menu__icon h-5 w-5" aria-hidden />
                       Saved
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => {
+                        onNavigate('cart');
+                        setIsMobileMenuOpen(false);
+                      }}
+                      aria-current={currentPage === 'cart' ? 'page' : undefined}
+                      className={`lux-flat tv-profile-menu__item w-full justify-between ${
+                        currentPage === 'cart' ? 'is-active' : ''
+                      }`}
+                    >
+                      <span className="inline-flex items-center gap-2.5">
+                        <ShoppingBag className="tv-profile-menu__icon h-5 w-5" aria-hidden />
+                        Cart
+                      </span>
+                      {cartHoldCount > 0 ? (
+                        <span className="text-xs font-semibold tabular-nums text-finland">{cartHoldCount}</span>
+                      ) : null}
                     </button>
                     <button
                       type="button"

@@ -3,7 +3,7 @@
  * RLS ensures only rows where guest_email = auth user email are returned.
  */
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
-import { LogIn, RefreshCw, CalendarDays, MapPin, ChevronDown, X, Copy, Check, Printer, Star } from 'lucide-react';
+import { LogIn, RefreshCw, CalendarDays, MapPin, ChevronDown, X, Copy, Check, Printer, Star, MoreHorizontal } from 'lucide-react';
 import TravelerReviewComposeDialog, {
   type TravelerReviewTarget,
 } from '../components/TravelerReviewComposeDialog';
@@ -116,7 +116,17 @@ import { formatBookingContactForDisplay } from '../lib/listing-booking-contact-p
 import { decrementAvailabilityBooked } from '../data/supabase-availability';
 import { clearBookingsUnread } from '../lib/customerBookingNotifications';
 import { guestFacingBookingNotes } from '../lib/booking-notes';
-import { bookingMatchesTripView, travelerTripIsLive, travelerBookingNeedsPayNow, travelerTripReferenceLabel, sortTravelerCancelledTrips, tripAllowsBrowseLiveListing, tripAllowsLeaveReview } from '../lib/trip-views';
+import { bookingMatchesTripView, travelerTripIsLive, travelerBookingNeedsPayNow, travelerTripReferenceLabel, tripAllowsBrowseLiveListing, tripAllowsLeaveReview, travelerActiveCartHold, travelerHoldExpiresAtMs } from '../lib/trip-views';
+import {
+  TRAVELER_TRIP_PAGE_SIZE,
+  featuredUpcomingTrip,
+  sortTravelerTripRows,
+  travelerCardPickupLine,
+  travelerCheckoutHoldCopy,
+  travelerTripDayLabel,
+  type TravelerTripSort,
+} from '../lib/traveler-trip-list';
+import { bookingCalendarEligible, downloadBookingIcs } from '../lib/booking-calendar';
 import { travelerPublicBookingReference } from '../lib/public-booking-reference';
 import { bookingEligibleForReview } from '../lib/review-eligibility';
 import { partnerBookingNumberMatchesFilterQuery } from '../lib/partner-bookings-search';
@@ -208,6 +218,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   );
   const [tripView, setTripView] = useState<'upcoming' | 'past' | 'cancelled'>('upcoming');
   const [tripSearchQuery, setTripSearchQuery] = useState('');
+  const [tripSort, setTripSort] = useState<TravelerTripSort>('departure');
+  const [tripPageSize, setTripPageSize] = useState(TRAVELER_TRIP_PAGE_SIZE);
+  const [actionMenuId, setActionMenuId] = useState<string | null>(null);
   const [openTripId, setOpenTripId] = useState<string | null>(null);
   const [tripDetailTab, setTripDetailTab] = useState<'overview' | 'details' | 'messages'>('overview');
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
@@ -667,10 +680,24 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
 
   const tripViewBookings = useMemo(() => {
     const rows = bookings.filter((b) => bookingMatchesTripView(b, tripView));
-    if (tripView === 'cancelled') return sortTravelerCancelledTrips(rows);
-    const dir = tripView === 'past' ? -1 : 1;
-    return [...rows].sort((a, b) => dir * (a.booking_date ?? '').localeCompare(b.booking_date ?? ''));
-  }, [bookings, tripView]);
+    return sortTravelerTripRows(rows, tripView, tripSort, (row) =>
+      displayListingTitleFromPurchase(
+        row.purchase_snapshot,
+        titles[row.listing_id] || listingOps[row.listing_id]?.title,
+        bookingProductNoun(row)
+      )
+    );
+  }, [bookings, tripView, tripSort, titles, listingOps]);
+
+  const cartHolds = useMemo(
+    () => bookings.filter((b) => travelerActiveCartHold(b)),
+    [bookings]
+  );
+
+  const confirmedTripCount = useMemo(
+    () => bookings.filter((b) => bookingMatchesTripView(b, 'upcoming') || bookingMatchesTripView(b, 'past') || bookingMatchesTripView(b, 'cancelled')).length,
+    [bookings]
+  );
 
   const visibleBookings = useMemo(() => {
     const q = tripSearchQuery.trim();
@@ -694,6 +721,36 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
       );
     });
   }, [tripViewBookings, tripSearchQuery, listingOps, titles]);
+
+  const featuredTrip = useMemo(() => {
+    if (tripView !== 'upcoming' || tripSearchQuery.trim()) return null;
+    return featuredUpcomingTrip(visibleBookings);
+  }, [tripView, tripSearchQuery, visibleBookings]);
+
+  const remainingBookings = useMemo(
+    () => (featuredTrip ? visibleBookings.filter((b) => b.id !== featuredTrip.id) : visibleBookings),
+    [featuredTrip, visibleBookings]
+  );
+
+  const pagedBookings = useMemo(() => {
+    const featured = featuredTrip ? [featuredTrip] : [];
+    return [...featured, ...remainingBookings.slice(0, tripPageSize)];
+  }, [featuredTrip, remainingBookings, tripPageSize]);
+
+  useEffect(() => {
+    setTripPageSize(TRAVELER_TRIP_PAGE_SIZE);
+  }, [tripView, tripSearchQuery, tripSort]);
+
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const raw = window.sessionStorage.getItem('tv-bookings-scroll');
+    if (!raw) return;
+    const y = Number(raw);
+    window.sessionStorage.removeItem('tv-bookings-scroll');
+    if (Number.isFinite(y)) {
+      window.requestAnimationFrame(() => window.scrollTo(0, y));
+    }
+  }, [loading]);
 
   if (!isSupabaseConfigured()) {
     return (
@@ -889,8 +946,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
             </p>
             <div className="mt-4 flex flex-wrap gap-2">
               {pendingPayBookings[0] ? (
-                <button type="button" onClick={() => setPaymentBanner(null)} className="tv-btn-primary">
-                  Continue on My bookings
+                <button type="button" onClick={() => onNavigate('cart')} className="tv-btn-primary">
+                  Continue checkout
                 </button>
               ) : (
                 <>
@@ -915,24 +972,105 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
             <SkeletonListItem />
             <SkeletonListItem />
           </div>
-        ) : loadError && bookings.length === 0 ? null : bookings.length === 0 ? (
-          <EmptyState
-            icon={CalendarDays}
-            title="No trips yet"
-            body="You have not booked a tour or stay, so this list is empty. When you complete a booking, it appears here."
-            action={
-              <div className="flex flex-wrap gap-2">
-                <button type="button" onClick={() => onNavigate('packages')} className="tv-btn-primary">
-                  Browse tours
-                </button>
-                <button type="button" onClick={() => onNavigate('stays')} className="tv-btn-ghost">
-                  Browse stays
-                </button>
-              </div>
-            }
-          />
+        ) : loadError && bookings.length === 0 ? null : confirmedTripCount === 0 ? (
+          <div className="space-y-5">
+            {cartHolds.length > 0 ? (
+              <section className="tv-finish-booking" aria-labelledby="finish-booking-heading">
+                <h2 id="finish-booking-heading" className="tv-section-heading">Finish your booking</h2>
+                <p className="mt-1 text-sm text-ink-muted">These checkouts are not confirmed trips yet.</p>
+                <ul className="mt-3 space-y-3">
+                  {cartHolds.map((row) => {
+                    const title = displayListingTitleFromPurchase(row.purchase_snapshot, titles[row.listing_id], bookingProductNoun(row));
+                    const amount =
+                      typeof row.total_amount === 'number' && row.total_amount > 0 && row.currency
+                        ? formatMoney(row.total_amount, row.currency)
+                        : typeof row.amount_paid === 'number' && row.amount_paid > 0 && row.currency
+                          ? formatMoney(row.amount_paid, row.currency)
+                          : null;
+                    const thumb = listingOps[row.listing_id]?.image ?? null;
+                    return (
+                      <li key={row.id} className="tv-finish-booking__card">
+                        <div className="tv-finish-booking__main">
+                          {thumb ? (
+                            <img src={thumb} alt="" className="tv-finish-booking__thumb" width={68} height={68} />
+                          ) : null}
+                          <div className="min-w-0">
+                            <p className="font-semibold text-ink">{title}</p>
+                            <p className="mt-1 text-sm text-ink-muted">
+                              {row.booking_date ? formatBookingDateDisplay(row.booking_date) : 'Date pending'}
+                              {row.guests ? ` · ${row.guests} ${row.guests === 1 ? 'guest' : 'guests'}` : ''}
+                              {amount ? ` · ${amount}` : ''}
+                            </p>
+                            <p className="mt-1 text-sm text-ink">{travelerCheckoutHoldCopy(row, travelerHoldExpiresAtMs(row))}</p>
+                          </div>
+                        </div>
+                        <button type="button" className="tv-btn-primary" onClick={() => onNavigate('cart')}>
+                          Continue checkout
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : (
+              <EmptyState
+                icon={CalendarDays}
+                title="No trips yet"
+                body="You have not booked a tour or stay, so this list is empty. When you complete a booking, it appears here."
+                action={
+                  <div className="flex flex-wrap gap-2">
+                    <button type="button" onClick={() => onNavigate('packages')} className="tv-btn-primary">
+                      Browse tours
+                    </button>
+                    <button type="button" onClick={() => onNavigate('stays')} className="tv-btn-ghost">
+                      Browse stays
+                    </button>
+                  </div>
+                }
+              />
+            )}
+          </div>
         ) : (
           <div className="space-y-3">
+            {cartHolds.length > 0 ? (
+              <section className="tv-finish-booking" aria-labelledby="finish-booking-heading">
+                <h2 id="finish-booking-heading" className="tv-section-heading">Finish your booking</h2>
+                <p className="mt-1 text-sm text-ink-muted">These checkouts are not confirmed trips yet.</p>
+                <ul className="mt-3 space-y-3">
+                  {cartHolds.map((row) => {
+                    const title = displayListingTitleFromPurchase(row.purchase_snapshot, titles[row.listing_id], bookingProductNoun(row));
+                    const amount =
+                      typeof row.total_amount === 'number' && row.total_amount > 0 && row.currency
+                        ? formatMoney(row.total_amount, row.currency)
+                        : typeof row.amount_paid === 'number' && row.amount_paid > 0 && row.currency
+                          ? formatMoney(row.amount_paid, row.currency)
+                          : null;
+                    const thumb = listingOps[row.listing_id]?.image ?? null;
+                    return (
+                      <li key={row.id} className="tv-finish-booking__card">
+                        <div className="tv-finish-booking__main">
+                          {thumb ? (
+                            <img src={thumb} alt="" className="tv-finish-booking__thumb" width={68} height={68} />
+                          ) : null}
+                          <div className="min-w-0">
+                            <p className="font-semibold text-ink">{title}</p>
+                            <p className="mt-1 text-sm text-ink-muted">
+                              {row.booking_date ? formatBookingDateDisplay(row.booking_date) : 'Date pending'}
+                              {row.guests ? ` · ${row.guests} ${row.guests === 1 ? 'guest' : 'guests'}` : ''}
+                              {amount ? ` · ${amount}` : ''}
+                            </p>
+                            <p className="mt-1 text-sm text-ink">{travelerCheckoutHoldCopy(row, travelerHoldExpiresAtMs(row))}</p>
+                          </div>
+                        </div>
+                        <button type="button" className="tv-btn-primary" onClick={() => onNavigate('cart')}>
+                          Continue checkout
+                        </button>
+                      </li>
+                    );
+                  })}
+                </ul>
+              </section>
+            ) : null}
             <div className="tv-trips-toolbar">
               <div
                 className="tv-trips-toolbar__tabs"
@@ -960,17 +1098,36 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                   </button>
                 ))}
               </div>
-              <label className="tv-trips-toolbar__search">
-                <span className="sr-only">Search bookings</span>
-                <input
-                  id="trips-search"
-                  type="search"
-                  value={tripSearchQuery}
-                  onChange={(e) => setTripSearchQuery(e.target.value)}
-                  placeholder="Search bookings"
-                  className="tv-input tv-trips-toolbar__search-input"
-                />
-              </label>
+              {tripViewBookings.length > 0 || tripSearchQuery.trim() ? (
+                <>
+                  <label className="tv-trips-toolbar__search">
+                    <span className="sr-only">Search bookings</span>
+                    <input
+                      id="trips-search"
+                      type="search"
+                      value={tripSearchQuery}
+                      onChange={(e) => setTripSearchQuery(e.target.value)}
+                      placeholder="Search bookings"
+                      className="tv-input tv-trips-toolbar__search-input"
+                    />
+                  </label>
+                  {tripViewBookings.length > 1 ? (
+                    <label className="tv-trips-toolbar__sort">
+                      <span className="sr-only">Sort bookings</span>
+                      <select
+                        value={tripSort}
+                        onChange={(e) => setTripSort(e.target.value as TravelerTripSort)}
+                        className="tv-input tv-trips-toolbar__sort-input"
+                      >
+                        <option value="departure">
+                          {tripView === 'past' ? 'Most recent' : 'Nearest departure'}
+                        </option>
+                        <option value="title">Experience name</option>
+                      </select>
+                    </label>
+                  ) : null}
+                </>
+              ) : null}
             </div>
             <div
               id={TRIPS_TABPANEL_ID}
@@ -996,17 +1153,19 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 className="py-8"
                 title={
                   tripView === 'upcoming'
-                    ? 'No upcoming trips'
+                    ? 'No upcoming reservations'
                     : tripView === 'past'
-                      ? 'No past trips'
-                      : 'No cancelled trips'
+                      ? 'No past reservations'
+                      : 'No cancelled reservations'
                 }
                 body={
                   tripView === 'upcoming'
-                    ? 'Nothing is scheduled yet. Book a tour or stay to see it here.'
+                    ? cartHolds.length > 0
+                      ? 'You have an unfinished checkout above. Confirmed trips will appear here after payment.'
+                      : 'Nothing is scheduled yet. Book a tour or stay to see it here.'
                     : tripView === 'past'
-                      ? 'You have no completed trips in this list yet. That is normal until a booked date has passed.'
-                      : 'You have no cancelled bookings. A cancelled booking stays here with its refund status.'
+                      ? 'Completed experiences will appear here after the booked date has passed.'
+                      : 'Cancelled bookings stay here with their refund status.'
                 }
                 action={
                   tripView === 'upcoming' ? (
@@ -1030,7 +1189,10 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
             ) : (
           <div className="space-y-4">
           <div className="space-y-3">
-            {visibleBookings.map((b) => {
+            {featuredTrip ? (
+              <p className="tv-trips-kicker">Next upcoming experience</p>
+            ) : null}
+            {pagedBookings.map((b) => {
               const open = openTripId === b.id;
               const lifecycle = bookingIsRental(b)
                 ? rentalBookingSimpleStatusLabel(b)
@@ -1118,6 +1280,10 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 listingPickupCopyIncomplete(tripMeeting || null, tripPickupInstructions || null) &&
                 !b.pickup_time;
               const thumb = ops?.image ?? null;
+              const destinationLine = (ops?.city || ops?.destination || '').trim();
+              const pickupCardLine = !isStay && !isRental
+                ? travelerCardPickupLine(pickupView, tripView)
+                : null;
               const placeLine = (() => {
                 if (!isStay && !isRental && pickupView.value) return pickupView.value;
                 if (rentalSnap?.pickupAddress?.trim()) return rentalSnap.pickupAddress.trim();
@@ -1156,7 +1322,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     return `${formatBookingDateDisplay(stay.checkIn)} → ${formatBookingDateDisplay(stay.checkOut)}`;
                   }
                 }
-                return b.booking_date ? formatBookingDateDisplay(b.booking_date) : 'Date TBC';
+                const day = travelerTripDayLabel(b);
+                const date = b.booking_date ? formatBookingDateDisplay(b.booking_date) : 'Date TBC';
+                return day ? `${day} · ${date}` : date;
               })();
               // Phase 1551/1581/1588: nights from stayRange; paid+nightly via stayPaidAdjacentNightCount.
               const stayNightsSuffix = (() => {
@@ -1190,10 +1358,15 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 travelerTripReferenceLabel(b.booking_number);
               const needsPay = travelerBookingNeedsPayNow(b);
               return (
+              <div key={b.id}>
+              {featuredTrip && remainingBookings[0]?.id === b.id ? (
+                <p className="tv-trips-kicker">Remaining reservations</p>
+              ) : null}
               <article
-                key={b.id}
                 data-open={open ? 'true' : 'false'}
                 className={`tv-trip-card${
+                  featuredTrip?.id === b.id ? ' tv-trip-card--featured' : ''
+                }${
                   openCancel && !open ? ' tv-trip-card--host-cancel' : ''
                 }`}
               >
@@ -1241,6 +1414,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         <h3 className="tv-trip-card__title" title={tripTitle}>
                           {tripTitle}
                         </h3>
+                        {destinationLine ? (
+                          <p className="tv-trip-card__destination">{destinationLine}</p>
+                        ) : null}
                         <p className="tv-trip-card__when">
                           {dateLine}
                           {timeBit ? ` · ${timeBit}` : ''}
@@ -1250,30 +1426,12 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       <div className="tv-trip-card__aside">
                         {(() => {
                           const money = travelerBookingMoneyBreakdown(b);
-                          if (!money || !bookingPaymentWasCollected(b.payment_status)) return null;
-                          if (money.showRefundBreakdown) {
-                            return (
-                              <p className="tv-trip-card__price">
-                                <span>Paid {money.originalMajor != null ? formatMoney(money.originalMajor, b.currency) : '—'}</span>
-                                <span>Refunded {formatMoney(money.refundedMajor, b.currency)}</span>
-                                <span>Net {money.netMajor != null ? formatMoney(money.netMajor, b.currency) : '—'}</span>
-                                {showStripeTestAmountBadge(b.checkout_session_id) ? (
-                                  <span className="tv-trip-card__test">{STRIPE_TEST_AMOUNT_BADGE}</span>
-                                ) : null}
-                              </p>
-                            );
-                          }
-                          if (money.netMajor != null && money.netMajor > 0) {
-                            return (
-                              <p className="tv-trip-card__price">
-                                {formatMoney(money.netMajor, b.currency)}
-                                {showStripeTestAmountBadge(b.checkout_session_id) ? (
-                                  <span className="tv-trip-card__test">{STRIPE_TEST_AMOUNT_BADGE}</span>
-                                ) : null}
-                              </p>
-                            );
-                          }
-                          return null;
+                          if (!money?.showRefundBreakdown) return null;
+                          return (
+                            <StatusChip tone="warn">
+                              {customerPaymentStatusLabel(payLabel)}
+                            </StatusChip>
+                          );
                         })()}
                         <span className="tv-trip-card__view" aria-hidden>
                           {open ? 'Close' : 'View booking'}
@@ -1296,10 +1454,10 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         ) : null}
                       </span>
                       <span className="tv-trip-card__facts-inline">
-                        {placeLine ? (
+                        {((!isStay && !isRental ? pickupCardLine : placeLine)) ? (
                           <span className="tv-trip-card__place">
                             <MapPin className="h-3 w-3 shrink-0 text-ink-faint" aria-hidden />
-                            <span className="truncate">{placeLine}</span>
+                            <span>{!isStay && !isRental ? pickupCardLine : placeLine}</span>
                           </span>
                         ) : null}
                         <span className="shrink-0">
@@ -1313,27 +1471,125 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     </div>
                   </div>
                 </button>
-                {!open &&
-                tripView === 'past' &&
-                tripAllowsLeaveReview(ops) &&
-                bookingEligibleForReview(b) ? (
+                {!open && tripView !== 'cancelled' ? (
                   <div className="tv-trip-card__actions">
                     <button
                       type="button"
-                      onClick={() =>
-                        setReviewTarget({
-                          bookingId: b.id,
-                          listingId: b.listing_id,
-                          listingTitle: tripTitle,
-                          imageUrl: thumb,
-                          mode: reviewedListingIds.has(b.listing_id) ? 'edit' : 'write',
-                        })
-                      }
-                      className="tv-trip-card__action-link lux-flat"
+                      className={`tv-trip-card__action-link lux-flat${
+                        featuredTrip?.id === b.id ? ' tv-trip-card__action-link--primary' : ''
+                      }`}
+                      onClick={() => {
+                        setOpenTripId(b.id);
+                        setTripDetailTab('overview');
+                        const url = new URL(window.location.href);
+                        url.searchParams.set('booking', b.id);
+                        window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+                      }}
                     >
-                      <Star className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                      {reviewedListingIds.has(b.listing_id) ? 'Edit review' : 'Write review'}
+                      View booking
                     </button>
+                    {bookingPaymentWasCollected(b.payment_status) ? (
+                      <button
+                        type="button"
+                        className="tv-trip-card__action-link lux-flat"
+                        onClick={() => {
+                          window.sessionStorage.setItem('tv-bookings-scroll', String(window.scrollY));
+                          window.history.pushState({}, '', `/booking-voucher?booking=${encodeURIComponent(b.id)}`);
+                          onNavigate('booking-voucher');
+                        }}
+                      >
+                        Voucher
+                      </button>
+                    ) : null}
+                    {tripView === 'past' &&
+                    tripAllowsLeaveReview(ops) &&
+                    bookingEligibleForReview(b) ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setReviewTarget({
+                            bookingId: b.id,
+                            listingId: b.listing_id,
+                            listingTitle: tripTitle,
+                            imageUrl: thumb,
+                            mode: reviewedListingIds.has(b.listing_id) ? 'edit' : 'write',
+                          })
+                        }
+                        className="tv-trip-card__action-link lux-flat"
+                      >
+                        <Star className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                        {reviewedListingIds.has(b.listing_id) ? 'Edit review' : 'Write review'}
+                      </button>
+                    ) : null}
+                    <div className="tv-trip-card__more">
+                      <button
+                        type="button"
+                        className="tv-trip-card__action-link lux-flat"
+                        aria-expanded={actionMenuId === b.id}
+                        aria-haspopup="menu"
+                        onClick={() => setActionMenuId((cur) => (cur === b.id ? null : b.id))}
+                      >
+                        <MoreHorizontal className="h-4 w-4" aria-hidden />
+                        More
+                      </button>
+                      {actionMenuId === b.id ? (
+                        <div className="tv-trip-card__menu" role="menu">
+                          <button
+                            type="button"
+                            role="menuitem"
+                            onClick={() => {
+                              setActionMenuId(null);
+                              setOpenTripId(b.id);
+                              setTripDetailTab('messages');
+                              const url = new URL(window.location.href);
+                              url.searchParams.set('booking', b.id);
+                              window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+                            }}
+                          >
+                            {isStay ? 'Message host' : 'Contact operator'}
+                          </button>
+                          {tripView === 'upcoming' && pickupCardLine ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setActionMenuId(null);
+                                setOpenTripId(b.id);
+                                setTripDetailTab('details');
+                                const url = new URL(window.location.href);
+                                url.searchParams.set('booking', b.id);
+                                window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+                              }}
+                            >
+                              Pickup or meeting details
+                            </button>
+                          ) : null}
+                          {bookingCalendarEligible(b) ? (
+                            <button
+                              type="button"
+                              role="menuitem"
+                              onClick={() => {
+                                setActionMenuId(null);
+                                downloadBookingIcs({
+                                  id: b.id,
+                                  status: b.status,
+                                  payment_status: b.payment_status,
+                                  booking_date: b.booking_date,
+                                  start_time: b.start_time,
+                                  special_requests: b.special_requests,
+                                  purchase_snapshot: b.purchase_snapshot,
+                                  public_reference: b.public_reference,
+                                  title: tripTitle,
+                                  meetingPoint: tripMeeting,
+                                });
+                              }}
+                            >
+                              Add to calendar
+                            </button>
+                          ) : null}
+                        </div>
+                      ) : null}
+                    </div>
                   </div>
                 ) : null}
                 {!open && tripView === 'cancelled' ? (
@@ -1715,25 +1971,33 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     !isStay &&
                     tripPlaceValue ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          {tripPlaceHeading}
-                        </dt>
-                        <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
-                          {tripPlaceValue}
-                          {pickupView.detail ? (
-                            <span className="mt-1 block text-sm font-normal text-ink-muted">{pickupView.detail}</span>
-                          ) : null}
-                          {pickupView.directionsQuery ? (
-                          <a
-                            href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickupView.directionsQuery)}`}
-                            target="_blank"
-                            rel="noreferrer"
-                            className="mt-1 block text-sm font-semibold text-finland underline-offset-2 hover:underline"
-                          >
-                            Directions
-                          </a>
-                          ) : null}
-                        </dd>
+                        {placeLine ? null : (
+                          <>
+                            <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                              {tripPlaceHeading}
+                            </dt>
+                            <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
+                              {tripPlaceValue}
+                            </dd>
+                          </>
+                        )}
+                        {pickupView.detail ? (
+                          <dd className="mt-0.5 text-sm text-ink-muted break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
+                            {pickupView.detail}
+                          </dd>
+                        ) : null}
+                        {pickupView.directionsQuery ? (
+                          <dd>
+                            <a
+                              href={`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(pickupView.directionsQuery)}`}
+                              target="_blank"
+                              rel="noreferrer"
+                              className="mt-1 block text-sm font-semibold text-finland underline-offset-2 hover:underline"
+                            >
+                              Directions
+                            </a>
+                          </dd>
+                        ) : null}
                         {tripLogistics.map((line) => (
                           <dd key={line} className="mt-0.5 text-sm text-ink-muted">{line}</dd>
                         ))}
@@ -2208,8 +2472,18 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 </div>
                 ) : null}
               </article>
+              </div>
             );
             })}
+            {remainingBookings.length > tripPageSize ? (
+              <button
+                type="button"
+                className="tv-btn-secondary"
+                onClick={() => setTripPageSize((n) => n + TRAVELER_TRIP_PAGE_SIZE)}
+              >
+                Load more bookings
+              </button>
+            ) : null}
           </div>
           </div>
             )}

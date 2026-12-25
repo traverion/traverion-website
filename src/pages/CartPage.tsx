@@ -1,6 +1,7 @@
 /**
- * Active inventory reservations. A row stays here only while the server hold
- * has not expired. Confirmed trips stay on Trips.
+ * Unfinished Instant Book checkouts. Confirmed trips stay on My bookings.
+ * Tour and stay pending holds occupy inventory while hold_expires_at is live.
+ * Rental Instant Book checkout does not reserve inventory until payment succeeds.
  */
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { LogIn, ShoppingBag } from 'lucide-react';
@@ -17,22 +18,26 @@ import {
 import { travelerPayNowCtaLabel } from '../lib/traveler-env-presentation';
 import { formatMoney } from '../lib/money';
 import { travelerActiveCartHold, travelerHoldExpiresAtMs } from '../lib/trip-views';
+import { travelerCheckoutHoldCopy } from '../lib/traveler-trip-list';
 import { USER_ERROR, userFacingError } from '../lib/userFacingError';
 
 type Props = {
   onNavigate: (page: string) => void;
 };
 
-function formatHoldCountdown(expiresAtMs: number, nowMs: number): string {
-  const totalSec = Math.max(0, Math.floor((expiresAtMs - nowMs) / 1000));
-  const minutes = Math.floor(totalSec / 60);
-  const seconds = totalSec % 60;
-  return `${minutes}:${String(seconds).padStart(2, '0')}`;
-}
-
 function holdTitle(row: BookingRow): string {
   const title = row.purchase_snapshot?.listingTitle?.trim();
   return title || 'Reservation';
+}
+
+function holdAmount(row: BookingRow): string | null {
+  const amount =
+    typeof row.total_amount === 'number' && row.total_amount > 0
+      ? row.total_amount
+      : typeof row.amount_paid === 'number' && row.amount_paid > 0
+        ? row.amount_paid
+        : null;
+  return amount != null && row.currency ? formatMoney(amount, row.currency) : null;
 }
 
 export default function CartPage({ onNavigate }: Props) {
@@ -42,7 +47,6 @@ export default function CartPage({ onNavigate }: Props) {
   const [error, setError] = useState<string | null>(null);
   const [payingId, setPayingId] = useState<string | null>(null);
   const [actionError, setActionError] = useState<string | null>(null);
-  const [nowMs, setNowMs] = useState(() => Date.now());
   const [paymentCancelled] = useState(
     () => typeof window !== 'undefined' && readStripeCheckoutReturnBanner(window.location.search) === 'cancelled'
   );
@@ -69,14 +73,9 @@ export default function CartPage({ onNavigate }: Props) {
     void load();
   }, [load]);
 
-  useEffect(() => {
-    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
-    return () => window.clearInterval(id);
-  }, []);
-
   const holds = useMemo(
-    () => rows.filter((row) => travelerActiveCartHold(row, nowMs)),
-    [rows, nowMs]
+    () => rows.filter((row) => travelerActiveCartHold(row, Date.now())),
+    [rows]
   );
 
   const pay = async (row: BookingRow) => {
@@ -108,8 +107,7 @@ export default function CartPage({ onNavigate }: Props) {
           <p className="tv-eyebrow">Your travel</p>
           <h1 className="tv-page-title !text-[1.75rem] sm:!text-[2rem]">Cart</h1>
           <p className="tv-lede mt-2">
-            Open Instant Book checkouts stay here while checkout is open. Nights are not reserved until payment
-            succeeds.
+            Finish an open checkout here. Confirmed trips stay in My bookings.
           </p>
         </header>
 
@@ -135,7 +133,7 @@ export default function CartPage({ onNavigate }: Props) {
           <EmptyState
             icon={LogIn}
             title="Log in to see your cart"
-            body="Reservations are kept on your traveler account."
+            body="Unfinished checkouts are kept on your traveler account."
             action={
               <button type="button" className="tv-btn-primary" onClick={() => requestAuth()}>
                 Log in
@@ -152,22 +150,23 @@ export default function CartPage({ onNavigate }: Props) {
           <EmptyState
             icon={ShoppingBag}
             title="Your cart is empty"
-            body="An unpaid checkout appears here after you continue to payment, and leaves when it expires or when payment succeeds. Inventory is not reserved until payment succeeds."
+            body="An unpaid checkout appears here after you continue to payment, and leaves when the checkout window ends or payment succeeds."
             action={
-              <button type="button" className="tv-btn-primary" onClick={() => onNavigate('packages')}>
-                Browse tours
-              </button>
+              <div className="flex flex-wrap gap-2">
+                <button type="button" className="tv-btn-primary" onClick={() => onNavigate('packages')}>
+                  Browse tours
+                </button>
+                <button type="button" className="tv-btn-ghost" onClick={() => onNavigate('bookings')}>
+                  My bookings
+                </button>
+              </div>
             }
           />
         ) : (
           <ul className="mx-auto max-w-3xl space-y-3">
             {holds.map((row) => {
               const expiresAt = travelerHoldExpiresAtMs(row);
-              const remaining = expiresAt == null ? null : formatHoldCountdown(expiresAt, nowMs);
-              const amount =
-                typeof row.amount_paid === 'number' && row.amount_paid > 0 && row.currency
-                  ? formatMoney(row.amount_paid, row.currency)
-                  : null;
+              const amount = holdAmount(row);
               return (
                 <li key={row.id} className="rounded-xl border border-black/[0.08] bg-white p-4">
                   <p className="text-sm font-semibold text-ink">{holdTitle(row)}</p>
@@ -176,10 +175,8 @@ export default function CartPage({ onNavigate }: Props) {
                     {row.guests ? ` · ${row.guests} ${row.guests === 1 ? 'guest' : 'guests'}` : ''}
                     {amount ? ` · ${amount}` : ''}
                   </p>
-                  <p className="mt-2 text-sm font-medium tabular-nums text-ink">
-                    {remaining
-                      ? `Checkout open · not reserved · ${remaining}`
-                      : 'Checkout window unavailable'}
+                  <p className="mt-2 text-sm font-medium text-ink">
+                    {travelerCheckoutHoldCopy(row, expiresAt)}
                   </p>
                   <button
                     type="button"

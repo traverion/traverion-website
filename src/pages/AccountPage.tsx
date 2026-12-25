@@ -8,6 +8,7 @@ import {
   ChevronRight,
   LogIn,
   LogOut,
+  ShoppingBag,
 } from 'lucide-react';
 import { SkeletonFormFields, SkeletonConsumerPage } from '../components/ui/Skeleton';
 import { USER_ERROR, userFacingError } from '../lib/userFacingError';
@@ -24,7 +25,7 @@ import {
   saveConsumerProfile,
   normalizeConsumerPhone,
 } from '../data/supabase-consumer-profile';
-import { bookingAppearsInTravelerTrips } from '../lib/trip-views';
+import { bookingAppearsInTravelerTrips, travelerActiveCartHold } from '../lib/trip-views';
 import NoticeCallout from '../components/NoticeCallout';
 interface AccountPageProps {
   onNavigate: (page: string) => void;
@@ -33,7 +34,7 @@ interface AccountPageProps {
 /** Layer C: named Account region (MyBookings My bookings / Wishlist Saved landmark parity). */
 const ACCOUNT_HEADING_ID = 'account-heading';
 
-type HubStats = { bookings: number; wishlist: number };
+type HubStats = { bookings: number; wishlist: number; cart: number };
 
 function profileFieldsEqual(a: { name: string; phone: string }, b: { name: string; phone: string }) {
   return a.name.trim() === b.name.trim() && a.phone.trim() === b.phone.trim();
@@ -76,6 +77,7 @@ export default function AccountPage({ onNavigate }: AccountPageProps) {
       setStats({
         bookings: bookings.filter(bookingAppearsInTravelerTrips).length,
         wishlist: wishlistIds.length,
+        cart: bookings.filter((row) => travelerActiveCartHold(row)).length,
       });
     } catch (e) {
       if (gen !== statsGenRef.current) return;
@@ -284,6 +286,14 @@ export default function AccountPage({ onNavigate }: AccountPageProps) {
       icon: Heart,
       count: stats != null ? badge(stats.wishlist) : undefined,
       onClick: () => onNavigate('wishlist'),
+    },
+    {
+      id: 'cart',
+      title: 'Cart',
+      description: 'Unfinished checkouts you can still complete',
+      icon: ShoppingBag,
+      count: stats != null ? badge(stats.cart) : undefined,
+      onClick: () => onNavigate('cart'),
     },
   ];
 
