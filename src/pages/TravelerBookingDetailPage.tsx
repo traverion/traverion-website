@@ -213,6 +213,15 @@ function Fact({ label, children }: { label: string; children: ReactNode }) {
   );
 }
 
+function pickupStateLabel(kind: string): string | null {
+  if (kind === 'verified_pickup') return 'Confirmed pickup';
+  if (kind === 'meeting_point') return 'Meeting point confirmed';
+  if (kind === 'place_of_stay') return 'Unverified pickup';
+  if (kind === 'deferred') return 'Pickup pending';
+  if (kind === 'unconfirmed') return 'Pickup unconfirmed';
+  return null;
+}
+
 export default function TravelerBookingDetailPage({ bookingId, onNavigate, onTourSelect }: Props) {
   const { user, loading: authLoading } = useAuth();
   const resolvedId = useMemo(() => {
@@ -792,7 +801,15 @@ export default function TravelerBookingDetailPage({ bookingId, onNavigate, onTou
             <ArrowLeft className="h-4 w-4" aria-hidden />
             Back to My bookings
           </button>
-          <p className="tv-booking-detail__status">{lifecycle}</p>
+          <div className="tv-booking-detail__status-row">
+            <p className={`tv-booking-detail__status tv-booking-detail__status--${tripView}`}>{lifecycle}</p>
+            {tripView === 'past' ? <p className="tv-booking-detail__status tv-booking-detail__status--past">Past</p> : null}
+            {payLabel !== lifecycle ? (
+              <p className="tv-booking-detail__status tv-booking-detail__status--pay">
+                {customerPaymentStatusLabel(payLabel)}
+              </p>
+            ) : null}
+          </div>
           <h1 className="tv-booking-detail__title">{title}</h1>
           {operatorName ? <p className="tv-booking-detail__operator">Operated by {operatorName}</p> : null}
           {destination ? <p className="tv-booking-detail__destination">{destination}</p> : null}
@@ -859,73 +876,6 @@ export default function TravelerBookingDetailPage({ bookingId, onNavigate, onTou
           </section>
         ) : null}
 
-        <section className="tv-booking-detail__actions" aria-label="Booking actions">
-          {voucherAvailable ? (
-            <button type="button" className="tv-btn-primary" onClick={openVoucher} aria-label="Open booking voucher">
-              <Printer className="h-4 w-4" aria-hidden />
-              Open voucher
-            </button>
-          ) : null}
-          <button
-            type="button"
-            className="tv-btn-secondary"
-            onClick={() => document.getElementById('booking-messages')?.scrollIntoView({ behavior: 'smooth' })}
-          >
-            <MessageSquare className="h-4 w-4" aria-hidden />
-            {isStay ? 'Message host' : 'Message operator'}
-          </button>
-          {showPickupSection ? (
-            <button
-              type="button"
-              className="tv-btn-secondary"
-              onClick={() => document.getElementById('booking-pickup')?.scrollIntoView({ behavior: 'smooth' })}
-            >
-              <MapPin className="h-4 w-4" aria-hidden />
-              {pickupView.kind === 'meeting_point' ? 'View meeting details' : 'View pickup details'}
-            </button>
-          ) : null}
-          {calendarAvailable ? (
-            <button type="button" className="tv-btn-secondary" onClick={addCalendar}>
-              <CalendarPlus className="h-4 w-4" aria-hidden />
-              Add to calendar
-            </button>
-          ) : null}
-          <div className="tv-booking-detail__more">
-            <button type="button" className="tv-btn-ghost" onClick={() => setMoreOpen((v) => !v)}>
-              More
-            </button>
-            {moreOpen ? (
-              <div className="tv-booking-detail__menu" role="menu">
-                {canBrowse && onTourSelect ? (
-                  <button
-                    type="button"
-                    role="menuitem"
-                    onClick={() => {
-                      setMoreOpen(false);
-                      onTourSelect({
-                        id: b.listing_id,
-                        ...(isStay ? { listingExtras: { inventoryFamily: 'stay' as const } } : {}),
-                      });
-                    }}
-                  >
-                    Browse experience again
-                  </button>
-                ) : null}
-                <button
-                  type="button"
-                  role="menuitem"
-                  onClick={() => {
-                    setMoreOpen(false);
-                    onNavigate('contact');
-                  }}
-                >
-                  Contact Traverion support
-                </button>
-              </div>
-            ) : null}
-          </div>
-        </section>
-
         {isStayRequestAwaitingHost(b) ? (
           <StayRequestActions role="traveler" booking={{ ...b, listingTitle: title }} onDone={() => void load()} />
         ) : null}
@@ -945,17 +895,6 @@ export default function TravelerBookingDetailPage({ bookingId, onNavigate, onTou
                 }
               });
             }}
-          />
-        ) : null}
-        {tripView !== 'past' ? (
-          <BookingSupportCasePanel
-            booking={b}
-            cases={supportCases}
-            onContactOperator={() =>
-              document.getElementById('booking-messages')?.scrollIntoView({ behavior: 'smooth' })
-            }
-            onContactSupport={() => onNavigate('contact')}
-            onOpened={() => void load()}
           />
         ) : null}
 
@@ -995,66 +934,20 @@ export default function TravelerBookingDetailPage({ bookingId, onNavigate, onTou
           </NoticeCallout>
         ) : null}
 
-        {canReview ? (
-          <section className="tv-booking-detail__card tv-trip-card__review-invite">
-            {myReview && myReview.rating >= 1 ? (
-              <>
-                <div>
-                  <p className="font-semibold text-ink">Your review</p>
-                  <p className="mt-1 text-sm text-ink-muted">
-                    {myReview.rating}/5
-                    {myReview.comment ? ` · ${myReview.comment}` : ''}
-                  </p>
-                  <p className="mt-1 text-xs text-ink-faint">
-                    {myReview.is_anonymous ? 'Posted anonymously' : `Posted as ${displayReviewGuestName(myReview)}`}
-                  </p>
-                </div>
-                <button
-                  type="button"
-                  className="tv-btn-secondary"
-                  onClick={() =>
-                    setReviewTarget({
-                      bookingId: b.id,
-                      listingId: b.listing_id,
-                      listingTitle: title,
-                      imageUrl: thumb,
-                      mode: 'edit',
-                    })
-                  }
-                >
-                  Edit review
-                </button>
-              </>
-            ) : (
-              <>
-                <div>
-                  <p className="font-semibold text-ink">{isStay ? 'How was your stay?' : 'How was the experience?'}</p>
-                  <p className="mt-1 text-sm text-ink-muted">Share feedback for other travelers.</p>
-                </div>
-                <button
-                  type="button"
-                  className="tv-btn-secondary"
-                  onClick={() =>
-                    setReviewTarget({
-                      bookingId: b.id,
-                      listingId: b.listing_id,
-                      listingTitle: title,
-                      imageUrl: thumb,
-                      mode: 'write',
-                    })
-                  }
-                >
-                  <Star className="h-4 w-4" aria-hidden />
-                  Write a review
-                </button>
-              </>
-            )}
-          </section>
-        ) : null}
-
         {showPickupSection ? (
-          <section id="booking-pickup" className="tv-booking-detail__card tv-booking-detail__pickup">
-            <p className="tv-eyebrow">Pickup and meeting</p>
+          <section
+            id="booking-pickup"
+            className="tv-booking-detail__card tv-booking-detail__pickup"
+            data-pickup-kind={pickupView.kind}
+          >
+            <div className="tv-booking-detail__pickup-head">
+              <p className="tv-eyebrow">Pickup and meeting</p>
+              {pickupStateLabel(pickupView.kind) ? (
+                <span className={`tv-booking-detail__pickup-state tv-booking-detail__pickup-state--${pickupView.kind}`}>
+                  {pickupStateLabel(pickupView.kind)}
+                </span>
+              ) : null}
+            </div>
             <h2>{pickupView.heading}</h2>
             <p className="tv-booking-detail__pickup-value">{pickupView.value || 'Details are not published yet.'}</p>
             {pickupView.detail && (prepVisible || pickupView.kind === 'place_of_stay' || pickupView.kind === 'verified_pickup') ? (
@@ -1162,6 +1055,158 @@ export default function TravelerBookingDetailPage({ bookingId, onNavigate, onTou
                 <Fact label="House rules">{displayStayHouseRulesFromPurchase(b.purchase_snapshot)}</Fact>
               ) : null}
             </dl>
+          </section>
+        ) : null}
+
+        <section className="tv-booking-detail__actions" aria-label="Booking actions">
+          {voucherAvailable ? (
+            <button
+              type="button"
+              className="tv-btn-primary tv-booking-detail__action-docked"
+              onClick={openVoucher}
+              aria-label="Open booking voucher"
+            >
+              <Printer className="h-4 w-4" aria-hidden />
+              Open voucher
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="tv-btn-secondary"
+            onClick={() => document.getElementById('booking-messages')?.scrollIntoView({ behavior: 'smooth' })}
+          >
+            <MessageSquare className="h-4 w-4" aria-hidden />
+            {isStay ? 'Message host' : 'Message operator'}
+          </button>
+          {showPickupSection ? (
+            <button
+              type="button"
+              className="tv-btn-secondary tv-booking-detail__action-docked"
+              onClick={() => document.getElementById('booking-pickup')?.scrollIntoView({ behavior: 'smooth' })}
+            >
+              <MapPin className="h-4 w-4" aria-hidden />
+              {pickupView.kind === 'meeting_point' ? 'View meeting details' : 'View pickup details'}
+            </button>
+          ) : null}
+          {calendarAvailable ? (
+            <button type="button" className="tv-btn-secondary tv-booking-detail__action-calendar" onClick={addCalendar}>
+              <CalendarPlus className="h-4 w-4" aria-hidden />
+              Add to calendar
+            </button>
+          ) : null}
+          <div className="tv-booking-detail__more">
+            <button type="button" className="tv-btn-ghost" onClick={() => setMoreOpen((v) => !v)}>
+              More
+            </button>
+            {moreOpen ? (
+              <div className="tv-booking-detail__menu" role="menu">
+                {calendarAvailable ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    className="tv-booking-detail__menu-mobile"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      addCalendar();
+                    }}
+                  >
+                    Add to calendar
+                  </button>
+                ) : null}
+                {canBrowse && onTourSelect ? (
+                  <button
+                    type="button"
+                    role="menuitem"
+                    onClick={() => {
+                      setMoreOpen(false);
+                      onTourSelect({
+                        id: b.listing_id,
+                        ...(isStay ? { listingExtras: { inventoryFamily: 'stay' as const } } : {}),
+                      });
+                    }}
+                  >
+                    Browse experience again
+                  </button>
+                ) : null}
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onNavigate('contact');
+                  }}
+                >
+                  Contact Traverion support
+                </button>
+                <button
+                  type="button"
+                  role="menuitem"
+                  onClick={() => {
+                    setMoreOpen(false);
+                    onNavigate('contact');
+                  }}
+                >
+                  Report a problem
+                </button>
+              </div>
+            ) : null}
+          </div>
+        </section>
+
+        {canReview ? (
+          <section className="tv-booking-detail__card tv-trip-card__review-invite">
+            {myReview && myReview.rating >= 1 ? (
+              <>
+                <div>
+                  <p className="font-semibold text-ink">Your review</p>
+                  <p className="mt-1 text-sm text-ink-muted">
+                    {myReview.rating}/5
+                    {myReview.comment ? ` · ${myReview.comment}` : ''}
+                  </p>
+                  <p className="mt-1 text-xs text-ink-faint">
+                    {myReview.is_anonymous ? 'Posted anonymously' : `Posted as ${displayReviewGuestName(myReview)}`}
+                  </p>
+                </div>
+                <button
+                  type="button"
+                  className="tv-btn-secondary"
+                  onClick={() =>
+                    setReviewTarget({
+                      bookingId: b.id,
+                      listingId: b.listing_id,
+                      listingTitle: title,
+                      imageUrl: thumb,
+                      mode: 'edit',
+                    })
+                  }
+                >
+                  Edit review
+                </button>
+              </>
+            ) : (
+              <>
+                <div>
+                  <p className="font-semibold text-ink">{isStay ? 'How was your stay?' : 'How was the experience?'}</p>
+                  <p className="mt-1 text-sm text-ink-muted">Share feedback for other travelers.</p>
+                </div>
+                <button
+                  type="button"
+                  className="tv-btn-secondary"
+                  onClick={() =>
+                    setReviewTarget({
+                      bookingId: b.id,
+                      listingId: b.listing_id,
+                      listingTitle: title,
+                      imageUrl: thumb,
+                      mode: 'write',
+                    })
+                  }
+                >
+                  <Star className="h-4 w-4" aria-hidden />
+                  Write a review
+                </button>
+              </>
+            )}
           </section>
         ) : null}
 
@@ -1287,6 +1332,23 @@ export default function TravelerBookingDetailPage({ bookingId, onNavigate, onTou
           ) : null}
         </section>
 
+        {tripView !== 'past' ? (
+          <section className="tv-booking-detail__card">
+            <p className="tv-eyebrow">Support</p>
+            <h2>Need help with this booking?</h2>
+            <BookingSupportCasePanel
+              booking={b}
+              cases={supportCases}
+              hideContactOperator
+              onContactOperator={() =>
+                document.getElementById('booking-messages')?.scrollIntoView({ behavior: 'smooth' })
+              }
+              onContactSupport={() => onNavigate('contact')}
+              onOpened={() => void load()}
+            />
+          </section>
+        ) : null}
+
         <section className="tv-booking-detail__card">
           <p className="tv-eyebrow">Manage booking</p>
           <h2>Need to make a change?</h2>
@@ -1315,7 +1377,7 @@ export default function TravelerBookingDetailPage({ bookingId, onNavigate, onTou
               className="tv-btn-secondary"
               onClick={() => document.getElementById('booking-messages')?.scrollIntoView({ behavior: 'smooth' })}
             >
-              Contact operator
+              {isStay ? 'Message host' : 'Message operator'}
             </button>
             <button type="button" className="tv-btn-ghost" onClick={() => onNavigate('contact')}>
               Contact Traverion support
@@ -1439,7 +1501,7 @@ export default function TravelerBookingDetailPage({ bookingId, onNavigate, onTou
               className="tv-btn-secondary"
               onClick={() => document.getElementById('booking-pickup')?.scrollIntoView({ behavior: 'smooth' })}
             >
-              Pickup
+              {pickupView.kind === 'meeting_point' ? 'Meeting' : 'Pickup'}
             </button>
           ) : null}
         </div>

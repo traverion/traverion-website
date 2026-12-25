@@ -910,7 +910,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
     ? (rentalSnap?.pickupAddress ?? '').trim()
     : stayCheckOut
       ? (meetingPoint || '').trim()
-      : (pickupView?.value ?? '').trim();
+      : (pickupView?.value ?? '').trim() || (pickupDeferred ? 'Pickup location to be confirmed.' : '');
   const locationDirectionsHref =
     locationAddress && (isRentalBooking || stayCheckOut || pickupView?.directionsQuery)
       ? confirmationMapHref(

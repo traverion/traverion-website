@@ -4,10 +4,7 @@
  */
 
 import { displayFulfillmentFromPurchase } from './purchase-snapshot';
-import {
-  PICKUP_LOCATION_TO_BE_CONFIRMED,
-  purchasePickupIsDeferred,
-} from './pickup-area';
+import { purchasePickupIsDeferred } from './pickup-area';
 
 export type TravelerPickupKind =
   | 'verified_pickup'
@@ -100,7 +97,7 @@ export function travelerPickupPresentation(input: {
       return {
         kind: purchasePickupIsDeferred(input.purchaseSnapshot) ? 'deferred' : 'unconfirmed',
         heading: 'Pickup location',
-        value: PICKUP_LOCATION_TO_BE_CONFIRMED,
+        value: 'Pickup location to be confirmed.',
         detail: purchasePickupIsDeferred(input.purchaseSnapshot)
           ? 'Add a place of stay in My bookings if you want the operator to see where you are staying.'
           : null,

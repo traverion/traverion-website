@@ -7963,7 +7963,7 @@ details:not([open]) > :not(summary) {
 }
 .tv-booking-detail__hero {
   position: relative;
-  min-height: 16.5rem;
+  min-height: 13.25rem;
   overflow: hidden;
   background: #0b1f3a;
   color: #fff;
@@ -7987,7 +7987,7 @@ details:not([open]) > :not(summary) {
   position: relative;
   z-index: 1;
   max-width: 1080px;
-  padding: 1.1rem 1rem 1.4rem;
+  padding: 0.75rem 1rem 1rem;
 }
 .tv-booking-detail__back {
   display: inline-flex;
@@ -7998,16 +7998,37 @@ details:not([open]) > :not(summary) {
   font-size: 0.875rem;
   font-weight: 650;
 }
+.tv-booking-detail__status-row {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-top: 0.45rem;
+}
 .tv-booking-detail__status {
-  margin: 0.7rem 0 0;
-  font-size: 0.75rem;
+  display: inline-flex;
+  min-height: 1.6rem;
+  align-items: center;
+  margin: 0;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.16);
+  padding: 0.15rem 0.6rem;
+  font-size: 0.72rem;
   font-weight: 700;
   letter-spacing: 0.08em;
   text-transform: uppercase;
 }
+.tv-booking-detail__status--cancelled {
+  background: rgba(185, 28, 28, 0.62);
+}
+.tv-booking-detail__status--past {
+  background: rgba(255, 255, 255, 0.12);
+}
+.tv-booking-detail__status--pay {
+  background: rgba(255, 255, 255, 0.22);
+}
 .tv-booking-detail__title {
-  margin: 0.35rem 0 0;
-  font-size: 1.7rem;
+  margin: 0.3rem 0 0;
+  font-size: 1.45rem;
   font-weight: 750;
   letter-spacing: -0.03em;
   line-height: 1.15;
@@ -8030,7 +8051,7 @@ details:not([open]) > :not(summary) {
 }
 .tv-booking-detail__copy {
   display: inline-flex;
-  min-height: 2.25rem;
+  min-height: 2.75rem;
   align-items: center;
   gap: 0.3rem;
   border-radius: 999px;
@@ -8041,9 +8062,9 @@ details:not([open]) > :not(summary) {
 }
 .tv-booking-detail__body {
   display: grid;
-  gap: 1rem;
+  gap: 0.75rem;
   max-width: 1080px;
-  padding: 1rem 1rem 2rem;
+  padding: 0.85rem 1rem 2rem;
 }
 .tv-booking-detail__card,
 .tv-booking-detail__banner {
@@ -8078,10 +8099,64 @@ details:not([open]) > :not(summary) {
   display: grid;
   gap: 0.85rem;
 }
+.tv-booking-detail__pickup {
+  border-left: 4px solid #94a3b8;
+}
+.tv-booking-detail__pickup[data-pickup-kind='verified_pickup'] {
+  border-left-color: #0f7b4c;
+  background: #f4fbf7;
+}
+.tv-booking-detail__pickup[data-pickup-kind='meeting_point'] {
+  border-left-color: #1d4f91;
+  background: #f5f8fc;
+}
+.tv-booking-detail__pickup[data-pickup-kind='place_of_stay'],
+.tv-booking-detail__pickup[data-pickup-kind='unconfirmed'] {
+  border-left-color: #b45309;
+  background: #fffbeb;
+}
+.tv-booking-detail__pickup[data-pickup-kind='deferred'] {
+  border-left-color: #c2410c;
+  background: #fff7ed;
+}
+.tv-booking-detail__pickup-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+}
+.tv-booking-detail__pickup-state {
+  display: inline-flex;
+  min-height: 1.6rem;
+  align-items: center;
+  border-radius: 999px;
+  padding: 0.15rem 0.6rem;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+}
+.tv-booking-detail__pickup-state--verified_pickup,
+.tv-booking-detail__pickup-state--meeting_point {
+  background: #dcfce7;
+  color: #166534;
+}
+.tv-booking-detail__pickup-state--place_of_stay,
+.tv-booking-detail__pickup-state--unconfirmed {
+  background: #fef3c7;
+  color: #92400e;
+}
+.tv-booking-detail__pickup-state--deferred {
+  background: #ffedd5;
+  color: #9a3412;
+}
 .tv-booking-detail__pickup-value {
   margin: 0 0 0.5rem;
   font-size: 1.05rem;
   font-weight: 700;
+}
+.tv-booking-detail__menu-mobile {
+  display: none;
 }
 .tv-booking-detail__operator-row {
   display: flex;
@@ -8121,15 +8196,30 @@ details:not([open]) > :not(summary) {
 .tv-booking-detail__menu button {
   display: block;
   width: 100%;
-  min-height: 2.5rem;
+  min-height: 2.75rem;
   border-radius: 0.5rem;
   padding: 0.45rem 0.7rem;
   text-align: left;
+}
+.tv-booking-detail__menu .tv-booking-detail__menu-mobile {
+  display: none;
 }
 .tv-booking-detail__dock {
   display: none;
 }
 @media (max-width: 767px) {
+  .tv-booking-detail__action-docked,
+  .tv-booking-detail__action-calendar {
+    display: none;
+  }
+  .tv-booking-detail__menu .tv-booking-detail__menu-mobile {
+    display: block;
+  }
+  .tv-booking-detail__menu {
+    top: auto;
+    bottom: calc(100% + 0.35rem);
+    margin-top: 0;
+  }
   .tv-booking-detail__dock {
     position: sticky;
     bottom: 0;
@@ -8149,6 +8239,9 @@ details:not([open]) > :not(summary) {
 @media (min-width: 768px) {
   .tv-booking-detail__hero {
     min-height: 20rem;
+  }
+  .tv-booking-detail__hero-inner {
+    padding: 1.1rem 1rem 1.4rem;
   }
   .tv-booking-detail__title {
     font-size: 2.15rem;

@@ -17,6 +17,7 @@ type Props = {
   onContactOperator: () => void;
   onContactSupport: () => void;
   onOpened: () => void;
+  hideContactOperator?: boolean;
 };
 
 export default function BookingSupportCasePanel({
@@ -25,6 +26,7 @@ export default function BookingSupportCasePanel({
   onContactOperator,
   onContactSupport,
   onOpened,
+  hideContactOperator = false,
 }: Props) {
   const [openForm, setOpenForm] = useState(false);
   const [reason, setReason] = useState<SupportCaseReasonCode>('operator_no_show');
@@ -60,9 +62,11 @@ export default function BookingSupportCasePanel({
   return (
     <div className="space-y-3 rounded-lg border border-black/[0.06] bg-white/70 p-3.5 sm:p-4">
       <div className="flex flex-wrap gap-2">
-        <button type="button" className="tv-btn-secondary" onClick={onContactOperator}>
-          Contact operator
-        </button>
+        {hideContactOperator ? null : (
+          <button type="button" className="tv-btn-secondary" onClick={onContactOperator}>
+            Contact operator
+          </button>
+        )}
         <button type="button" className="tv-btn-ghost" onClick={onContactSupport}>
           Contact Traverion Support
         </button>

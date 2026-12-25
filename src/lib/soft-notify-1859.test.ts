@@ -41,7 +41,9 @@ describe('Phase 1859: soft-notification failure honesty', () => {
     const src = readFileSync(resolve(__dirname, '../data/supabase-bookings.ts'), 'utf8');
     expect(src).toContain('notifyWarning?: string');
     expect(src).toContain('Phase 1859: await customer cancel mail');
-    expect(src).toMatch(/return \{ success: true, refundChoice: serverChoice, unpaidCheckout, notifyWarning \}/);
+    expect(src).toMatch(
+      /return \{\s*success: true,\s*refundChoice: serverChoice,\s*unpaidCheckout,\s*notifyWarning,\s*refundExecution,\s*\}/
+    );
     // Must not throw/return success:false on notify failure after RPC.
     const cancelFn = src.slice(src.indexOf('export async function cancelBookingAsCustomer'));
     expect(cancelFn).not.toMatch(/if \(!customer\.data\?\.success\)[\s\S]{0,80}success:\s*false/);

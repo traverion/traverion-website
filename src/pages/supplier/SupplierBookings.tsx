@@ -1155,20 +1155,21 @@ export default function SupplierBookings({
           if (!result?.ok || result.replayed || !booking) return row;
           const reasonLabel = customerFacingCancellationReason(input.reasonCode);
           try {
-            const [customer, supplier] = await Promise.all([
-              notifyTravelerCancellationRequest({
-                customerEmail: booking.guestEmail || 'resolve@guest.local',
-                customerName: booking.guestName,
-                listingTitle: booking.listingTitle,
-                bookingId: booking.id,
-                bookingNumber: booking.bookingNumber ?? undefined,
-                bookingDate: booking.date || undefined,
-                reasonLabel,
-                requestId: result.requestId,
-                needsCustomerChoice: result.needsCustomerChoice,
-                startTimeLabel: booking.startHm || null,
-              }),
-              supplierFor(booking.listingId).then(async (supplierId) => {
+            // Phase 1859: request already committed
+            const notify = await notifyTravelerCancellationRequest({
+              customerEmail: booking.guestEmail || 'resolve@guest.local',
+              customerName: booking.guestName,
+              listingTitle: booking.listingTitle,
+              bookingId: booking.id,
+              bookingNumber: booking.bookingNumber ?? undefined,
+              bookingDate: booking.date || undefined,
+              reasonLabel,
+              requestId: result.requestId,
+              needsCustomerChoice: result.needsCustomerChoice,
+              startTimeLabel: booking.startHm || null,
+            });
+            const customer = notify;
+            const supplier = await supplierFor(booking.listingId).then(async (supplierId) => {
                 if (!supplierId) return { success: true, queued: true };
                 return notifySupplierEvent({
                   supplierId,
@@ -1186,13 +1187,19 @@ export default function SupplierBookings({
                     { label: 'Cancelled by', before: 'Active booking', after: 'Your team' },
                   ],
                 });
-              }),
-            ]);
+              });
             const customerQueued = Boolean(customer.queued);
             const supplierQueued = Boolean(supplier.queued);
             const customerOk = customerQueued || customer.sent || Boolean(customer.skipped);
             const supplierOk = supplierQueued || supplier.success;
-            if (!customerOk || !supplierOk) return { ...row, notification: 'failed' as const };
+            if (!customerOk) {
+              return {
+                ...row,
+                notification: 'failed' as const,
+                refundNote: 'Cancellation request submitted, but traveler email failed',
+              };
+            }
+            if (!supplierOk) return { ...row, notification: 'failed' as const };
             if (customer.sent && supplier.success && !customerQueued && !supplierQueued) {
               return { ...row, notification: 'accepted' as const };
             }
