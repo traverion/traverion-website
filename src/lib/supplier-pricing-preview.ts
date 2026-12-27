@@ -54,3 +54,28 @@ export function formatSupplierEarningsPreview(
   if (!preview) return '—';
   return formatAmount(preview.supplierMajor);
 }
+
+/**
+ * Split a customer-facing gross using the supplier's actual commission.
+ * Returns null when the amount or rate is missing or invalid.
+ */
+export function previewSupplierEarningsAtCommission(
+  grossMajor: number,
+  commissionBps: number | null | undefined
+): SupplierPricingPreview | null {
+  if (!Number.isFinite(grossMajor) || grossMajor <= 0) return null;
+  if (commissionBps == null || !Number.isInteger(commissionBps)) return null;
+  try {
+    const grossMinor = toMinorUnits(grossMajor);
+    const split = splitGrossByCommissionBps(grossMinor, commissionBps);
+    return {
+      grossMajor: fromMinorUnits(split.grossMinor),
+      commissionMajor: fromMinorUnits(split.commissionMinor),
+      supplierMajor: fromMinorUnits(split.supplierMinor),
+      commissionBps: split.commissionBps,
+      commissionPercentLabel: formatBpsAsPercent(split.commissionBps),
+    };
+  } catch {
+    return null;
+  }
+}

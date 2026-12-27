@@ -161,7 +161,7 @@ export function TourOptionWorkspace({
             </div>
           </header>
 
-          <div className="listing-creation-option-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 pb-12 sm:px-6 sm:py-6 sm:pb-16 lg:px-8">
+          <div className="listing-creation-option-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
             <div className="mx-auto w-full max-w-[700px] text-left">{children}</div>
           </div>
 

@@ -8,9 +8,16 @@ import { getListingBookingOptionDurationIssue, TOUR_OPTION_INFO_MAX } from '../t
 import { LISTING_CAPACITY_MAX, maxWholeGroupsForSlot } from './listing-option-schedules';
 import { priceCategoryValidationMessages } from './price-categories';
 import { optionScheduleManagementIssues } from './listing-schedule-wizard';
+import {
+  effectiveBookingCutoffHours,
+  lateCutoffMoreRestrictive,
+} from './booking-cutoff-duration';
+import { resolveLastMinuteCutoffHours } from './last-minute-booking';
 
 export type OptionEndingDateState = {
   hasEndingDate: boolean;
+  /** Listing-level cutoff used when the option has not stored its own rule. */
+  listingCutoffHours?: number;
 };
 
 /** Name, description, and duration. Start time style is the next Setup screen. */
@@ -173,24 +180,22 @@ export function bookingOptionPricingCapacityIssues(option: ListingBookingOption)
 }
 
 /**
- * Pricing scene: charge model, booking size, and departure capacity.
- * Legacy non-schedule options still collect price amounts on Pricing.
+ * Pricing scene: charge method only for schedule-based options.
+ * Booking size, departure capacity, and prices live on each schedule.
+ * Legacy non-schedule options still collect price amounts and capacity on Pricing.
  */
 export function bookingOptionPricingSceneIssues(option: ListingBookingOption): string[] {
+  if (Array.isArray(option.schedules)) {
+    return bookingOptionChargeModelIssues(option);
+  }
   return [...bookingOptionChargeModelIssues(option), ...bookingOptionPricingCapacityIssues(option)];
 }
 
-/** Schedules need charge model + slot capacity (Pricing) + start mode (Setup) first. */
+/** Schedules need charge model (Pricing) + start mode (Setup) first. */
 export function bookingOptionSchedulePrereqIssues(option: ListingBookingOption): string[] {
   const msg: string[] = [];
   if (option.chargeModel !== 'per_person' && option.chargeModel !== 'flat_group') {
     msg.push('Choose pricing (per person or per group) in Pricing before adding a schedule.');
-  }
-  if (bookingOptionBookingSizeIssues(option).length > 0) {
-    msg.push('Set booking size in Pricing before adding a schedule.');
-  }
-  if (option.maxSpotsPerSlot < 1) {
-    msg.push('Set departure capacity in Pricing before adding a schedule.');
   }
   if (option.startMode !== 'fixed' && option.startMode !== 'flexible') {
     msg.push('Choose fixed start time or flexible hours in Setup before adding a schedule.');
@@ -362,16 +367,37 @@ export function bookingOptionCapacityIssues(option: ListingBookingOption): strin
   return msg;
 }
 
+/** Cutoff and late-booking rules. Missing option cutoff still inherits the listing default. */
+export function bookingOptionBookingSettingsIssues(
+  option: ListingBookingOption,
+  listingCutoffHours = 0
+): string[] {
+  const msg: string[] = [];
+  const standard = effectiveBookingCutoffHours(
+    option.bookingCutoffHoursBeforeStart,
+    listingCutoffHours
+  );
+  if (option.lastMinuteBookings === true) {
+    const late = resolveLastMinuteCutoffHours(option);
+    if (lateCutoffMoreRestrictive(standard, late)) {
+      msg.push('The late booking cutoff cannot close earlier than the standard cutoff.');
+    }
+  }
+  return msg;
+}
+
 export function getBookingOptionValidationMessages(
   option: ListingBookingOption,
   ending?: OptionEndingDateState
 ): string[] {
+  const settings = bookingOptionBookingSettingsIssues(option, ending?.listingCutoffHours ?? 0);
   if (Array.isArray(option.schedules)) {
     return [
       ...bookingOptionSetupIssues(option),
       ...bookingOptionMeetingIssues(option),
       ...bookingOptionPricingSceneIssues(option),
       ...bookingOptionAvailabilitySceneIssues(option, ending),
+      ...settings,
     ];
   }
   return [
@@ -379,6 +405,7 @@ export function getBookingOptionValidationMessages(
     ...bookingOptionMeetingIssues(option),
     ...bookingOptionPricingSceneIssues(option),
     ...bookingOptionAvailabilitySceneIssues(option, ending),
+    ...settings,
   ];
 }
 
@@ -398,10 +425,10 @@ export function firstBookingOptionIssueFocusId(
   if (bookingOptionChargeModelIssues(option).length > 0) {
     return 'supplier-listing-field-option-charge-model';
   }
-  if (bookingOptionBookingSizeIssues(option).length > 0) {
+  if (!Array.isArray(option.schedules) && bookingOptionBookingSizeIssues(option).length > 0) {
     return option.minPersons < 1 ? 'booking-option-min-guests' : 'booking-option-max-guests';
   }
-  if (bookingOptionDepartureCapacityIssues(option).length > 0) {
+  if (!Array.isArray(option.schedules) && bookingOptionDepartureCapacityIssues(option).length > 0) {
     return isWholeGroupChargeModel(option) &&
       (typeof option.maxGroupsPerSlot !== 'number' || option.maxGroupsPerSlot < 1)
       ? 'booking-option-max-groups'
@@ -410,6 +437,9 @@ export function firstBookingOptionIssueFocusId(
   if (Array.isArray(option.schedules)) {
     if (bookingOptionAvailabilitySceneIssues(option, ending).length > 0) {
       return 'supplier-listing-field-option-schedules';
+    }
+    if (bookingOptionBookingSettingsIssues(option, ending?.listingCutoffHours ?? 0).length > 0) {
+      return 'supplier-listing-field-option-cutoff';
     }
     return null;
   }

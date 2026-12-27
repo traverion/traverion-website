@@ -243,8 +243,10 @@ function OptionRow({
   const detailLong = detail.length > 120;
   const [detailOpen, setDetailOpen] = useState(false);
   const [pricesOpen, setPricesOpen] = useState(false);
-  const optionCutoff = normalizeBookingCutoffHours(opt?.bookingCutoffHoursBeforeStart);
-  const baselineCutoff = optionCutoff > 0 ? optionCutoff : listingCutoffHours;
+  const baselineCutoff =
+    typeof opt?.bookingCutoffHoursBeforeStart === 'number'
+      ? normalizeBookingCutoffHours(opt.bookingCutoffHoursBeforeStart)
+      : listingCutoffHours;
   const times = opt
     ? departureTimesOnDate(opt, date).filter((time) => {
         if (!time || time === FLEXIBLE_DEPARTURE_HM) return false;
@@ -260,6 +262,7 @@ function OptionRow({
           timeZone: departureTimezone,
           lastMinuteEnabled: opt.lastMinuteBookings === true,
           lastMinuteUntil: opt.lastMinuteUntil,
+          lastMinuteCutoffHours: opt.lastMinuteCutoffHours,
           confirmedPaidOnDeparture:
             confirmedDepartureKeys?.has(confirmedDepartureKey(date, time, opt.id)) === true,
         }).ok;

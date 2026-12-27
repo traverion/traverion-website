@@ -128,10 +128,10 @@ function Section({
   flat?: boolean;
 }) {
   if (flat) {
-    return <div className="space-y-6">{children}</div>;
+    return <div className="space-y-5">{children}</div>;
   }
   return (
-    <section className="lc-section space-y-5 rounded-2xl px-5 py-5 sm:px-6 sm:py-6">
+    <section className="lc-section space-y-4 rounded-xl">
       <div className="max-w-xl">
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-muted">{kicker}</p>
         <h3 className="mt-1.5 font-display text-xl font-bold tracking-tight text-ink">{title}</h3>
@@ -188,12 +188,25 @@ function ChoiceCard({
 
 const DEPARTURE_TIMEZONE_OPTIONS = [
   { value: 'Europe/Helsinki', label: 'Europe/Helsinki (Finland — default)' },
-  { value: 'Europe/London', label: 'Europe/London' },
-  { value: 'Europe/Paris', label: 'Europe/Paris' },
   { value: 'Europe/Stockholm', label: 'Europe/Stockholm' },
+  { value: 'Europe/Oslo', label: 'Europe/Oslo' },
+  { value: 'Atlantic/Reykjavik', label: 'Atlantic/Reykjavik' },
+  { value: 'Europe/Tallinn', label: 'Europe/Tallinn' },
+  { value: 'Europe/Riga', label: 'Europe/Riga' },
+  { value: 'Europe/Vilnius', label: 'Europe/Vilnius' },
+  { value: 'Europe/Copenhagen', label: 'Europe/Copenhagen' },
+  { value: 'Europe/Berlin', label: 'Europe/Berlin' },
+  { value: 'Europe/Paris', label: 'Europe/Paris' },
+  { value: 'Europe/Rome', label: 'Europe/Rome' },
+  { value: 'Europe/Madrid', label: 'Europe/Madrid' },
+  { value: 'Europe/London', label: 'Europe/London' },
   { value: 'America/New_York', label: 'America/New_York' },
+  { value: 'America/Chicago', label: 'America/Chicago' },
   { value: 'America/Los_Angeles', label: 'America/Los_Angeles' },
   { value: 'Asia/Tokyo', label: 'Asia/Tokyo' },
+  { value: 'Asia/Bangkok', label: 'Asia/Bangkok' },
+  { value: 'Asia/Ho_Chi_Minh', label: 'Asia/Ho_Chi_Minh' },
+  { value: 'Asia/Phnom_Penh', label: 'Asia/Phnom_Penh' },
   { value: 'Pacific/Auckland', label: 'Pacific/Auckland' },
   { value: 'UTC', label: 'UTC' },
 ];
@@ -322,24 +335,21 @@ export default function BookingOptionEditor({
   const showPricing =
     !activeSection ||
     schedulePricingStep ||
-    (activeSection === 'pricing' && (pricingScreen == null || pricingScreen === 0 || !scheduleBased));
+    activeSection === 'pricing';
   const showChargeModelPicker =
     (!activeSection || activeSection === 'pricing') && (pricingScreen == null || pricingScreen === 0);
   const showFlatPriceAmounts =
     !schedulePricingStep &&
-    ((!activeSection || (activeSection === 'pricing' && pricingScreen !== 0)) && !scheduleBased);
+    !scheduleBased &&
+    (!activeSection || (activeSection === 'pricing' && pricingScreen !== 0));
   const showSchedulePricingEditor = schedulePricingStep;
   const showPricingScheduleNote = Boolean(activeSection === 'pricing' && scheduleBased);
   const showAvailability =
     !activeSection || activeSection === 'schedule' || activeSection === 'availability';
   const showBookingWindow = !activeSection || activeSection === 'booking_window';
-  /** Option Pricing: booking size, then departure capacity. Schedule Capacity can override booking size. */
-  const showOptionBookingSize = Boolean(
-    scheduleBased && activeSection === 'pricing' && (pricingScreen == null || pricingScreen === 1)
-  );
-  const showOptionDepartureCapacity = Boolean(
-    scheduleBased && activeSection === 'pricing' && (pricingScreen == null || pricingScreen === 2)
-  );
+  /** Booking size and departure capacity live on each schedule. */
+  const showOptionBookingSize = false;
+  const showOptionDepartureCapacity = false;
   const showOptionSlotCapacity = showOptionBookingSize || showOptionDepartureCapacity;
   const showScheduleBookingCapacity = scheduleCapacityStep;
   const showLegacyCapacity =
@@ -877,7 +887,9 @@ export default function BookingOptionEditor({
                 : 'Per-person price'
           }
           support={
-            showChargeModelPicker && !showPricingScheduleNote
+            showChargeModelPicker && showPricingScheduleNote
+              ? 'Prices, booking size, and departure capacity are set on each schedule.'
+              : showChargeModelPicker && !showPricingScheduleNote
               ? 'Per-person prices can include Adult and Child. A whole-group price covers the entire party.'
               : groupPricing && schedulePricingStep
                 ? 'One price for the entire party on this schedule.'
@@ -1004,60 +1016,67 @@ export default function BookingOptionEditor({
                   />
                 </div>
               ) : (
-                <div className="space-y-3" id="supplier-listing-field-price">
-                  <ul className="divide-y divide-black/[0.06] overflow-hidden rounded-xl bg-paper-raised ring-1 ring-black/[0.06]">
+                <div className="space-y-2.5" id="supplier-listing-field-price">
+                  <ul className="space-y-2.5">
                     {categories.map((c) => (
-                      <li key={c.id} className="space-y-3 p-3 sm:p-4">
-                        <div className="flex flex-wrap items-start justify-between gap-2">
-                          <div className="min-w-0 flex-1 grid grid-cols-1 gap-2 sm:grid-cols-2">
-                            <div>
-                              <label htmlFor={`booking-option-cat-label-${c.id}`} className="mb-1 block text-xs font-medium text-ink-muted">
-                                Category
-                              </label>
-                              <input
-                                id={`booking-option-cat-label-${c.id}`}
-                                type="text"
-                                value={c.label}
-                                onChange={(e) =>
-                                  onChange({
-                                    priceCategories: patchCategory(categories, c.id, {
-                                      label: e.target.value,
-                                    }),
-                                  })
-                                }
-                                className="tv-input"
-                              />
-                            </div>
-                            <div>
-                              <label htmlFor={`booking-option-cat-price-${c.id}`} className="mb-1 block text-xs font-medium text-ink-muted">
-                                Price ({currencyLabel})
-                              </label>
-                              <input
-                                id={`booking-option-cat-price-${c.id}`}
-                                type="number"
-                                min={0}
-                                step={1}
-                                value={c.priceUsd || ''}
-                                onChange={(e) =>
-                                  onChange({
-                                    priceCategories: patchCategory(categories, c.id, {
-                                      priceUsd: Math.max(0, Number(e.target.value) || 0),
-                                    }),
-                                  })
-                                }
-                                className="tv-input"
-                              />
-                            </div>
-                          </div>
+                      <li key={c.id} className="lc-pricing-category space-y-2.5 rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white px-3 py-2.5">
+                        <div className="flex items-center justify-between gap-2">
+                          <p className="min-w-0 truncate text-[15px] font-semibold text-ink">
+                            {c.label || 'Category'}
+                            <span className="ml-2 text-[12.5px] font-medium text-ink-muted">
+                              {formatPriceCategoryAgeRange(c) || 'Age range not set'}
+                              {c.requiresAdult ? ' · Needs an adult' : ''}
+                            </span>
+                          </p>
                           <button
                             type="button"
                             onClick={() => removeCategory(c.id)}
-                            className="lc-btn-danger inline-flex min-h-[44px] items-center gap-1 rounded-lg px-2.5 py-2 text-xs font-medium"
+                            className="lc-btn-danger inline-flex min-h-9 items-center gap-1 rounded-lg px-2 text-xs font-medium"
                             aria-label={`Remove ${c.label || 'category'}`}
                           >
                             <Trash2 className="h-3.5 w-3.5" aria-hidden />
                             Remove
                           </button>
+                        </div>
+                        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+                          <div>
+                            <label htmlFor={`booking-option-cat-label-${c.id}`} className="mb-1 block text-xs font-medium text-ink-muted">
+                              Category
+                            </label>
+                            <input
+                              id={`booking-option-cat-label-${c.id}`}
+                              type="text"
+                              value={c.label}
+                              onChange={(e) =>
+                                onChange({
+                                  priceCategories: patchCategory(categories, c.id, {
+                                    label: e.target.value,
+                                  }),
+                                })
+                              }
+                              className="tv-input"
+                            />
+                          </div>
+                          <div>
+                            <label htmlFor={`booking-option-cat-price-${c.id}`} className="mb-1 block text-xs font-medium text-ink-muted">
+                              Price ({currencyLabel})
+                            </label>
+                            <input
+                              id={`booking-option-cat-price-${c.id}`}
+                              type="number"
+                              min={0}
+                              step={1}
+                              value={c.priceUsd || ''}
+                              onChange={(e) =>
+                                onChange({
+                                  priceCategories: patchCategory(categories, c.id, {
+                                    priceUsd: Math.max(0, Number(e.target.value) || 0),
+                                  }),
+                                })
+                              }
+                              className="tv-input"
+                            />
+                          </div>
                         </div>
                         <div className="grid grid-cols-2 gap-2 sm:max-w-xs">
                           <div>
@@ -1103,10 +1122,6 @@ export default function BookingOptionEditor({
                             />
                           </div>
                         </div>
-                        <p className="text-xs text-ink-muted">
-                          {formatPriceCategoryAgeRange(c) || 'Add an age range travelers will see'}
-                          {c.requiresAdult ? ' · Needs an adult on the booking' : ''}
-                        </p>
                         {(c.kind === 'child' || c.kind === 'infant') && (
                           <label className="flex cursor-pointer items-center gap-2 text-xs text-ink">
                             <input
@@ -1127,7 +1142,8 @@ export default function BookingOptionEditor({
                       </li>
                     ))}
                   </ul>
-                  <div className="flex flex-wrap gap-2">
+                  <div className="lc-pricing-add flex flex-wrap items-center gap-2">
+                    <p className="text-[12px] font-medium text-ink-muted">Add a category</p>
                     {PRICE_CATEGORY_KIND_PRESETS.filter(
                       (p) => !categories.some((c) => c.kind === p.kind && c.kind !== 'participant')
                     ).map((p) => (
@@ -1135,10 +1151,10 @@ export default function BookingOptionEditor({
                         key={p.kind}
                         type="button"
                         onClick={() => addCategory(p.kind)}
-                        className="inline-flex min-h-[40px] items-center gap-1.5 rounded-full px-3 py-2 text-xs font-semibold text-finland ring-1 ring-finland/25 hover:bg-finland/10"
+                        className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[var(--lc-line,#E5E7EB)] bg-white px-2.5 text-[13px] font-medium text-ink hover:border-finland/40 hover:text-finland"
                       >
                         <Plus className="h-3.5 w-3.5" aria-hidden />
-                        Add {p.label}
+                        {p.label}
                       </button>
                     ))}
                   </div>
@@ -1157,19 +1173,35 @@ export default function BookingOptionEditor({
           title="When can travelers book?"
           support="Cutoff applies to every schedule on this option."
         >
-          <div id="supplier-listing-field-option-cutoff">
+          <div id="supplier-listing-field-option-cutoff" className="space-y-4 pb-8">
             <BookingCutoffDurationField
               id="option-booking-cutoff"
               hours={option.bookingCutoffHoursBeforeStart}
               listingHours={listingCutoffHours}
               lastMinuteEnabled={option.lastMinuteBookings === true}
               lastMinuteUntil={option.lastMinuteUntil}
+              lastMinuteCutoffHours={option.lastMinuteCutoffHours}
               onChange={(next) => onChange({ bookingCutoffHoursBeforeStart: next })}
-              onLastMinuteChange={(enabled, until) =>
+              onLastMinuteChange={(enabled, cutoffHours) =>
                 onChange(
                   enabled
-                    ? { lastMinuteBookings: true, lastMinuteUntil: until }
-                    : { lastMinuteBookings: undefined, lastMinuteUntil: undefined }
+                    ? {
+                        lastMinuteBookings: true,
+                        lastMinuteCutoffHours: cutoffHours,
+                        lastMinuteUntil:
+                          cutoffHours <= 0
+                            ? 'departure'
+                            : cutoffHours === 0.5
+                              ? '30m'
+                              : cutoffHours === 1
+                                ? '1h'
+                                : 'departure',
+                      }
+                    : {
+                        lastMinuteBookings: undefined,
+                        lastMinuteUntil: undefined,
+                        lastMinuteCutoffHours: undefined,
+                      }
                 )
               }
             />
@@ -1196,7 +1228,15 @@ export default function BookingOptionEditor({
                 className="max-w-md"
                 value={listingDepartureTimezone || 'Europe/Helsinki'}
                 onChange={onListingDepartureTimezoneChange}
-                options={DEPARTURE_TIMEZONE_OPTIONS}
+                options={
+                  listingDepartureTimezone &&
+                  !DEPARTURE_TIMEZONE_OPTIONS.some((row) => row.value === listingDepartureTimezone)
+                    ? [
+                        { value: listingDepartureTimezone, label: listingDepartureTimezone },
+                        ...DEPARTURE_TIMEZONE_OPTIONS,
+                      ]
+                    : DEPARTURE_TIMEZONE_OPTIONS
+                }
               />
             </div>
           ) : null}
@@ -1466,26 +1506,14 @@ export default function BookingOptionEditor({
                 : 'Booking size is one reservation. Departure capacity is the combined total.'
               : showScheduleBookingCapacity
                 ? groupPricing
-                  ? 'Pricing sets the default booking size and departure capacity. This schedule’s limits apply to its own departures.'
-                  : 'Pricing sets the default booking size and departure capacity. This schedule’s limits apply to its own departures.'
+                  ? 'Booking size is one reservation. Seats per departure is the combined guest total. Group bookings can share a departure.'
+                  : 'Booking size is one reservation. Seats per departure is the combined guest total for that departure.'
                 : groupPricing
                   ? 'Inventory is traveler seats per start time. Group size is how large one booking can be.'
                   : 'Party size for one booking, and traveler seats available at each start time.'
           }
         >
-          <div id="supplier-listing-field-group" className="space-y-4">
-            {showScheduleBookingCapacity ? (
-              <div>
-                <p className="mb-1 text-[12.5px] font-semibold text-ink">Seats per departure</p>
-                <p className="flex min-h-10 max-w-xs items-center rounded-lg border border-black/[0.08] bg-black/[0.02] px-3 text-[15px] font-semibold tabular-nums text-ink">
-                  {optionSlotCapacity >= 1 ? optionSlotCapacity : '—'}
-                </p>
-                <p className="mt-1.5 text-[12px] leading-snug text-ink-muted">
-                  From Pricing. A schedule’s booking size overrides the Pricing default for that schedule’s departures.
-                </p>
-              </div>
-            ) : null}
-
+          <div id="supplier-listing-field-group" className="space-y-5">
             {showOptionBookingSize ? (
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
                 <div>
@@ -1629,24 +1657,57 @@ export default function BookingOptionEditor({
               </div>
             ) : null}
 
+            {showScheduleBookingCapacity ? (
+              <div>
+                <label htmlFor="booking-option-max-spots" className="mb-1 block text-sm font-semibold text-ink">
+                  Seats per departure *
+                </label>
+                <input
+                  id="booking-option-max-spots"
+                  type="number"
+                  inputMode="numeric"
+                  min={0}
+                  max={LISTING_CAPACITY_MAX}
+                  value={option.maxSpotsPerSlot > 0 ? option.maxSpotsPerSlot : ''}
+                  onChange={(e) => {
+                    onChange({
+                      maxSpotsPerSlot: parseOptionalCapacity(e.target.value, LISTING_CAPACITY_MAX),
+                    });
+                  }}
+                  className="tv-input w-full max-w-xs"
+                />
+                <p className="mt-1.5 text-[12px] leading-snug text-ink-muted">
+                  Combined guests across every reservation on the same departure.
+                </p>
+              </div>
+            ) : null}
+
             {showScheduleBookingCapacity || showLegacyCapacity ? (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+              <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
                 <div>
                   <label htmlFor="booking-option-min-guests" className="mb-1 block text-sm font-semibold text-ink">
-                    {groupPricing ? 'Min group size *' : 'Min guests per booking *'}
+                    {showScheduleBookingCapacity
+                      ? groupPricing
+                        ? 'Min group size *'
+                        : 'Min guests per booking *'
+                      : 'Minimum guests per booking *'}
                   </label>
                   <input
                     id="booking-option-min-guests"
                     type="number"
                     inputMode="numeric"
                     min={0}
-                    max={guestsCeiling}
+                    max={
+                      showScheduleBookingCapacity && optionSlotCapacity >= 1
+                        ? Math.min(guestsCeiling, optionSlotCapacity)
+                        : guestsCeiling
+                    }
                     value={option.minPersons > 0 ? option.minPersons : ''}
                     onChange={(e) => {
-                      const effectiveGuestCap = Math.min(
-                        guestsCeiling,
-                        optionSlotCapacity >= 1 ? optionSlotCapacity : guestsCeiling
-                      );
+                      const effectiveGuestCap =
+                        showScheduleBookingCapacity && optionSlotCapacity >= 1
+                          ? Math.min(guestsCeiling, optionSlotCapacity)
+                          : guestsCeiling;
                       const nextMin = parseOptionalCapacity(e.target.value, effectiveGuestCap);
                       onChange({
                         minPersons: nextMin,
@@ -1660,23 +1721,28 @@ export default function BookingOptionEditor({
                 </div>
                 <div>
                   <label htmlFor="booking-option-max-guests" className="mb-1 block text-sm font-semibold text-ink">
-                    {groupPricing ? 'Max group size *' : 'Max guests per booking *'}
+                    {showScheduleBookingCapacity
+                      ? groupPricing
+                        ? 'Max group size *'
+                        : 'Max guests per booking *'
+                      : 'Maximum guests per booking *'}
                   </label>
                   <input
                     id="booking-option-max-guests"
                     type="number"
                     inputMode="numeric"
                     min={0}
-                    max={Math.min(
-                      guestsCeiling,
-                      optionSlotCapacity >= 1 ? optionSlotCapacity : guestsCeiling
-                    )}
+                    max={
+                      showScheduleBookingCapacity && optionSlotCapacity >= 1
+                        ? Math.min(guestsCeiling, optionSlotCapacity)
+                        : guestsCeiling
+                    }
                     value={option.maxPersons > 0 ? option.maxPersons : ''}
                     onChange={(e) => {
-                      const effectiveGuestCap = Math.min(
-                        guestsCeiling,
-                        optionSlotCapacity >= 1 ? optionSlotCapacity : guestsCeiling
-                      );
+                      const effectiveGuestCap =
+                        showScheduleBookingCapacity && optionSlotCapacity >= 1
+                          ? Math.min(guestsCeiling, optionSlotCapacity)
+                          : guestsCeiling;
                       const nextMax = parseOptionalCapacity(e.target.value, effectiveGuestCap);
                       const patch: Partial<ListingBookingOption> = { maxPersons: nextMax };
                       if (
@@ -1700,13 +1766,12 @@ export default function BookingOptionEditor({
                   />
                   <p className="mt-1 text-[12px] text-ink-muted">
                     {groupPricing
-                      ? `One booking’s party size · max ${Math.min(
-                          guestsCeiling,
-                          optionSlotCapacity >= 1 ? optionSlotCapacity : guestsCeiling
-                        )}.`
-                      : guestsCeiling < LISTING_CAPACITY_MAX
-                        ? `Cannot exceed the option capacity of ${guestsCeiling}.`
-                        : 'Largest party size for one booking.'}
+                      ? option.maxPersons >= 1
+                        ? `The group price covers up to ${option.maxPersons} guest${
+                            option.maxPersons === 1 ? '' : 's'
+                          }.`
+                        : 'The group price covers the whole party, up to this maximum.'
+                      : 'Largest party size for one booking.'}
                   </p>
                 </div>
               </div>
@@ -1729,11 +1794,9 @@ export default function BookingOptionEditor({
                       : ''
                   }
                   onChange={(e) => {
-                    const ceiling =
-                      maxGroupsAllowed >= 1 ? maxGroupsAllowed : LISTING_CAPACITY_MAX;
+                    const ceiling = maxGroupsAllowed >= 1 ? maxGroupsAllowed : LISTING_CAPACITY_MAX;
                     onChange({
                       maxGroupsPerSlot: parseOptionalCapacity(e.target.value, ceiling),
-                      ...(optionSlotCapacity >= 1 ? { maxSpotsPerSlot: optionSlotCapacity } : null),
                     });
                   }}
                   disabled={option.maxPersons < 1 || optionSlotCapacity < 1}
@@ -1742,13 +1805,13 @@ export default function BookingOptionEditor({
                 <p className="mt-1 text-[12px] text-ink-muted">
                   {option.maxPersons >= 1 && optionSlotCapacity >= 1
                     ? maxGroupsAllowed < 1
-                      ? 'Max group size cannot exceed option capacity.'
+                      ? 'Max group size cannot exceed seats per departure.'
                       : `At max group size ${option.maxPersons}, at most ${maxGroupsAllowed} group${
                           maxGroupsAllowed === 1 ? '' : 's'
                         } fit in ${optionSlotCapacity} traveler seats (${maxGroupsAllowed} × ${
                           option.maxPersons
                         } ≤ ${optionSlotCapacity}).`
-                    : 'Set max group size first.'}
+                    : 'Set max group size and seats per departure first.'}
                 </p>
               </div>
             ) : null}

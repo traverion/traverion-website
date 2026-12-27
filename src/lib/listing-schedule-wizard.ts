@@ -17,11 +17,14 @@ import { optionPricingMode, priceCategoryValidationMessages } from './price-cate
 import { scheduleChargeModelConflict } from './listing-option-charge-model';
 
 export const TOUR_SCHEDULE_SCENES = [
-  { id: 'when', label: 'When', question: 'When does this schedule run?' },
-  { id: 'capacity', label: 'Capacity', question: 'How many travelers can book?' },
+  { id: 'when', label: 'When', question: 'Schedule details' },
+  { id: 'capacity', label: 'Capacity', question: 'Seats and booking size' },
   { id: 'pricing', label: 'Pricing', question: 'What do travelers pay?' },
   { id: 'review', label: 'Review', question: 'Review your schedule' },
 ] as const;
+
+/** Internal When screens. Both stay on the When sidebar item. */
+export type TourScheduleWhenPart = 0 | 1;
 
 export type TourScheduleSceneId = (typeof TOUR_SCHEDULE_SCENES)[number]['id'];
 export const TOUR_SCHEDULE_SCENE_COUNT = TOUR_SCHEDULE_SCENES.length;
@@ -39,10 +42,7 @@ export function previousTourScheduleScene(index: number): number {
   return clampTourScheduleSceneIndex(index - 1);
 }
 
-export function schedulePeriodIssues(
-  schedule: ListingOptionSchedule,
-  opts?: { startMode?: ListingBookingOption['startMode'] }
-): string[] {
+export function scheduleDetailsIssues(schedule: ListingOptionSchedule): string[] {
   const msg: string[] = [];
   const named = schedule.name.trim();
   if (named.length < 3) {
@@ -53,12 +53,27 @@ export function schedulePeriodIssues(
   if (!from) msg.push('Add a starting date.');
   if (to && !from) msg.push('Add a starting date when you set an ending date, or clear the ending date.');
   if (from && to && from > to) msg.push('Ending date must be after starting date.');
+  return msg;
+}
+
+export function scheduleOperatingIssues(
+  schedule: ListingOptionSchedule,
+  opts?: { startMode?: ListingBookingOption['startMode'] }
+): string[] {
+  const msg: string[] = [];
   if (!schedule.weekdays.some(Boolean)) msg.push('Choose at least one operating day.');
   const flexible = opts?.startMode === 'flexible';
   if (!flexible && !scheduleHasFixedDepartures(schedule, opts?.startMode)) {
     msg.push('Add at least one start time on a day this schedule should run.');
   }
   return msg;
+}
+
+export function schedulePeriodIssues(
+  schedule: ListingOptionSchedule,
+  opts?: { startMode?: ListingBookingOption['startMode'] }
+): string[] {
+  return [...scheduleDetailsIssues(schedule), ...scheduleOperatingIssues(schedule, opts)];
 }
 
 export function schedulePricingIssues(schedule: ListingOptionSchedule): string[] {
@@ -85,34 +100,28 @@ export function scheduleCapacityIssues(
     typeof opts?.spotsCeiling === 'number' && opts.spotsCeiling >= 1
       ? Math.min(LISTING_CAPACITY_MAX, Math.floor(opts.spotsCeiling))
       : LISTING_CAPACITY_MAX;
-  const guestsCeiling = Math.min(
-    typeof opts?.guestsCeiling === 'number' && opts.guestsCeiling >= 1
-      ? Math.min(LISTING_CAPACITY_MAX, Math.floor(opts.guestsCeiling))
-      : LISTING_CAPACITY_MAX,
-    // Booking/group size cannot exceed option slot capacity (inherited onto the schedule).
-    schedule.maxSpotsPerSlot >= 1 ? schedule.maxSpotsPerSlot : spotsCeiling,
-    spotsCeiling
-  );
-  if (schedule.maxSpotsPerSlot < 1 && spotsCeiling < LISTING_CAPACITY_MAX) {
-    msg.push(
-      `Set travelers per start time on the option (Pricing). Current option capacity is required before finishing capacity.`
-    );
-  } else if (schedule.maxSpotsPerSlot > spotsCeiling) {
-    msg.push(`Travelers per start time cannot exceed ${spotsCeiling} (option capacity).`);
+  if (schedule.minPersons < 1) {
+    msg.push('Set the minimum guests per booking.');
   }
-  if (schedule.maxPersons > guestsCeiling) {
+  if (schedule.maxPersons < 1) {
     msg.push(
       opts?.requireGroups
-        ? `Max group size cannot exceed the option capacity of ${guestsCeiling} travelers per start time.`
-        : `Max guests per booking cannot exceed the option capacity of ${guestsCeiling} travelers per start time.`
+        ? 'Set how many guests the group price covers.'
+        : 'Set the maximum guests per booking.'
     );
+  } else if (schedule.maxPersons < schedule.minPersons) {
+    msg.push('Maximum guests per booking must be at least the minimum.');
+  }
+  if (schedule.maxSpotsPerSlot < 1) {
+    msg.push('Set the seats per departure.');
+  } else if (schedule.maxSpotsPerSlot > spotsCeiling) {
+    msg.push(`Seats per departure cannot exceed ${spotsCeiling} guests.`);
+  }
+  if (schedule.maxPersons > LISTING_CAPACITY_MAX || schedule.minPersons > LISTING_CAPACITY_MAX) {
+    msg.push(`Booking size cannot exceed ${LISTING_CAPACITY_MAX} guests.`);
   }
   if (schedule.maxSpotsPerSlot >= 1 && schedule.maxPersons > schedule.maxSpotsPerSlot) {
-    msg.push(
-      opts?.requireGroups
-        ? 'Max group size cannot exceed travelers per start time.'
-        : 'Max guests per booking cannot exceed travelers per start time.'
-    );
+    msg.push('Maximum guests per booking cannot exceed seats per departure.');
   }
   if (opts?.requireGroups && schedule.maxPersons >= 1 && schedule.maxSpotsPerSlot >= 1) {
     const maxGroups = maxWholeGroupsForSlot(schedule.maxSpotsPerSlot, schedule.maxPersons);
@@ -121,37 +130,19 @@ export function scheduleCapacityIssues(
         ? Math.floor(schedule.maxGroupsPerSlot)
         : 0;
     if (groups < 1) {
-      msg.push('Set how many groups can book the same start time.');
+      msg.push('Set how many groups can book the same departure.');
     } else if (maxGroups < 1) {
-      msg.push('Max group size cannot exceed travelers per start time.');
+      msg.push('Maximum guests per booking cannot exceed seats per departure.');
     } else if (groups > maxGroups) {
       msg.push(
         `At max group size ${schedule.maxPersons}, you can have at most ${maxGroups} group${
           maxGroups === 1 ? '' : 's'
-        } within the option capacity of ${schedule.maxSpotsPerSlot}.`
+        } within ${schedule.maxSpotsPerSlot} guest seats.`
       );
     }
   }
-  if (!scheduleCapacityValid(schedule, { requireGroups: opts?.requireGroups })) {
-    if (schedule.maxSpotsPerSlot < 1) {
-      msg.push('Option capacity per start time is missing — set it under Pricing on the option.');
-    } else if (schedule.maxSpotsPerSlot > LISTING_CAPACITY_MAX || schedule.maxPersons > LISTING_CAPACITY_MAX) {
-      msg.push(`Capacity cannot exceed ${LISTING_CAPACITY_MAX} travelers.`);
-    } else if (schedule.maxPersons < 1 || schedule.minPersons < 1) {
-      msg.push(
-        opts?.requireGroups
-          ? 'Set minimum and maximum group size.'
-          : 'Set minimum and maximum guests per booking.'
-      );
-    } else if (schedule.maxPersons > schedule.maxSpotsPerSlot) {
-      msg.push(
-        opts?.requireGroups
-          ? 'Max group size cannot exceed travelers per start time.'
-          : 'Max guests per booking cannot exceed travelers per start time.'
-      );
-    } else if (!opts?.requireGroups) {
-      msg.push('Set minimum and maximum so max is not below min.');
-    }
+  if (!scheduleCapacityValid(schedule, { requireGroups: opts?.requireGroups }) && msg.length === 0) {
+    msg.push('Set minimum booking size, maximum booking size, and seats per departure.');
   }
   return [...new Set(msg)];
 }
@@ -168,17 +159,12 @@ export function scheduleReadyOverlapIssue(
   return conflict ? scheduleOverlapMessage(conflict) : null;
 }
 
-export function scheduleCapacityCeilings(option?: ListingBookingOption | null): {
+export function scheduleCapacityCeilings(_option?: ListingBookingOption | null): {
   guestsCeiling: number;
   spotsCeiling: number;
 } {
-  /** Option-level people capacity for one departure (inventory) — set on Pricing. */
-  const spotsCeiling =
-    option && typeof option.maxSpotsPerSlot === 'number' && option.maxSpotsPerSlot >= 1
-      ? Math.min(LISTING_CAPACITY_MAX, Math.floor(option.maxSpotsPerSlot))
-      : LISTING_CAPACITY_MAX;
-  /** Per-booking / per-group size on a schedule — capped by option slot capacity. */
-  return { guestsCeiling: spotsCeiling, spotsCeiling };
+  /** Schedule capacity is authoritative; option fields are a compatibility headline only. */
+  return { guestsCeiling: LISTING_CAPACITY_MAX, spotsCeiling: LISTING_CAPACITY_MAX };
 }
 
 export function scheduleRequiresGroups(option?: ListingBookingOption | null): boolean {
@@ -252,7 +238,15 @@ export function canContinueTourScheduleScene(input: {
   sceneIndex: number;
   schedule: ListingOptionSchedule;
   option?: ListingBookingOption;
+  whenPart?: TourScheduleWhenPart;
 }): boolean {
+  const scene = TOUR_SCHEDULE_SCENES[clampTourScheduleSceneIndex(input.sceneIndex)];
+  if (scene?.id === 'when' && input.whenPart === 0) {
+    return scheduleDetailsIssues(input.schedule).length === 0;
+  }
+  if (scene?.id === 'when' && input.whenPart === 1) {
+    return scheduleOperatingIssues(input.schedule, { startMode: input.option?.startMode }).length === 0;
+  }
   return isTourScheduleSceneSatisfied(input.sceneIndex, input.schedule, input.option);
 }
 
@@ -261,9 +255,19 @@ export function tourScheduleSceneContinueHint(input: {
   schedule: ListingOptionSchedule;
   option?: ListingBookingOption;
   canContinue: boolean;
+  whenPart?: TourScheduleWhenPart;
 }): string | null {
   if (input.canContinue) return null;
   const scene = TOUR_SCHEDULE_SCENES[clampTourScheduleSceneIndex(input.sceneIndex)];
+  if (scene?.id === 'when' && input.whenPart === 0) {
+    return scheduleDetailsIssues(input.schedule)[0] ?? 'Finish the schedule details to continue.';
+  }
+  if (scene?.id === 'when' && input.whenPart === 1) {
+    return (
+      scheduleOperatingIssues(input.schedule, { startMode: input.option?.startMode })[0] ??
+      'Finish operating days and times to continue.'
+    );
+  }
   if (scene?.id === 'when') {
     return (
       schedulePeriodIssues(input.schedule, { startMode: input.option?.startMode })[0] ??
@@ -336,9 +340,22 @@ export function tourScheduleContextNavItems(
 
 export function firstScheduleIssueFocusId(
   schedule: ListingOptionSchedule,
-  opts?: { startMode?: ListingBookingOption['startMode']; option?: ListingBookingOption }
+  opts?: {
+    startMode?: ListingBookingOption['startMode'];
+    option?: ListingBookingOption;
+    whenPart?: TourScheduleWhenPart;
+  }
 ): string | null {
-  if (schedulePeriodIssues(schedule, opts).length > 0) return 'supplier-schedule-field-from';
+  if (opts?.whenPart === 0 && scheduleDetailsIssues(schedule).length > 0) {
+    return schedule.name.trim().length < 3 ? 'supplier-schedule-name' : 'supplier-schedule-field-from';
+  }
+  if (opts?.whenPart === 1 && scheduleOperatingIssues(schedule, opts).length > 0) {
+    return 'supplier-schedule-field-days';
+  }
+  if (scheduleDetailsIssues(schedule).length > 0) {
+    return schedule.name.trim().length < 3 ? 'supplier-schedule-name' : 'supplier-schedule-field-from';
+  }
+  if (scheduleOperatingIssues(schedule, opts).length > 0) return 'supplier-schedule-field-days';
   if (scheduleCapacitySceneIssues(schedule, opts?.option).length > 0) {
     return 'supplier-schedule-field-capacity';
   }
@@ -394,6 +411,10 @@ export function optionScheduleManagementIssues(
           'Every schedule season has already ended. Extend an end date or travelers cannot pick a date.',
         ];
       }
+    }
+    for (const schedule of ready) {
+      const conflict = findScheduleOverlap(schedule, option.schedules ?? [], mode);
+      if (conflict) return [scheduleOverlapMessage(conflict)];
     }
     return [];
   }

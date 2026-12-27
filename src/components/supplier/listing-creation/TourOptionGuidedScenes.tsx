@@ -18,7 +18,7 @@ const SUPPORT: Record<TourOptionSceneId, string> = {
   meeting: '',
   pricing: '',
   availability: '',
-  booking_settings: 'Shared across every option on this listing for timezone.',
+  booking_settings: 'Cutoff applies to every schedule on this option. Timezone is shared by the listing.',
 };
 
 export function TourOptionGuidedScenes({
@@ -45,6 +45,7 @@ export function TourOptionGuidedScenes({
   pendingScheduleDeleteId,
   onCancelScheduleDelete,
   occupancyNoticeForSchedule,
+  listingPublished = false,
   listingDepartureTimezone,
   onListingDepartureTimezoneChange,
   listingCutoffHours,
@@ -60,7 +61,7 @@ export function TourOptionGuidedScenes({
   setupPart?: 0 | 1;
   /** Meeting & Pickups only. Pickup uses 0–3; meeting point uses 0–2. */
   meetingPart?: 0 | 1 | 2 | 3;
-  /** Pricing only: 0 charge method, 1 booking size, 2 departure capacity. Sidebar stays on Pricing. */
+  /** Pricing is charge method only. Extra parts are ignored for older drafts. */
   pricingPart?: 0 | 1 | 2;
   direction: ListingCreationSceneDirection;
   currencyLabel: string;
@@ -80,6 +81,7 @@ export function TourOptionGuidedScenes({
   pendingScheduleDeleteId: string | null;
   onCancelScheduleDelete: () => void;
   occupancyNoticeForSchedule?: (schedule: ListingOptionSchedule) => string | null;
+  listingPublished?: boolean;
   listingDepartureTimezone?: string;
   onListingDepartureTimezoneChange?: (timezone: string) => void;
   /** Listing-level default cutoff hours (0 = book until departure). */
@@ -111,17 +113,11 @@ export function TourOptionGuidedScenes({
     meetingPart === 1 && pickupFlow
       ? 'Choose a central location and define your pickup area.'
       : `Meeting & Pickups · ${meetingPart + 1} of ${meetingTotal}`;
-  const onPricingBookingSize = scene.id === 'pricing' && pricingPart === 1;
-  const onPricingDeparture = scene.id === 'pricing' && pricingPart === 2;
   const question = onStartStyle
     ? 'When does your experience start?'
     : scene.id === 'meeting'
       ? meetingQuestion
-      : onPricingBookingSize
-        ? 'How many guests can book together?'
-        : onPricingDeparture
-          ? 'How many guests can join each departure?'
-          : scene.question;
+      : scene.question;
   const support =
     scene.id === 'setup'
       ? onStartStyle
@@ -129,9 +125,7 @@ export function TourOptionGuidedScenes({
         : 'Setup · 1 of 2'
       : scene.id === 'meeting'
         ? meetingSupport
-        : scene.id === 'pricing'
-          ? `Pricing · ${pricingPart + 1} of 3`
-          : SUPPORT[scene.id];
+        : SUPPORT[scene.id];
 
   useEffect(() => {
     headingRef.current?.focus();
@@ -148,7 +142,7 @@ export function TourOptionGuidedScenes({
       sceneProgressAriaLabel="Option setup scenes"
       canSelectScene={canSelectScene}
       isSceneComplete={(index) =>
-        isTourOptionSceneSatisfied(index, option, { hasEndingDate })
+        isTourOptionSceneSatisfied(index, option, { hasEndingDate, listingCutoffHours })
       }
       onSelectScene={onSelectScene}
       direction={direction}
@@ -168,6 +162,8 @@ export function TourOptionGuidedScenes({
           pendingDeleteId={pendingScheduleDeleteId}
           onCancelDelete={onCancelScheduleDelete}
           occupancyNoticeForSchedule={occupancyNoticeForSchedule}
+          listingPublished={listingPublished}
+          listingDepartureTimezone={listingDepartureTimezone}
         />
       ) : scene.id === 'booking_settings' ? (
         <BookingOptionEditor

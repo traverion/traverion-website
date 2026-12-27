@@ -342,10 +342,10 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
   const listingCutoffHours = normalizeBookingCutoffHours(
     tour?.listingExtras?.bookingCutoffHoursBeforeStart
   );
-  const optionCutoffHours = normalizeBookingCutoffHours(
-    selectedOption?.bookingCutoffHoursBeforeStart
-  );
-  const bookingCutoffHours = optionCutoffHours > 0 ? optionCutoffHours : listingCutoffHours;
+  const bookingCutoffHours =
+    typeof selectedOption?.bookingCutoffHoursBeforeStart === 'number'
+      ? normalizeBookingCutoffHours(selectedOption.bookingCutoffHoursBeforeStart)
+      : listingCutoffHours;
   const departureTimezone = resolveDepartureTimezone(tour?.listingExtras?.departureTimezone);
   const experienceTodayIso = experienceTodayIsoForListing(departureTimezone);
   useEffect(() => {
@@ -375,6 +375,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
         timeZone: departureTimezone,
         lastMinuteEnabled: selectedOption.lastMinuteBookings === true,
         lastMinuteUntil: selectedOption.lastMinuteUntil,
+        lastMinuteCutoffHours: selectedOption.lastMinuteCutoffHours,
         confirmedPaidOnDeparture: confirmedDepartureKeys.has(
           confirmedDepartureKey(day, time, selectedOption.id)
         ),

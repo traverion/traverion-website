@@ -7,17 +7,19 @@ import {
 } from '../../../lib/listing-option-schedules';
 import {
   canAddOptionSchedule,
-  LISTING_OPTION_SCHEDULES_MAX,
   scheduleListRowModel,
   type ScheduleListStatus,
 } from '../../../lib/listing-schedule-list';
 import { bookingOptionSchedulePrereqIssues } from '../../../lib/listing-option-validation';
+import { experienceTodayIsoForListing } from '../../../lib/booking-quote';
 
-/** Soft viewport so ~5 compact rows scroll inside Availability without stretching the page. */
-const SCHEDULE_LIST_SCROLL_MAX_PX = 320;
+/** Soft viewport so several compact rows scroll inside Availability without stretching the page. */
+const SCHEDULE_LIST_SCROLL_MAX_PX = 420;
 
 function statusClass(status: ScheduleListStatus): string {
-  if (status === 'ready') return 'text-finland';
+  if (status === 'active') return 'text-finland';
+  if (status === 'completed') return 'text-ink';
+  if (status === 'expired') return 'text-ink-muted';
   if (status === 'incomplete') return 'text-amber-800';
   return 'text-ink-muted';
 }
@@ -32,6 +34,8 @@ export function TourOptionScheduleList({
   pendingDeleteId,
   onCancelDelete,
   occupancyNoticeForSchedule,
+  listingPublished = false,
+  listingDepartureTimezone,
 }: {
   option: ListingBookingOption;
   formatAmount: (n: number) => string;
@@ -42,6 +46,8 @@ export function TourOptionScheduleList({
   pendingDeleteId: string | null;
   onCancelDelete: () => void;
   occupancyNoticeForSchedule?: (schedule: ListingOptionSchedule) => string | null;
+  listingPublished?: boolean;
+  listingDepartureTimezone?: string;
 }) {
   const rows = listingOptionHasSchedules(option) ? option.schedules ?? [] : listingOptionSchedules(option);
   const prereq = bookingOptionSchedulePrereqIssues(option);
@@ -49,6 +55,10 @@ export function TourOptionScheduleList({
   const addGate = canAddOptionSchedule(option);
   const canAdd = prereqOk && addGate.ok;
   const atLimit = !addGate.ok;
+  const statusContext = {
+    listingPublished,
+    todayIso: experienceTodayIsoForListing(listingDepartureTimezone),
+  };
 
   return (
     <div id="supplier-listing-field-option-schedules" className="space-y-3.5">
@@ -56,7 +66,7 @@ export function TourOptionScheduleList({
         <div className="flex min-w-0 flex-wrap items-baseline gap-x-2.5 gap-y-0.5">
           <h3 className="text-[1.05rem] font-semibold tracking-tight text-ink">Schedules</h3>
           <span className="text-[12.5px] font-medium tabular-nums text-ink-muted">
-            {rows.length} of {LISTING_OPTION_SCHEDULES_MAX}
+            {rows.length === 1 ? '1 schedule' : `${rows.length} schedules`}
           </span>
         </div>
         <button
@@ -112,7 +122,7 @@ export function TourOptionScheduleList({
           aria-label="Schedules for this option"
         >
           {rows.map((s, index) => {
-            const row = scheduleListRowModel(s, option, index, formatAmount);
+            const row = scheduleListRowModel(s, option, index, formatAmount, statusContext);
             const pending = pendingDeleteId === s.id;
             const occupancyNotice = pending ? occupancyNoticeForSchedule?.(s) ?? null : null;
 
@@ -160,7 +170,7 @@ export function TourOptionScheduleList({
                           {row.days}
                         </p>
                         <p className="min-w-0 text-[12.5px] leading-snug text-ink">
-                          <span className="text-ink-muted">Departure </span>
+                          <span className="text-ink-muted">Departures </span>
                           {row.departure}
                         </p>
                         <p className="min-w-0 text-[12.5px] leading-snug text-ink">

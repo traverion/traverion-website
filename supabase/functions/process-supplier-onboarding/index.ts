@@ -65,30 +65,17 @@ serve(async (req) => {
     limit = 5;
   }
 
-  const { data: waitingProfiles } = await admin
-    .from('supplier_profiles')
-    .select('id')
-    .not('verification_submitted_at', 'is', null)
-    .is('stripe_connected_account_id', null)
-    .is('archived_at', null)
-    .eq('verification_status', 'pending')
-    .limit(10);
+  const { data: backfillIds, error: backfillErr } = await admin.rpc('supplier_onboarding_backfill_ids', {
+    p_limit: 10,
+  });
+  if (backfillErr) return json({ success: false, error: backfillErr.message }, 500);
   const provisioned: Array<Record<string, unknown>> = [];
-  for (const row of waitingProfiles ?? []) {
-    const supplierId = String(row.id ?? '');
+  const backfillList = Array.isArray(backfillIds) ? backfillIds : [];
+  for (const rawId of backfillList) {
+    const supplierId = typeof rawId === 'string'
+      ? rawId
+      : String((rawId as { supplier_onboarding_backfill_ids?: unknown } | null)?.supplier_onboarding_backfill_ids ?? '');
     if (!supplierId) continue;
-    const { data: allowed } = await admin
-      .from('live_custom_onboarding_allowlist')
-      .select('supplier_id')
-      .eq('supplier_id', supplierId)
-      .maybeSingle();
-    if (!allowed) continue;
-    const { data: existingJob } = await admin
-      .from('supplier_onboarding_jobs')
-      .select('supplier_id')
-      .eq('supplier_id', supplierId)
-      .maybeSingle();
-    if (existingJob) continue;
     const provisionResponse = await fetch(`${url}/functions/v1/connect-supplier-onboarding`, {
       method: 'POST',
       headers: {

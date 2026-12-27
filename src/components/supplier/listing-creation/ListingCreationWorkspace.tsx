@@ -98,8 +98,8 @@ export function ListingCreationWorkspace({
         {banners}
         <div
           ref={scrollRef}
-          className={`listing-creation-content min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 pb-12 sm:px-6 sm:py-6 sm:pb-16 lg:px-8 [-webkit-overflow-scrolling:touch] ${
-            wide ? 'listing-creation-content--preview' : ''
+          className={`listing-creation-content min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5 lg:px-8 [-webkit-overflow-scrolling:touch] ${
+            wide ? 'listing-creation-content--preview pb-10' : ''
           }`}
         >
           <ListingCreationColumn wide={wide}>{children}</ListingCreationColumn>

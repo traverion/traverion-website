@@ -180,8 +180,9 @@ export function resolveOptionCutoffHours(
   if (!listing) return 0;
   const opts = materializedBookingOptions(listing.listingExtras?.bookingOptions);
   const opt = opts.find((o) => o.id === optionId);
-  const optionCutoff = normalizeBookingCutoffHours(opt?.bookingCutoffHoursBeforeStart);
-  if (optionCutoff > 0) return optionCutoff;
+  if (typeof opt?.bookingCutoffHoursBeforeStart === 'number') {
+    return normalizeBookingCutoffHours(opt.bookingCutoffHoursBeforeStart);
+  }
   return normalizeBookingCutoffHours(listing.listingExtras?.bookingCutoffHoursBeforeStart);
 }
 

@@ -55,9 +55,6 @@ export function clearOptionMeetingPart(): void {
 const OPTION_PRICING_PART_KEY = 'traverion-option-pricing-part-v1';
 
 export function readOptionPricingPart(): 0 | 1 | 2 {
-  if (typeof window === 'undefined') return 0;
-  const raw = window.sessionStorage.getItem(OPTION_PRICING_PART_KEY);
-  if (raw === '1' || raw === '2') return Number(raw) as 1 | 2;
   return 0;
 }
 

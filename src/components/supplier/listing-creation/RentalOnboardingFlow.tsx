@@ -2534,7 +2534,7 @@ export default function RentalOnboardingFlow(props: Props) {
           <p className="stay-lede mt-2">{stage.body}</p>
         </>
       )}
-      <div className={id === 'preview' ? 'mt-0' : 'mt-6'}>{body}</div>
+      <div className={id === 'preview' ? 'mt-0' : 'mt-5'}>{body}</div>
       {props.attemptedContinue && blocker ? (
         <p className="stay-alert" role="alert">
           {blocker}

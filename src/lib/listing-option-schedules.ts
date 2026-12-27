@@ -144,11 +144,15 @@ export function listingOptionSchedules(option: ListingBookingOption): ListingOpt
 /** Hard ceiling so typos like 99999 cannot look “valid” as a tour departure size. */
 export const LISTING_CAPACITY_MAX = 200;
 
-/** Soft product limit for schedules per option in the supplier editor. */
-export const LISTING_OPTION_SCHEDULES_MAX = 5;
-
-/** Normalize/storage ceiling — never silently drop legacy rows above the soft product limit. */
+/**
+ * Storage ceiling for schedules per option. The old editor cap of 5 was a product
+ * choice, not an inventory constraint. Keep a hard ceiling so malformed payloads
+ * cannot grow without bound.
+ */
 export const LISTING_OPTION_SCHEDULES_HARD_CEILING = 24;
+
+/** Add/upsert limit. Matches the normalize ceiling so saved rows are never dropped. */
+export const LISTING_OPTION_SCHEDULES_MAX = LISTING_OPTION_SCHEDULES_HARD_CEILING;
 
 export function scheduleCapacityValid(
   s: Pick<ListingOptionSchedule, 'minPersons' | 'maxPersons' | 'maxSpotsPerSlot' | 'maxGroupsPerSlot'>,
@@ -286,18 +290,30 @@ export function findScheduleOverlap(
 }
 
 export function scheduleOverlapMessage(conflict: ScheduleOverlapConflict): string {
-  const from = formatScheduleDay(conflict.from);
-  const to = formatScheduleDay(conflict.to);
+  const from = formatScheduleDayWithYear(conflict.from);
+  const to = formatScheduleDayWithYear(conflict.to);
   const span = from === to ? from : `${from}–${to}`;
   const named = conflict.otherName.trim();
   const label = named ? `your “${named}” schedule` : 'another schedule';
-  return `This overlaps ${label} from ${span} at ${conflict.startTime}.`;
+  return `This overlaps ${label} from ${span} at ${conflict.startTime}. Change the dates or departure time so the two schedules do not share that slot.`;
 }
 
 export function formatScheduleDay(iso: string): string {
   const d = parseIsoDateUtc(iso);
   if (!d) return iso;
   return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', timeZone: 'UTC' });
+}
+
+/** Review dates include the year so seasons that cross New Year stay unambiguous. */
+export function formatScheduleDayWithYear(iso: string): string {
+  const d = parseIsoDateUtc(iso);
+  if (!d) return iso;
+  return d.toLocaleDateString('en-GB', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
 }
 
 export function formatScheduleRange(from: string, to: string): string {
@@ -576,14 +592,10 @@ export function resolveScheduleForDate(
     }
     if (times.size > 1) return null;
     if (ready.length === 1) return ready[0];
-    if (times.size === 1) return ready[0];
     return null;
   }
   if (ready.length === 1) return ready[0];
-  const times = new Set(
-    ready.flatMap((s) => departureTimesForScheduleOnDate(s, localDateIso, option.startMode))
-  );
-  if (times.size === 1) return ready[0];
+  // Two ready schedules on the same date and time are a conflict, not a fallback.
   return null;
 }
 
@@ -647,12 +659,18 @@ export function optionCapacityForDepartureTime(
     const resolved = resolveScheduleForDate(option, localDateIso, startTimeHm);
     if (!resolved) return null;
     const resolvedSpots = resolved.maxSpotsPerSlot;
-    if (typeof resolvedSpots !== 'number' || !Number.isFinite(resolvedSpots) || resolvedSpots < 1) {
+    const inheritedSpots =
+      typeof resolvedSpots === 'number' && Number.isFinite(resolvedSpots) && resolvedSpots >= 1
+        ? resolvedSpots
+        : option.maxSpotsPerSlot;
+    if (typeof inheritedSpots !== 'number' || !Number.isFinite(inheritedSpots) || inheritedSpots < 1) {
       return null;
     }
+    const resolvedMax =
+      resolved.maxPersons >= 1 ? resolved.maxPersons : option.maxPersons;
     return {
-      maxSpotsPerSlot: Math.min(99, Math.floor(resolvedSpots)),
-      maxPersons: resolved.maxPersons,
+      maxSpotsPerSlot: Math.min(99, Math.floor(inheritedSpots)),
+      maxPersons: resolvedMax,
     };
   }
   // Phase 1207: legacy (no schedules) — require real maxSpotsPerSlot (no invent).
@@ -705,8 +723,8 @@ export function upsertOptionSchedule(
   const idx = current.findIndex((s) => s.id === schedule.id);
   if (idx >= 0) {
     current[idx] = schedule;
-  } else if (current.length >= LISTING_OPTION_SCHEDULES_MAX) {
-    // Soft product limit — never drop existing rows on update; refuse net-new inserts.
+  } else if (current.length >= LISTING_OPTION_SCHEDULES_HARD_CEILING) {
+    // Never drop existing rows on update; refuse net-new inserts above the storage ceiling.
     return option;
   } else {
     current.push(schedule);
@@ -747,17 +765,49 @@ export function blankOptionSchedule(id: string): ListingOptionSchedule {
   };
 }
 
+/**
+ * Legacy schedules may omit capacity that still lives on the option.
+ * Copy those values only when the schedule itself has none.
+ */
+export function hydrateScheduleCapacityFromOption(
+  schedule: ListingOptionSchedule,
+  option: ListingBookingOption
+): ListingOptionSchedule {
+  const next = { ...schedule };
+  if (next.minPersons < 1 && option.minPersons >= 1) next.minPersons = option.minPersons;
+  if (next.maxPersons < 1 && option.maxPersons >= 1) next.maxPersons = option.maxPersons;
+  if (next.maxSpotsPerSlot < 1 && option.maxSpotsPerSlot >= 1) {
+    next.maxSpotsPerSlot = option.maxSpotsPerSlot;
+  }
+  if (
+    (typeof next.maxGroupsPerSlot !== 'number' || next.maxGroupsPerSlot < 1) &&
+    typeof option.maxGroupsPerSlot === 'number' &&
+    option.maxGroupsPerSlot >= 1
+  ) {
+    next.maxGroupsPerSlot = option.maxGroupsPerSlot;
+  }
+  return next;
+}
+
+export function hydrateOptionSchedulesCapacity(option: ListingBookingOption): ListingBookingOption {
+  if (!Array.isArray(option.schedules) || option.schedules.length === 0) return option;
+  return {
+    ...option,
+    schedules: option.schedules.map((schedule) => hydrateScheduleCapacityFromOption(schedule, option)),
+  };
+}
+
 export function ensureExplicitSchedules(option: ListingBookingOption): ListingBookingOption {
-  if (option.schedules !== undefined) return option;
+  if (option.schedules !== undefined) return hydrateOptionSchedulesCapacity(option);
   const implicit = listingOptionSchedules(option);
   if (implicit.length === 0) return { ...option, schedules: [] };
-  return {
+  return hydrateOptionSchedulesCapacity({
     ...option,
     schedules: implicit.map((s) => ({
       ...s,
       id: isImplicitScheduleId(s.id) ? newListingOptionScheduleId() : s.id,
     })),
-  };
+  });
 }
 
 export function optionScheduleCountLabel(option: ListingBookingOption): string {

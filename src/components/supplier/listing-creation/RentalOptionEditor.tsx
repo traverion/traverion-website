@@ -652,7 +652,7 @@ export default function RentalOptionEditor({
       }}
     >
       <header className="shrink-0 border-b border-[#E6EAF0] bg-white pt-[max(0.5rem,env(safe-area-inset-top))]">
-        <div className="mx-auto flex w-full max-w-3xl items-center justify-between gap-3 px-4 py-2 sm:px-6">
+        <div className="mx-auto flex w-full max-w-[700px] items-center justify-between gap-3 px-4 py-2 sm:px-6">
           <button
             type="button"
             className="inline-flex min-h-11 items-center gap-1 pr-2 text-sm font-semibold text-[#073b83]"
@@ -674,8 +674,8 @@ export default function RentalOptionEditor({
         </div>
       </header>
 
-      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain">
-        <div className="mx-auto w-full max-w-3xl space-y-5 px-4 py-5 sm:px-6">
+      <div ref={scrollRef} className="min-h-0 flex-1 overflow-y-auto overscroll-contain pb-10">
+        <div className="mx-auto w-full max-w-[700px] space-y-4 px-4 py-4 pb-10 sm:px-6">
           <div className="rental-option-step-intro scroll-mt-2">
             <p className="stay-kicker">
               Option · {steps.indexOf(current) + 1} of {steps.length}
@@ -1045,7 +1045,7 @@ export default function RentalOptionEditor({
       </div>
 
       <footer className="shrink-0 border-t border-[#E6EAF0] bg-white px-4 py-3 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6">
-        <div className="mx-auto flex w-full max-w-3xl flex-col gap-2 sm:flex-row-reverse">
+        <div className="mx-auto flex w-full max-w-[700px] flex-col gap-2 sm:flex-row-reverse">
           {current === 'review' ? (
             canSaveComplete ? (
               <button

@@ -1610,6 +1610,7 @@ serve(async (req) => {
           timeZone: zone,
           lastMinuteEnabled: policy.enabled,
           lastMinuteUntil: policy.until,
+          lastMinuteCutoffHours: policy.cutoffHours,
           confirmedPaidOnDeparture: departureHasConfirmedPaidBooking(tourRows ?? [], {
             date: bookingDate,
             startTimeHm: startTime,

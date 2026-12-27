@@ -106,4 +106,12 @@ describe('scheduleChargeModelConflict', () => {
       /per person or per group/i
     );
   });
+
+  it('stores the flexible-hours sentinel on saved schedules', () => {
+    const next = normalizeScheduleToOptionChargeModel(
+      schedule({ startTime: '' }),
+      option({ chargeModel: 'per_person', startMode: 'flexible' })
+    );
+    expect(next.startTime).toBe('00:00');
+  });
 });

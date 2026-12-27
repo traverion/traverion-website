@@ -120,7 +120,7 @@ export function TourBasicsGuidedScenes({
               return (
                 <label
                   key={opt.id}
-                  className={`lc-choice flex min-h-11 cursor-pointer items-start gap-3 rounded-[var(--partner-radius,0.5rem)] px-4 py-3.5 text-left ${
+                  className={`lc-choice flex min-h-11 cursor-pointer items-start gap-3 rounded-[var(--partner-radius,0.5rem)] px-4 py-3 text-left ${
                     selected ? 'lc-choice--selected' : ''
                   }`}
                 >
@@ -207,7 +207,7 @@ export function TourBasicsGuidedScenes({
       ) : null}
 
       {scene.id === 'identity' ? (
-        <div className="grid min-w-0 grid-cols-1 items-start gap-8">
+        <div className="grid min-w-0 grid-cols-1 items-start gap-5">
           <div className="w-full space-y-5">
             <div id="supplier-listing-field-title">
               <label htmlFor="supplier-listing-title" className="mb-1 block text-[13px] font-semibold text-ink">
@@ -291,7 +291,7 @@ export function TourBasicsGuidedScenes({
                   form.subtitle.trim().length > 0 &&
                   !isShortDescriptionLengthValid(form.subtitle, TOUR_BASICS_SUBTITLE_MAX)
                 }
-                className={`tv-input min-h-[5.5rem] min-w-0 resize-y text-[15px] leading-relaxed [overflow-wrap:anywhere] sm:min-h-[6.5rem] ${
+                className={`tv-input min-h-[5.25rem] min-w-0 resize-y text-[15px] leading-relaxed [overflow-wrap:anywhere] ${
                   form.subtitle.trim().length > 0 &&
                   !isShortDescriptionLengthValid(form.subtitle, TOUR_BASICS_SUBTITLE_MAX)
                     ? 'border-amber-300 focus:border-amber-400 focus:ring-amber-200'

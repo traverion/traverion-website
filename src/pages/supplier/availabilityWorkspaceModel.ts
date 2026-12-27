@@ -209,6 +209,7 @@ export function buildWorkspaceDepartures(params: {
           timeZone: tz,
           lastMinuteEnabled: option?.lastMinuteBookings === true,
           lastMinuteUntil: option?.lastMinuteUntil,
+          lastMinuteCutoffHours: option?.lastMinuteCutoffHours,
           // Partner occupying seats are confirmed paid inventory for this exact slot.
           confirmedPaidOnDeparture: booked > 0,
         }).ok;

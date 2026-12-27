@@ -2816,8 +2816,11 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   --lc-accent-soft: rgba(7, 59, 131, 0.08);
   --lc-line: #e5e7eb;
   --lc-ease: var(--partner-ease, cubic-bezier(0.22, 1, 0.36, 1));
-  --lc-section-gap: 1rem;
-  --lc-card-pad: 0.875rem;
+  --lc-section-gap: 1.25rem;
+  --lc-card-pad: 0.75rem;
+  --lc-control-h: 2.625rem;
+  --lc-form-end: 2.5rem;
+  --lc-header-gap: 1.25rem;
   background-color: var(--lc-paper);
   color: var(--lc-ink);
 }
@@ -2860,8 +2863,13 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   background-color: var(--lc-paper);
 }
 
-.listing-creation-content {
+.listing-creation-content,
+.listing-creation-option-body,
+.listing-creation-schedule-body {
   background: var(--lc-paper);
+  padding-bottom: var(--lc-form-end, 2.5rem);
+  scroll-padding-top: 0.75rem;
+  scroll-padding-bottom: var(--lc-form-end, 2.5rem);
 }
 
 .listing-creation-column {
@@ -2889,11 +2897,12 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
 .listing-creation-column .listing-creation-section {
   display: flex;
   flex-direction: column;
-  gap: 2rem;
+  gap: var(--lc-section-gap, 1.25rem);
 }
 
-.listing-creation-column .tv-input {
-  min-height: 2.875rem;
+:is(.listing-creation-workspace, .listing-creation-option-shell, .listing-creation-schedule-workspace)
+  :is(input.tv-input, select.tv-input) {
+  min-height: var(--lc-control-h, 2.625rem);
 }
 
 .listing-creation-column .stay-panel,
@@ -3063,10 +3072,16 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   }
 
   :is(.listing-creation-workspace, .listing-creation-option-shell, .listing-creation-schedule-workspace)
-    .tv-input {
-    min-height: 2.875rem;
+    :is(input.tv-input, select.tv-input),
+  .rental-creator.stay-creator :is(input.tv-input, select.tv-input) {
+    min-height: 2.75rem;
     font-size: 16px; /* prevent iOS zoom on focus */
     border-radius: 0.75rem;
+  }
+
+  :is(.listing-creation-workspace, .listing-creation-option-shell, .listing-creation-schedule-workspace)
+    textarea.tv-input {
+    font-size: 16px; /* prevent iOS zoom on focus */
   }
 
   .listing-creation-mobile-steps {
@@ -3382,30 +3397,30 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
 .listing-creation-content .space-y-8,
 .listing-creation-option-body .space-y-8,
 .listing-creation-schedule-body .space-y-8 {
-  row-gap: 2rem;
+  row-gap: 1.5rem;
 }
 
 .listing-creation-content .space-y-6,
 .listing-creation-option-body .space-y-6,
 .listing-creation-schedule-body .space-y-6 {
-  row-gap: 1.5rem;
+  row-gap: 1.25rem;
 }
 
 .listing-creation-column .space-y-4,
 .listing-creation-option-body .space-y-4,
 .listing-creation-schedule-body .space-y-4 {
-  row-gap: 1.35rem;
+  row-gap: 1rem;
 }
 
 .listing-creation-column .space-y-5,
 .listing-creation-option-body .space-y-5,
 .listing-creation-schedule-body .space-y-5 {
-  row-gap: 1.5rem;
+  row-gap: 1.25rem;
 }
 
 .listing-creation-content .mb-8,
 .listing-creation-content .sm\:mb-10 {
-  margin-bottom: 2rem;
+  margin-bottom: 1.5rem;
 }
 
 .listing-creation-content p.text-ink-muted {
@@ -3492,7 +3507,7 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   box-shadow:
     0 1px 2px rgba(23, 25, 29, 0.03),
     0 6px 14px rgba(15, 23, 42, 0.025);
-  padding: 0.95rem 1rem;
+  padding: var(--lc-card-pad, 0.75rem) 0.875rem;
 }
 
 :is(.listing-creation-workspace, .listing-creation-option-shell, .listing-creation-schedule-workspace)
@@ -3556,6 +3571,11 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   --lc-accent-soft: rgba(7, 59, 131, 0.08);
   --lc-line: #e5e7eb;
   --lc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --lc-section-gap: 1.25rem;
+  --lc-card-pad: 0.75rem;
+  --lc-control-h: 2.625rem;
+  --lc-form-end: 2.5rem;
+  --lc-header-gap: 1.25rem;
   display: flex;
   width: 100%;
   height: 100%;
@@ -3692,6 +3712,11 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   --lc-accent-soft: rgba(7, 59, 131, 0.08);
   --lc-line: #e5e7eb;
   --lc-ease: cubic-bezier(0.22, 1, 0.36, 1);
+  --lc-section-gap: 1.25rem;
+  --lc-card-pad: 0.75rem;
+  --lc-control-h: 2.625rem;
+  --lc-form-end: 2.5rem;
+  --lc-header-gap: 1.25rem;
   display: flex;
   width: 100%;
   height: 100%;
@@ -18943,9 +18968,9 @@ details:not([open]) > :not(summary) {
 
 .stay-creator .stay-panel {
   border: 1px solid var(--lc-line, #e5e7eb);
-  border-radius: 0.9rem;
+  border-radius: 0.75rem;
   background: #fff;
-  padding: 0.85rem;
+  padding: var(--lc-card-pad, 0.75rem);
 }
 
 .stay-creator .stay-room-photo-card {
@@ -20679,6 +20704,24 @@ details:not([open]) > :not(summary) {
   font-weight: 600;
 }
 
+.rental-creator.stay-creator {
+  --lc-section-gap: 1.25rem;
+  --lc-card-pad: 0.75rem;
+  --lc-control-h: 2.625rem;
+  --lc-form-end: 2.5rem;
+}
+
+.rental-creator.stay-creator :is(input.tv-input, select.tv-input) {
+  min-height: var(--lc-control-h, 2.625rem);
+}
+
+@media (max-width: 1023px) {
+  .rental-creator.stay-creator :is(input.tv-input, select.tv-input) {
+    min-height: 2.75rem;
+    font-size: 16px;
+  }
+}
+
 .rental-creator .stay-panel {
   border-color: var(--rental-border);
   box-shadow: 0 1px 2px rgb(15 23 42 / 0.04);
@@ -20696,14 +20739,14 @@ details:not([open]) > :not(summary) {
 .rental-creator .rental-inclusions-screen {
   display: flex;
   flex-direction: column;
-  gap: 1.5rem;
+  gap: var(--lc-section-gap, 1.25rem);
 }
 
 .rental-creator .rental-chip-editor {
   display: flex;
   flex-direction: column;
   gap: 0.75rem;
-  padding: 0.95rem 1rem 1rem;
+  padding: var(--lc-card-pad, 0.75rem) 0.875rem;
   border-radius: 1rem;
   border: 1px solid var(--rental-border, #e6eaf0);
   background: #ffffff;

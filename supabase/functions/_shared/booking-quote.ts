@@ -97,6 +97,7 @@ type Option = {
   bookingCutoffHoursBeforeStart?: number;
   lastMinuteBookings?: boolean;
   lastMinuteUntil?: LastMinuteUntil;
+  lastMinuteCutoffHours?: number;
   schedules?: OptionSchedule[];
 };
 
@@ -666,12 +667,10 @@ function resolveScheduleForDate(option: Option, isoDate: string, startTime?: str
       for (const t of departureTimesForScheduleOnDate(s, isoDate)) times.add(t);
     }
     if (times.size > 1) return null;
-    if (pool.length >= 1 && times.size <= 1) return pool[0];
+    if (pool.length === 1) return pool[0];
     return null;
   }
   if (pool.length === 1) return pool[0];
-  const times = new Set(pool.flatMap((s) => departureTimesForScheduleOnDate(s, isoDate)));
-  if (times.size === 1) return pool[0];
   return null;
 }
 
@@ -800,17 +799,49 @@ function parseOptions(extras: unknown): Option[] {
     if (Array.isArray(o.schedules) && o.schedules.length > 0) {
       opt.schedules = o.schedules
         .filter((x): x is Record<string, unknown> => x != null && typeof x === 'object')
-        .map((x, si) => parseSchedule(x, `${opt.id}-sch-${si}`))
-        .slice(0, 24);
+        .slice(0, 24)
+        .map((rawSchedule, si) => {
+          const schedule = parseSchedule(rawSchedule, `${opt.id}-sch-${si}`);
+          const next = { ...schedule };
+          if (
+            (rawSchedule.minPersons == null || rawSchedule.minPersons === '') &&
+            opt.minPersons >= 1
+          ) {
+            next.minPersons = opt.minPersons;
+          }
+          if (next.maxPersons < 1 && opt.maxPersons >= 1) next.maxPersons = opt.maxPersons;
+          if (
+            next.maxSpotsPerSlot < 1 &&
+            typeof opt.maxSpotsPerSlot === 'number' &&
+            opt.maxSpotsPerSlot >= 1
+          ) {
+            next.maxSpotsPerSlot = opt.maxSpotsPerSlot;
+          }
+          return next;
+        });
     }
-    const optionCutoff = normalizeBookingCutoffHours(o.bookingCutoffHoursBeforeStart);
-    if (optionCutoff > 0) opt.bookingCutoffHoursBeforeStart = optionCutoff;
+    if (o.bookingCutoffHoursBeforeStart != null && o.bookingCutoffHoursBeforeStart !== '') {
+      opt.bookingCutoffHoursBeforeStart = normalizeBookingCutoffHours(o.bookingCutoffHoursBeforeStart);
+    }
     if (o.lastMinuteBookings === true) {
       opt.lastMinuteBookings = true;
+      const lateHours =
+        o.lastMinuteCutoffHours != null
+          ? normalizeBookingCutoffHours(o.lastMinuteCutoffHours)
+          : o.lastMinuteUntil === '30m'
+            ? 0.5
+            : o.lastMinuteUntil === '1h'
+              ? 1
+              : 0;
+      opt.lastMinuteCutoffHours = lateHours;
       opt.lastMinuteUntil =
         o.lastMinuteUntil === '30m' || o.lastMinuteUntil === '1h' || o.lastMinuteUntil === 'departure'
           ? o.lastMinuteUntil
-          : 'departure';
+          : lateHours === 0.5
+            ? '30m'
+            : lateHours === 1
+              ? '1h'
+              : 'departure';
     }
     if (!isEmptyOption(opt)) opts.push(opt);
   }
@@ -841,8 +872,11 @@ export function effectiveBookingCutoffHours(params: {
   } else if (opts.length === 1) {
     option = opts[0];
   }
-  const optionCutoff = normalizeBookingCutoffHours(option?.bookingCutoffHoursBeforeStart);
-  const baseline = optionCutoff > 0 ? optionCutoff : listingCutoff;
+  const optionCutoff = option?.bookingCutoffHoursBeforeStart;
+  const baseline =
+    typeof optionCutoff === 'number' && Number.isFinite(optionCutoff)
+      ? normalizeBookingCutoffHours(optionCutoff)
+      : listingCutoff;
   const date = String(params.bookingDate ?? '').slice(0, 10);
   const hmRaw = String(params.startTimeHm ?? '').trim();
   const hmMatch = hmRaw.match(/^(\d{1,2}):(\d{2})/);
@@ -910,7 +944,12 @@ export function tourDepartureSlotCapacity(input: {
   if (option.schedules && option.schedules.length > 0) {
     const resolved = resolveScheduleForDate(option, date, input.startTime);
     if (!resolved) return null;
-    return Math.min(99, Math.max(1, resolved.maxSpotsPerSlot));
+    const spots =
+      resolved.maxSpotsPerSlot >= 1
+        ? resolved.maxSpotsPerSlot
+        : option.maxSpotsPerSlot;
+    if (typeof spots !== 'number' || !Number.isFinite(spots) || spots < 1) return null;
+    return Math.min(99, Math.floor(spots));
   }
   const spots = option.maxSpotsPerSlot;
   if (typeof spots === 'number' && Number.isFinite(spots) && spots >= 1) {
@@ -1299,6 +1338,7 @@ export function quoteListingBooking(input: {
         timeZone: departureTimezone,
         lastMinuteEnabled: option.lastMinuteBookings === true,
         lastMinuteUntil: option.lastMinuteUntil,
+        lastMinuteCutoffHours: option.lastMinuteCutoffHours,
         confirmedPaidOnDeparture: confirmedPaid,
         existingHold: input.existingHold === true,
       });

@@ -113,6 +113,8 @@ describe('asynchronous supplier onboarding', () => {
     expect(approve).not.toContain('process-supplier-onboarding');
     expect(worker).toContain('stored_acceptance');
     expect(worker).toContain('provision_saved_application');
+    expect(worker).toContain("rpc('supplier_onboarding_backfill_ids'");
+    expect(worker).not.toContain('.limit(10)');
     expect(worker).toContain('gate_blocked');
     expect(connect).toContain('businessApproved');
     expect(connect).toContain('applicationSubmitted');

@@ -85,13 +85,12 @@ import {
   bookingOptionSchedulePrereqIssues,
   firstBookingOptionIssueFocusId,
   getBookingOptionValidationMessages,
-  isWholeGroupChargeModel,
-  resolvedOptionGroupCapacity,
 } from '../../lib/listing-option-validation';
 import {
   blankOptionSchedule,
   duplicateOptionSchedule,
   ensureExplicitSchedules,
+  hydrateScheduleCapacityFromOption,
   isImplicitScheduleId,
   listingOptionHasSchedules,
   newListingOptionScheduleId,
@@ -125,7 +124,11 @@ import {
 import { getListingPublishBlockers, publishBlockerListingWizardStep } from '../../lib/listingPublishGate';
 import { applyListingSaveStatus } from '../../lib/listing-form-save';
 import { stayFormCheckInOutFromExtras } from '../../lib/stay-form-check-times';
-import { resolveDepartureTimezone, TRAVERION_DEPARTURE_TIMEZONE } from '../../lib/tour-departure-cutoff';
+import {
+  normalizeBookingCutoffHours,
+  resolveDepartureTimezone,
+  TRAVERION_DEPARTURE_TIMEZONE,
+} from '../../lib/tour-departure-cutoff';
 import {
   detectListingDepartureTimezone,
   listingTimezoneMatchesAuto,
@@ -649,9 +652,14 @@ type OpenOptionEditOptions = {
   action?: { kind: 'add_schedule' } | { kind: 'edit_schedule'; scheduleId: string };
 };
 
-function optionValidationMessages(o: ListingBookingOption, hasEndingDate?: boolean): string[] {
+function optionValidationMessages(
+  o: ListingBookingOption,
+  hasEndingDate?: boolean,
+  listingCutoffHours?: number
+): string[] {
   return getBookingOptionValidationMessages(o, {
     hasEndingDate: hasEndingDate ?? o.availabilityDateTo.trim().length > 0,
+    listingCutoffHours,
   });
 }
 
@@ -1154,11 +1162,10 @@ function buildListingFromForm(form: ListingFormState, existingId?: string): Tour
             .slice(0, MAX_TIMELINE_LENGTH),
         }
       : {}),
-    ...(Number(form.bookingCutoffHoursBeforeStart) > 0
+    ...(normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart) > 0
       ? {
-          bookingCutoffHoursBeforeStart: Math.min(
-            168,
-            Math.floor(Number(form.bookingCutoffHoursBeforeStart))
+          bookingCutoffHoursBeforeStart: normalizeBookingCutoffHours(
+            form.bookingCutoffHoursBeforeStart
           ),
         }
       : {}),
@@ -1416,7 +1423,10 @@ function isStepSatisfied(idx: number, form: ListingFormState): boolean {
   if (idx === 3) {
     if (form.inventoryFamily === 'stay') return true;
     const active = materializedBookingOptions(form.bookingOptions);
-    const ready = readyBookingOptions(active, optionValidationMessages);
+    const listingCutoffHours = normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart);
+    const ready = readyBookingOptions(active, (o) =>
+      optionValidationMessages(o, undefined, listingCutoffHours)
+    );
     return optionsWithFulfillment(ready).length >= 1;
   }
   if (idx === 4) {
@@ -1726,7 +1736,7 @@ export default function SupplierListingForm({
   const [rentalStageAttempted, setRentalStageAttempted] = useState(false);
   const [rentalPhotosBusy, setRentalPhotosBusy] = useState(false);
   const [rentalReturnStage, setRentalReturnStage] = useState<number | null>(null);
-  const [rentalCommissionBps, setRentalCommissionBps] = useState<number | null>(null);
+  const [listingCommissionBps, setListingCommissionBps] = useState<number | null>(null);
   const [businessPhone, setBusinessPhone] = useState<string | null>(null);
   const rentalStageHydrated = useRef(false);
   const [tourStage, setTourStage] = useState(0);
@@ -1781,20 +1791,20 @@ export default function SupplierListingForm({
     tourStageHydrated.current = true;
   }, [isTourForm, editingId]);
   useEffect(() => {
-    if (!isRentalForm || !user?.id) {
-      setRentalCommissionBps(null);
+    if ((!isRentalForm && !isTourForm) || !user?.id) {
+      setListingCommissionBps(null);
       return;
     }
     let cancelled = false;
     void fetchSupplierActiveCommercialTerms(user.id).then((row) => {
       if (cancelled) return;
       const bps = row?.commission_bps;
-      setRentalCommissionBps(typeof bps === 'number' && Number.isFinite(bps) ? bps : null);
+      setListingCommissionBps(typeof bps === 'number' && Number.isFinite(bps) ? bps : null);
     });
     return () => {
       cancelled = true;
     };
-  }, [isRentalForm, user?.id]);
+  }, [isRentalForm, isTourForm, user?.id]);
   useEffect(() => {
     if (!user?.id) {
       setBusinessPhone(null);
@@ -1933,6 +1943,7 @@ export default function SupplierListingForm({
   const saveOptionAsDraftRef = useRef<() => void>(() => {});
   const [scheduleDraft, setScheduleDraft] = useState<ListingOptionSchedule | null>(null);
   const [scheduleSceneIdx, setScheduleSceneIdx] = useState(0);
+  const [scheduleWhenPart, setScheduleWhenPart] = useState<0 | 1>(0);
   const [scheduleHasEndingDate, setScheduleHasEndingDate] = useState(true);
   const [scheduleAttempted, setScheduleAttempted] = useState(false);
   const [schedulePersistLabel, setSchedulePersistLabel] = useState<string | null>(null);
@@ -2116,7 +2127,10 @@ export default function SupplierListingForm({
     const languageLabel =
       LANGUAGE_OPTIONS.find((row) => row.code === form.experienceLanguage)?.label ?? form.experienceLanguage;
     const options = materializedBookingOptions(form.bookingOptions);
-    const readyCount = readyBookingOptions(options, optionValidationMessages).length;
+    const listingCutoffHours = normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart);
+    const readyCount = readyBookingOptions(options, (o) =>
+      optionValidationMessages(o, undefined, listingCutoffHours)
+    ).length;
     const amount = headlineStartingAmountFromBookingOptions(options);
     const priceSummary =
       typeof amount === 'number' && amount > 0 ? `From ${formatMoney(amount, listingCurrency)}` : '';
@@ -2202,7 +2216,7 @@ export default function SupplierListingForm({
   useEffect(() => {
     document.querySelector('.listing-creation-option-body')?.scrollTo({ top: 0 });
     document.querySelector('.listing-creation-schedule-body')?.scrollTo({ top: 0 });
-  }, [optionSceneIdx, optionSetupPart, optionMeetingPart, optionPricingPart, scheduleSceneIdx]);
+  }, [optionSceneIdx, optionSetupPart, optionMeetingPart, optionPricingPart, scheduleSceneIdx, scheduleWhenPart]);
 
   const setStepIdxPersisted = useCallback(
     (next: number | ((prev: number) => number)) => {
@@ -2572,6 +2586,12 @@ export default function SupplierListingForm({
   // Auto-detect listing departure timezone from Basics location unless manually overridden.
   useEffect(() => {
     if (isStayForm || form.departureTimezoneManual) return;
+    const hasSchedules = form.bookingOptions.some(
+      (o) => (o.schedules?.length ?? 0) > 0 || listingOptionHasSchedules(o)
+    );
+    const hasBookings = listingOccupancyBookings.length > 0;
+    if (hasSchedules || hasBookings) return;
+    if (editingId && !listingOccupancyReady) return;
     const detected = detectListingDepartureTimezone(form.country, form.city, form.destinationCountryCode);
     if (!detected.detected) return;
     const current = resolveDepartureTimezone(form.departureTimezone || TRAVERION_DEPARTURE_TIMEZONE);
@@ -2585,7 +2605,18 @@ export default function SupplierListingForm({
       }
       return { ...f, departureTimezone: next.timezone };
     });
-  }, [form.country, form.city, form.destinationCountryCode, form.departureTimezoneManual, form.departureTimezone, isStayForm]);
+  }, [
+    form.country,
+    form.city,
+    form.destinationCountryCode,
+    form.departureTimezoneManual,
+    form.departureTimezone,
+    form.bookingOptions,
+    isStayForm,
+    listingOccupancyBookings.length,
+    listingOccupancyReady,
+    editingId,
+  ]);
 
   useEffect(() => {
     if (!publishChecklistKey) {
@@ -3419,8 +3450,11 @@ export default function SupplierListingForm({
   }, []);
 
   const optionEndingState = useCallback(
-    (): { hasEndingDate: boolean } => ({ hasEndingDate: optionModalHasEndingDate }),
-    [optionModalHasEndingDate]
+    (): { hasEndingDate: boolean; listingCutoffHours: number } => ({
+      hasEndingDate: optionModalHasEndingDate,
+      listingCutoffHours: normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart),
+    }),
+    [optionModalHasEndingDate, form.bookingCutoffHoursBeforeStart]
   );
 
   const setOptionSceneIdxPersisted = useCallback(
@@ -3513,9 +3547,8 @@ export default function SupplierListingForm({
       const restoredMeeting = sceneIndex === 1 && historyMode === 'none' ? readOptionMeetingPart() : 0;
       setOptionMeetingPart(restoredMeeting);
       writeOptionMeetingPart(restoredMeeting);
-      const restoredPricing = sceneIndex === 2 && historyMode === 'none' ? readOptionPricingPart() : 0;
-      setOptionPricingPart(restoredPricing);
-      writeOptionPricingPart(restoredPricing);
+      setOptionPricingPart(0);
+      writeOptionPricingPart(0);
       setOptionSceneDirection('forward');
       setOptionLockHint(null);
       setOptionAttempted(false);
@@ -3576,12 +3609,16 @@ export default function SupplierListingForm({
   const saveOptionModal = useCallback(() => {
     if (!optionModalDraft) return;
     const ending = optionEndingState();
-    const errs = optionValidationMessages(optionModalDraft, ending.hasEndingDate);
+    const errs = optionValidationMessages(
+      optionModalDraft,
+      ending.hasEndingDate,
+      ending.listingCutoffHours
+    );
     if (errs.length) {
       setOptionAttempted(true);
       setOptionModalErrors(errs);
       setOptionLockHint(errs[0] ?? 'Finish the remaining option details before completing.');
-      const firstIncomplete = [0, 1, 2, 3].find(
+      const firstIncomplete = [0, 1, 2, 3, 4].find(
         (idx) => !isTourOptionSceneSatisfied(idx, optionModalDraft, ending)
       );
       if (firstIncomplete != null) {
@@ -3626,21 +3663,7 @@ export default function SupplierListingForm({
       focusListingField(firstBookingOptionIssueFocusId(optionModalDraft, ending));
       return;
     }
-    let draftToPersist = optionModalDraft;
-    if (optionSceneIdx === 2 && optionPricingPart === 2 && isWholeGroupChargeModel(optionModalDraft)) {
-      const group = resolvedOptionGroupCapacity(optionModalDraft);
-      if (group.maxGroupsPerSlot >= 1 && optionModalDraft.maxGroupsPerSlot !== group.maxGroupsPerSlot) {
-        draftToPersist = normalizeListingBookingOption(
-          {
-            ...(optionModalDraft as unknown as Record<string, unknown>),
-            maxGroupsPerSlot: group.maxGroupsPerSlot,
-          },
-          optionModalDraft.id
-        );
-        setOptionModalDraft(draftToPersist);
-      }
-    }
-    persistOptionDraftToForm(draftToPersist);
+    persistOptionDraftToForm(optionModalDraft);
     setOptionLockHint(null);
     setOptionAttempted(false);
     setOptionModalErrors([]);
@@ -3664,13 +3687,6 @@ export default function SupplierListingForm({
     if (optionSceneIdx === 1) {
       setOptionMeetingPart(0);
       writeOptionMeetingPart(0);
-    }
-    if (optionSceneIdx === 2 && optionPricingPart < 2) {
-      const nextPart = (optionPricingPart + 1) as 1 | 2;
-      setOptionPricingPart(nextPart);
-      writeOptionPricingPart(nextPart);
-      setOptionSceneDirection('forward');
-      return;
     }
     if (optionSceneIdx === 2) {
       setOptionPricingPart(0);
@@ -3771,24 +3787,13 @@ export default function SupplierListingForm({
     const prepared = ensureExplicitSchedules(optionModalDraft);
     if (prepared !== optionModalDraft) setOptionModalDraft(prepared);
     const blank = blankOptionSchedule(newListingOptionScheduleId());
-    // Pricing owns the default booking size and departure capacity. A schedule may override booking size.
-    blank.minPersons = optionModalDraft.minPersons >= 1 ? optionModalDraft.minPersons : 1;
-    blank.maxPersons = optionModalDraft.maxPersons >= 1 ? optionModalDraft.maxPersons : 0;
-    if (optionModalDraft.maxSpotsPerSlot >= 1) {
-      blank.maxSpotsPerSlot = optionModalDraft.maxSpotsPerSlot;
-    }
-    const wholeGroup = isWholeGroupChargeModel(optionModalDraft);
-    if (wholeGroup) {
-      const group = resolvedOptionGroupCapacity(optionModalDraft);
-      blank.maxGroupsPerSlot = group.maxGroupsPerSlot >= 1 ? group.maxGroupsPerSlot : 1;
-      if (group.maxPersons >= 1) blank.maxPersons = group.maxPersons;
-    }
     scheduleSessionOpenedAsCreateRef.current = true;
     scheduleOpenedStartTimeRef.current = '';
     scheduleSoldSeatAnchorRef.current = null;
     scheduleSnapshotRef.current = JSON.stringify(blank);
     setScheduleDraft(blank);
     setScheduleSceneIdx(0);
+    setScheduleWhenPart(0);
     setScheduleHasEndingDate(false);
     setScheduleAttempted(false);
     setSchedulePersistLabel(null);
@@ -3820,14 +3825,12 @@ export default function SupplierListingForm({
         };
       }
       scheduleOpenedStartTimeRef.current = scheduleSoldSeatAnchorRef.current.startTimeHm;
-      const synced =
-        prepared.maxSpotsPerSlot >= 1 && existing.maxSpotsPerSlot !== prepared.maxSpotsPerSlot
-          ? { ...existing, maxSpotsPerSlot: prepared.maxSpotsPerSlot }
-          : existing;
+      const synced = hydrateScheduleCapacityFromOption(existing, prepared);
       scheduleSnapshotRef.current = JSON.stringify(synced);
       setOptionModalDraft(prepared);
       setScheduleDraft(synced);
       setScheduleSceneIdx(0);
+      setScheduleWhenPart(0);
       setScheduleHasEndingDate(existing.availabilityDateTo.trim().length > 0);
       setScheduleAttempted(false);
       setSchedulePersistLabel(null);
@@ -3864,9 +3867,6 @@ export default function SupplierListingForm({
         duplicateOptionSchedule(source, newListingOptionScheduleId()),
         prepared
       );
-      if (prepared.maxSpotsPerSlot >= 1) {
-        copy.maxSpotsPerSlot = prepared.maxSpotsPerSlot;
-      }
       copy.status = 'draft';
       scheduleSessionOpenedAsCreateRef.current = true;
       scheduleOpenedStartTimeRef.current = '';
@@ -3875,6 +3875,7 @@ export default function SupplierListingForm({
       if (prepared !== optionModalDraft) setOptionModalDraft(prepared);
       setScheduleDraft(copy);
       setScheduleSceneIdx(0);
+      setScheduleWhenPart(0);
       setScheduleHasEndingDate(copy.availabilityDateTo.trim().length > 0);
       setScheduleAttempted(false);
       setSchedulePersistLabel(null);
@@ -3889,7 +3890,7 @@ export default function SupplierListingForm({
     (scheduleId: string) => {
       if (!optionModalDraft) return;
       if (editingId && (!listingOccupancyReady || listingOccupancyLoadError)) {
-        setScheduleSaveError(
+        setOptionLockHint(
           listingOccupancyLoadError ??
             'Sold seats are still loading. Wait a moment, then try again.'
         );
@@ -3906,7 +3907,9 @@ export default function SupplierListingForm({
           schedulesAfterPersist: schedulesAfter,
         });
         if (abandoned) {
-          setScheduleSaveError(abandoned);
+          setOptionLockHint(
+            `${abandoned} Keep this schedule and shorten its end date to close future availability. Existing bookings stay in place.`
+          );
           setPendingScheduleDeleteId(null);
           return;
         }
@@ -4026,6 +4029,7 @@ export default function SupplierListingForm({
         return;
       }
       setScheduleSceneIdx(clampTourScheduleSceneIndex(index));
+      if (index !== 0) setScheduleWhenPart(0);
       setScheduleAttempted(false);
     },
     [scheduleDraft, optionModalDraft]
@@ -4042,6 +4046,7 @@ export default function SupplierListingForm({
       sceneIndex: scheduleSceneIdx,
       schedule: scheduleDraft,
       option: optionModalDraft,
+      whenPart: scheduleSceneIdx === 0 ? scheduleWhenPart : undefined,
     });
     if (!canContinue) {
       setScheduleAttempted(true);
@@ -4049,13 +4054,19 @@ export default function SupplierListingForm({
         firstScheduleIssueFocusId(scheduleDraft, {
           startMode: optionModalDraft.startMode,
           option: optionModalDraft,
+          whenPart: scheduleSceneIdx === 0 ? scheduleWhenPart : undefined,
         })
       );
       return;
     }
     persistScheduleDraft({ ...scheduleDraft, status: 'draft' });
+    if (scheduleSceneIdx === 0 && scheduleWhenPart === 0) {
+      setScheduleWhenPart(1);
+      return;
+    }
+    if (scheduleSceneIdx === 0) setScheduleWhenPart(0);
     setScheduleSceneIdx(nextTourScheduleScene(scheduleSceneIdx));
-  }, [scheduleDraft, optionModalDraft, scheduleSceneIdx, persistScheduleDraft]);
+  }, [scheduleDraft, optionModalDraft, scheduleSceneIdx, scheduleWhenPart, persistScheduleDraft]);
 
   const saveScheduleReady = useCallback(() => {
     if (!scheduleDraft || !optionModalDraft || scheduleSaveLockRef.current) return;
@@ -4166,7 +4177,9 @@ export default function SupplierListingForm({
             sceneIndex: scheduleSceneIdx,
             schedule: scheduleDraft,
             option: optionModalDraft,
+            whenPart: scheduleSceneIdx === 0 ? scheduleWhenPart : undefined,
           }),
+          whenPart: scheduleSceneIdx === 0 ? scheduleWhenPart : undefined,
         })
       : null;
 
@@ -4265,7 +4278,10 @@ export default function SupplierListingForm({
   }, [isStayForm, isTourForm, editingId, setStepIdxPersisted]);
 
   const tourOptionGuided = Boolean(optionModalOpen && optionModalDraft && !isStayForm);
-  const optionEnding = { hasEndingDate: optionModalHasEndingDate };
+  const optionEnding = {
+    hasEndingDate: optionModalHasEndingDate,
+    listingCutoffHours: normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart),
+  };
   // Only surface footer hints after Continue/Finish is attempted — avoid permanent "still needed" noise.
   const optionContinueHint =
     tourOptionGuided && optionModalDraft && optionAttempted
@@ -4340,7 +4356,10 @@ export default function SupplierListingForm({
     if (stepIdx === 3) {
       const active = materializedBookingOptions(form.bookingOptions);
       if (active.length === 0) return 'To continue: add a bookable option and finish it.';
-      const ready = readyBookingOptions(active, optionValidationMessages);
+      const listingCutoffHours = normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart);
+      const ready = readyBookingOptions(active, (o) =>
+        optionValidationMessages(o, undefined, listingCutoffHours)
+      );
       if (optionsWithFulfillment(ready).length === 0) {
         const withoutMeet = ready.find(
           (o) => o.fulfillment !== 'pickup' && o.fulfillment !== 'meeting_point'
@@ -4348,8 +4367,14 @@ export default function SupplierListingForm({
         if (withoutMeet) {
           return `To continue: choose meeting point or pickup on “${withoutMeet.name.trim() || 'Untitled option'}”.`;
         }
-        const blocked = active.find((o) => tourOptionReadiness(o, optionValidationMessages(o)) !== 'ready');
-        const first = blocked ? optionValidationMessages(blocked)[0] : null;
+        const blocked = active.find(
+          (o) =>
+            tourOptionReadiness(o, optionValidationMessages(o, undefined, listingCutoffHours)) !==
+            'ready'
+        );
+        const first = blocked
+          ? optionValidationMessages(blocked, undefined, listingCutoffHours)[0]
+          : null;
         if (blocked && first) {
           return `To continue: finish “${blocked.name.trim() || 'Untitled option'}” — ${first.replace(/\.$/, '').replace(/^Add /, 'add ')}.`;
         }
@@ -4445,7 +4470,10 @@ export default function SupplierListingForm({
     : null;
   const tourOptionsContinueReady = (() => {
     const active = materializedBookingOptions(form.bookingOptions);
-    const ready = readyBookingOptions(active, optionValidationMessages);
+    const listingCutoffHours = normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart);
+    const ready = readyBookingOptions(active, (o) =>
+      optionValidationMessages(o, undefined, listingCutoffHours)
+    );
     return optionsWithFulfillment(ready).length >= 1;
   })();
   const tourOnboardingCheck: TourOnboardingCheck = {
@@ -5092,7 +5120,7 @@ export default function SupplierListingForm({
                   setRentalReturnStage(null);
                   rememberRentalStage(back, 'forward');
                 }}
-                commissionBps={rentalCommissionBps}
+                commissionBps={listingCommissionBps}
                 listingCurrency={listingCurrency}
                 userId={user?.id}
                 uploadsEnabled={isSupabaseConfigured() && !!user?.id}
@@ -6251,7 +6279,11 @@ export default function SupplierListingForm({
                 <>
                   <div className="space-y-2">
                     {optionsList.map((opt) => {
-                      const messages = optionValidationMessages(opt);
+                      const messages = optionValidationMessages(
+                        opt,
+                        undefined,
+                        normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart)
+                      );
                       const status = tourOptionReadiness(opt, messages);
                       const pendingDelete = optionPendingDeleteId === opt.id;
                       const card = tourOptionCardModel(opt, (n) => formatMoney(n, listingCurrency));
@@ -6609,8 +6641,8 @@ export default function SupplierListingForm({
                       writeOptionMeetingPart(lastPart);
                     }
                     if (optionSceneIdx === 3) {
-                      setOptionPricingPart(2);
-                      writeOptionPricingPart(2);
+                      setOptionPricingPart(0);
+                      writeOptionPricingPart(0);
                     }
                     setOptionSceneIdxPersisted(previousTourOptionScene(optionSceneIdx), 'back');
                   }
@@ -6667,7 +6699,8 @@ export default function SupplierListingForm({
               )}
               validationMessages={optionValidationMessages(
                 optionModalDraft,
-                optionModalHasEndingDate
+                optionModalHasEndingDate,
+                normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart)
               )}
               attempted={optionAttempted}
               onAddSchedule={openScheduleCreate}
@@ -6677,12 +6710,9 @@ export default function SupplierListingForm({
               pendingScheduleDeleteId={pendingScheduleDeleteId}
               onCancelScheduleDelete={() => setPendingScheduleDeleteId(null)}
               occupancyNoticeForSchedule={occupancyNoticeForSchedule}
+              listingPublished={form.status === 'published'}
               listingDepartureTimezone={form.departureTimezone || TRAVERION_DEPARTURE_TIMEZONE}
-              listingCutoffHours={
-                Number(form.bookingCutoffHoursBeforeStart) > 0
-                  ? Math.min(168, Math.floor(Number(form.bookingCutoffHoursBeforeStart)))
-                  : 0
-              }
+              listingCutoffHours={normalizeBookingCutoffHours(form.bookingCutoffHoursBeforeStart)}
               listingDuration={form.duration}
               listingDescription={form.description}
               timezoneAutoDetected={!form.departureTimezoneManual}
@@ -6708,12 +6738,13 @@ export default function SupplierListingForm({
                 const hasSchedules = form.bookingOptions.some(
                   (o) => (o.schedules?.length ?? 0) > 0 || listingOptionHasSchedules(o)
                 );
+                const hasBookings = listingOccupancyBookings.length > 0;
                 void (async () => {
-                  if (hasSchedules) {
+                  if (hasSchedules || hasBookings) {
                     const ok = await askConfirm({
                       title: 'Change the listing timezone?',
                       description:
-                        'This timezone is shared by all options and schedules. Changing it can affect how departure times are interpreted.',
+                        'This timezone is shared by all options and schedules. Existing bookings keep the departure date, time, and timezone saved at purchase. Future departures will use the new timezone.',
                       confirmLabel: 'Change timezone',
                       destructive: true,
                     });
@@ -6735,6 +6766,7 @@ export default function SupplierListingForm({
               option={optionModalDraft}
               schedule={scheduleDraft}
               sceneIndex={scheduleSceneIdx}
+              whenPart={scheduleWhenPart}
               isNewSchedule={scheduleSessionOpenedAsCreateRef.current}
               listingTitle={form.title}
               leaveOpen={scheduleLeaveOpen}
@@ -6750,9 +6782,16 @@ export default function SupplierListingForm({
               onHasEndingDateChange={setScheduleHasEndingDate}
               onChange={patchScheduleDraft}
               onSelectScene={setScheduleSceneIdxPersisted}
+              onSelectWhenPart={setScheduleWhenPart}
               onBack={() => {
+                if (scheduleSceneIdx === 0 && scheduleWhenPart === 1) {
+                  setScheduleWhenPart(0);
+                  return;
+                }
                 if (scheduleSceneIdx > 0) {
-                  setScheduleSceneIdx(previousTourScheduleScene(scheduleSceneIdx));
+                  const previous = previousTourScheduleScene(scheduleSceneIdx);
+                  setScheduleSceneIdx(previous);
+                  if (previous === 0) setScheduleWhenPart(1);
                   return;
                 }
                 closeScheduleWorkspace();
@@ -6761,6 +6800,8 @@ export default function SupplierListingForm({
               onSaveDraft={saveScheduleAsDraft}
               onContinue={advanceScheduleScene}
               onSaveReady={saveScheduleReady}
+              departureTimezone={form.departureTimezone}
+              commissionBps={listingCommissionBps}
             />
           </>
         ) : null}

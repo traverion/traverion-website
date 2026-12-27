@@ -20,10 +20,12 @@ export function normalizeScheduleToOptionChargeModel(
   schedule: ListingOptionSchedule,
   option: ListingBookingOption
 ): ListingOptionSchedule {
+  const withStart =
+    option.startMode === 'flexible' ? { ...schedule, startTime: '00:00' } : schedule;
   const model = optionChargeModel(option);
   if (model === 'flat_group') {
     return {
-      ...schedule,
+      ...withStart,
       pricingMode: 'uniform',
       priceCategories: undefined,
       isPrivate: true,
@@ -42,13 +44,13 @@ export function normalizeScheduleToOptionChargeModel(
   }
   if (model === 'per_person') {
     return {
-      ...schedule,
+      ...withStart,
       isPrivate: false,
       privatePricing: undefined,
       privateGroupPriceUsd: undefined,
     };
   }
-  return schedule;
+  return withStart;
 }
 
 export function scheduleChargeModelConflict(

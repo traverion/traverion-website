@@ -92,7 +92,47 @@ describe('tourDepartureSlotCapacity', () => {
     ).toBeNull();
   });
 
-  it('Phase 1205: schedule missing maxSpotsPerSlot is not bookable / capacity null', () => {
+  it('inherits option seats when an existing schedule omitted maxSpotsPerSlot', () => {
+    const extras = {
+      bookingOptions: [
+        {
+          id: 'opt-1',
+          name: 'Standard',
+          priceUsd: 100,
+          minPersons: 1,
+          maxPersons: 12,
+          maxSpotsPerSlot: 12,
+          weekdays: weekdaysAll,
+          availabilityDateFrom: '2026-09-01',
+          availabilityDateTo: '2026-12-31',
+          schedules: [
+            {
+              id: 'sch-bad',
+              name: 'No spots field',
+              availabilityDateFrom: '2026-09-01',
+              availabilityDateTo: '2026-12-31',
+              weekdays: weekdaysAll,
+              startTime: '09:00',
+              priceUsd: 100,
+              minPersons: 1,
+              maxPersons: 8,
+              status: 'ready',
+            },
+          ],
+        },
+      ],
+    };
+    expect(
+      tourDepartureSlotCapacity({
+        listing_extras: extras,
+        bookingDate: '2026-10-01',
+        bookingOptionId: 'opt-1',
+        startTime: '09:00',
+      })
+    ).toBe(12);
+  });
+
+  it('fails closed when neither the schedule nor the option has seats', () => {
     const extras = {
       bookingOptions: [
         {

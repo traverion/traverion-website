@@ -191,7 +191,7 @@ describe('new option forward gating', () => {
     );
   });
 
-  it('requires travelers per start time on Pricing for schedule-based options', () => {
+  it('lets schedule-based Pricing continue after a charge method is chosen', () => {
     const noCapacity = option({
       name: 'Hotel pickup',
       duration: '6 hours',
@@ -209,11 +209,11 @@ describe('new option forward gating', () => {
       maxSpotsPerSlot: 0,
       schedules: [],
     });
-    expect(isTourOptionSceneSatisfied(2, noCapacity)).toBe(false);
-    expect(bookingOptionPricingSceneIssues(noCapacity)[0]).toMatch(/departure/i);
+    expect(isTourOptionSceneSatisfied(2, noCapacity)).toBe(true);
+    expect(bookingOptionPricingSceneIssues(noCapacity)).toEqual([]);
   });
 
-  it('keeps charge method, booking size, and departure capacity on separate Pricing screens', () => {
+  it('keeps option Pricing on the charge-method screen only', () => {
     const untilMeeting = option({
       name: 'Hotel pickup',
       duration: '6 hours',
@@ -249,29 +249,13 @@ describe('new option forward gating', () => {
       maxSpotsPerSlot: 12,
     });
     expect(canContinueTourOptionScene({ sceneIndex: 2, option: charged, pricingPart: 0 })).toBe(true);
-    expect(canContinueTourOptionScene({ sceneIndex: 2, option: charged, pricingPart: 1 })).toBe(true);
-    expect(canContinueTourOptionScene({ sceneIndex: 2, option: charged, pricingPart: 2 })).toBe(true);
-
-    const undersized = option({
-      ...untilMeeting,
-      chargeModel: 'per_person',
-      minPersons: 4,
-      maxPersons: 2,
-      maxSpotsPerSlot: 12,
-    });
-    expect(canContinueTourOptionScene({ sceneIndex: 2, option: undersized, pricingPart: 1 })).toBe(false);
+    expect(isTourOptionSceneSatisfied(2, charged)).toBe(true);
 
     const group = option({
       ...untilMeeting,
       chargeModel: 'flat_group',
-      minPersons: 1,
-      maxPersons: 8,
-      maxSpotsPerSlot: 16,
-      maxGroupsPerSlot: 2,
     });
-    expect(group.maxGroupsPerSlot).toBe(2);
-    expect(canContinueTourOptionScene({ sceneIndex: 2, option: group, pricingPart: 1 })).toBe(true);
-    expect(canContinueTourOptionScene({ sceneIndex: 2, option: group, pricingPart: 2 })).toBe(true);
+    expect(canContinueTourOptionScene({ sceneIndex: 2, option: group, pricingPart: 0 })).toBe(true);
     expect(isTourOptionSceneSatisfied(2, group)).toBe(true);
   });
 
@@ -421,6 +405,19 @@ describe('validation copy', () => {
   it('treats a fully specified schedule-based option as valid', () => {
     expect(getBookingOptionValidationMessages(ready)).toEqual([]);
     expect(isTourOptionSceneSatisfied(3, ready)).toBe(true);
+    expect(isTourOptionSceneSatisfied(4, ready)).toBe(true);
+  });
+
+  it('blocks Finish when the late booking cutoff is tighter than the standard cutoff', () => {
+    const tightLate = option({
+      ...ready,
+      bookingCutoffHoursBeforeStart: 0.5,
+      lastMinuteBookings: true,
+      lastMinuteCutoffHours: 1,
+    });
+    expect(isTourOptionSceneSatisfied(4, tightLate)).toBe(false);
+    expect(canContinueTourOptionScene({ sceneIndex: 4, option: tightLate })).toBe(false);
+    expect(getBookingOptionValidationMessages(tightLate)[0]).toMatch(/late booking cutoff/i);
   });
 
   it('round-trips fulfillment through listing extras without a schema migration', () => {

@@ -1,32 +1,105 @@
 import { useEffect, useState } from 'react';
 import PartnerSelect from './PartnerSelect';
 import {
-  BOOKING_CUTOFF_UNITS,
+  BOOKING_CUTOFF_CHOICES,
+  LATE_BOOKING_CUTOFF_CHOICES,
   bookingCutoffExplanation,
   cutoffAmountOptions,
   cutoffSelectionFromHours,
   hoursFromCutoffSelection,
+  lateBookingCutoffExplanation,
+  lateCutoffMoreRestrictive,
+  type BookingCutoffChoice,
   type BookingCutoffUnit,
 } from '../../lib/booking-cutoff-duration';
-import { isLastMinuteUntil, type LastMinuteUntil } from '../../lib/last-minute-booking';
+import { resolveLastMinuteCutoffHours, type LastMinuteUntil } from '../../lib/last-minute-booking';
 import { normalizeBookingCutoffHours } from '../../lib/tour-departure-cutoff';
-
-const LAST_MINUTE_UNTIL: Array<{ id: LastMinuteUntil; label: string }> = [
-  { id: 'departure', label: 'Departure time' },
-  { id: '30m', label: '30 minutes before' },
-  { id: '1h', label: '1 hour before' },
-];
 
 type Props = {
   id: string;
-  /** Stored hours. Empty means this option still inherits the listing cutoff until the supplier picks an amount. */
+  /** Stored hours. Empty means this option still inherits the listing cutoff until the supplier picks a rule. */
   hours?: number;
   listingHours?: number;
   lastMinuteEnabled?: boolean;
   lastMinuteUntil?: LastMinuteUntil | null;
-  onChange: (hours: number | undefined) => void;
-  onLastMinuteChange: (enabled: boolean, until: LastMinuteUntil) => void;
+  lastMinuteCutoffHours?: number | null;
+  onChange: (hours: number) => void;
+  onLastMinuteChange: (enabled: boolean, cutoffHours: number) => void;
 };
+
+function choiceFromHours(hours: number): BookingCutoffChoice {
+  if (hours <= 0) return 'none';
+  return cutoffSelectionFromHours(hours)?.unit ?? 'hours';
+}
+
+function CutoffSelectors({
+  id,
+  hours,
+  choices,
+  onChange,
+}: {
+  id: string;
+  hours: number;
+  choices: { value: BookingCutoffChoice; label: string }[];
+  onChange: (hours: number) => void;
+}) {
+  const selection = hours > 0 ? cutoffSelectionFromHours(hours) : null;
+  const [pendingUnit, setPendingUnit] = useState<BookingCutoffUnit | null>(null);
+
+  useEffect(() => {
+    setPendingUnit(null);
+  }, [hours]);
+
+  const choice: BookingCutoffChoice = pendingUnit ?? choiceFromHours(hours);
+  const unit = choice === 'none' ? 'hours' : choice;
+  const defaultAmount = unit === 'minutes' ? 5 : 1;
+  const amountValue =
+    pendingUnit && pendingUnit !== selection?.unit
+      ? String(defaultAmount)
+      : selection
+        ? String(selection.amount)
+        : String(defaultAmount);
+
+  return (
+    <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+      <PartnerSelect
+        id={`${id}-unit`}
+        aria-label="Cutoff unit"
+        searchable={false}
+        value={choice}
+        options={choices}
+        onChange={(next) => {
+          const nextChoice = next as BookingCutoffChoice;
+          if (nextChoice === 'none') {
+            setPendingUnit(null);
+            onChange(0);
+            return;
+          }
+          if (selection && selection.unit === nextChoice) {
+            setPendingUnit(null);
+            return;
+          }
+          setPendingUnit(nextChoice);
+          onChange(hoursFromCutoffSelection(nextChoice, nextChoice === 'minutes' ? 5 : 1));
+        }}
+      />
+      {choice !== 'none' ? (
+        <PartnerSelect
+          id={`${id}-amount`}
+          aria-label="Cutoff amount"
+          searchable={false}
+          value={amountValue}
+          options={cutoffAmountOptions(unit, hours > 0 ? hours : hoursFromCutoffSelection(unit, 1))}
+          onChange={(next) => {
+            const amount = Number(next);
+            if (!Number.isFinite(amount) || amount <= 0) return;
+            onChange(hoursFromCutoffSelection(unit, amount));
+          }}
+        />
+      ) : null}
+    </div>
+  );
+}
 
 export default function BookingCutoffDurationField({
   id,
@@ -34,57 +107,25 @@ export default function BookingCutoffDurationField({
   listingHours = 0,
   lastMinuteEnabled = false,
   lastMinuteUntil,
+  lastMinuteCutoffHours,
   onChange,
   onLastMinuteChange,
 }: Props) {
-  const stored = normalizeBookingCutoffHours(hours);
-  const inherited = stored > 0 ? stored : normalizeBookingCutoffHours(listingHours);
-  const selection = inherited > 0 ? cutoffSelectionFromHours(inherited) : null;
-  const [pendingUnit, setPendingUnit] = useState<BookingCutoffUnit | null>(null);
-  const until = isLastMinuteUntil(lastMinuteUntil) ? lastMinuteUntil : 'departure';
-
-  useEffect(() => {
-    setPendingUnit(null);
-  }, [stored, inherited]);
-
-  const unit = pendingUnit ?? selection?.unit ?? 'hours';
-  const amountValue =
-    pendingUnit && pendingUnit !== selection?.unit ? '' : selection ? String(selection.amount) : '';
+  const stored = typeof hours === 'number' ? normalizeBookingCutoffHours(hours) : null;
+  const inherited = stored != null ? stored : normalizeBookingCutoffHours(listingHours);
+  const lateHours = resolveLastMinuteCutoffHours({ lastMinuteCutoffHours, lastMinuteUntil });
+  const lateInvalid = lastMinuteEnabled && lateCutoffMoreRestrictive(inherited, lateHours);
 
   return (
-    <div className="space-y-3">
+    <div className="space-y-4">
       <div className="space-y-2">
         <p className="text-[13px] font-semibold text-ink">Booking cutoff</p>
-        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
-          <PartnerSelect
-            id={`${id}-unit`}
-            aria-label="Cutoff unit"
-            searchable={false}
-            value={unit}
-            options={BOOKING_CUTOFF_UNITS}
-            onChange={(next) => {
-              const nextUnit = next as BookingCutoffUnit;
-              if (selection && selection.unit === nextUnit) {
-                setPendingUnit(null);
-                return;
-              }
-              setPendingUnit(nextUnit);
-            }}
-          />
-          <PartnerSelect
-            id={`${id}-amount`}
-            aria-label="Cutoff amount"
-            searchable={false}
-            placeholder="Choose"
-            value={amountValue}
-            options={cutoffAmountOptions(unit, inherited)}
-            onChange={(next) => {
-              const amount = Number(next);
-              if (!Number.isFinite(amount) || amount <= 0) return;
-              onChange(hoursFromCutoffSelection(unit, amount));
-            }}
-          />
-        </div>
+        <CutoffSelectors
+          id={id}
+          hours={inherited}
+          choices={BOOKING_CUTOFF_CHOICES}
+          onChange={onChange}
+        />
         <p className="text-[12px] leading-snug text-ink-muted">{bookingCutoffExplanation(inherited)}</p>
       </div>
 
@@ -94,43 +135,34 @@ export default function BookingCutoffDurationField({
             id={`${id}-last-minute`}
             type="checkbox"
             checked={lastMinuteEnabled}
-            onChange={(e) => onLastMinuteChange(e.target.checked, until)}
+            onChange={(e) => onLastMinuteChange(e.target.checked, e.target.checked ? Math.min(lateHours, inherited) : 0)}
             className="mt-0.5 h-4 w-4 shrink-0 rounded border-black/35 text-finland focus:ring-finland"
           />
           <span>
             <span className="block text-[13px] font-semibold text-ink">
-              Allow bookings after cutoff if this departure already has a confirmed booking
+              Allow later bookings for confirmed departures
             </span>
             <span className="mt-0.5 block text-[12px] leading-snug text-ink-muted">
-              When enabled, customers can continue booking until departure starts, provided that
-              specific departure already has a confirmed booking and seats remain.
+              When enabled, a departure that already has a confirmed booking stays open after the
+              standard cutoff if seats remain and the late booking cutoff has not passed.
             </span>
           </span>
         </label>
         {lastMinuteEnabled ? (
           <div className="space-y-2 pl-6">
-            <p className="text-[13px] font-semibold text-ink">Accept additional bookings until</p>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-3">
-              {LAST_MINUTE_UNTIL.map((choice) => {
-                const selected = until === choice.id;
-                return (
-                  <button
-                    key={choice.id}
-                    type="button"
-                    aria-pressed={selected}
-                    onClick={() => onLastMinuteChange(true, choice.id)}
-                    className={`rounded-lg px-3 py-2 text-left text-[13px] font-semibold ring-1 ${
-                      selected ? 'bg-[#eef3fb] text-finland ring-finland' : 'bg-white text-ink ring-black/10'
-                    }`}
-                  >
-                    {choice.label}
-                  </button>
-                );
-              })}
-            </div>
-            <p className="text-[12px] leading-snug text-ink-muted">
-              This can fill remaining seats on a departure that is already operating.
-            </p>
+            <p className="text-[13px] font-semibold text-ink">Late booking cutoff</p>
+            <CutoffSelectors
+              id={`${id}-late`}
+              hours={lateHours}
+              choices={LATE_BOOKING_CUTOFF_CHOICES}
+              onChange={(next) => onLastMinuteChange(true, next)}
+            />
+            <p className="text-[12px] leading-snug text-ink-muted">{lateBookingCutoffExplanation(lateHours)}</p>
+            {lateInvalid ? (
+              <p className="text-[12px] leading-snug text-amber-900" role="alert">
+                The late booking cutoff cannot close earlier than the standard cutoff.
+              </p>
+            ) : null}
           </div>
         ) : null}
       </div>

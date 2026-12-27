@@ -660,7 +660,7 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
           },
           bookingOptionId: 'opt-1',
         })
-      ).toBe(2);
+      ).toBe(0);
     });
   });
 });

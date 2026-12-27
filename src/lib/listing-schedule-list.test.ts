@@ -5,6 +5,7 @@ import {
   canAddOptionSchedule,
   formatScheduleListCapacity,
   formatScheduleListDates,
+  formatScheduleReviewDates,
   formatScheduleListDeparture,
   formatScheduleListPrice,
   LISTING_OPTION_SCHEDULES_MAX,
@@ -51,8 +52,8 @@ function schedule(partial: Partial<ListingOptionSchedule> = {}): ListingOptionSc
 
 describe('schedule list display', () => {
   it('exports the same soft max as listing-option-schedules', () => {
-    expect(LISTING_OPTION_SCHEDULES_MAX).toBe(5);
-    expect(MaxFromSchedules).toBe(5);
+    expect(LISTING_OPTION_SCHEDULES_MAX).toBe(24);
+    expect(MaxFromSchedules).toBe(24);
   });
 
   it('shows Not set instead of Ongoing / zero seats / 1–0 groups', () => {
@@ -91,7 +92,26 @@ describe('schedule list display', () => {
       maxSpotsPerSlot: 16,
       status: 'ready',
     });
-    expect(scheduleListStatus(ready, 'fixed')).toBe('ready');
+    expect(scheduleListStatus(ready, 'fixed')).toBe('completed');
+    expect(scheduleListStatus(ready, 'fixed', { listingPublished: true, todayIso: '2098-12-01' })).toBe(
+      'active'
+    );
+    expect(
+      scheduleListStatus(
+        { ...ready, availabilityDateTo: '2099-12-31' },
+        'fixed',
+        { listingPublished: true, todayIso: '2100-01-02' }
+      )
+    ).toBe('expired');
+    expect(
+      scheduleListRowModel(
+        { ...ready, availabilityDateTo: '2099-12-31' },
+        option({ chargeModel: 'per_person' }),
+        0,
+        (n) => `€${n}`,
+        { listingPublished: true, todayIso: '2100-01-02' }
+      ).nextIssue
+    ).toMatch(/season has ended/i);
 
     const incomplete = schedule({
       ...ready,
@@ -132,7 +152,7 @@ describe('schedule list display', () => {
         schedule({ minPersons: 1, maxPersons: 8, maxSpotsPerSlot: 16, maxGroupsPerSlot: 2 }),
         option({ chargeModel: 'flat_group', isPrivate: true, privatePricing: 'flat_group' })
       )
-    ).toBe('16 seats · 1–8 per group · 2 groups');
+    ).toBe('16 seats per departure · 1–8 guests per group · 2 groups');
 
     expect(
       formatScheduleListCapacity(
@@ -144,6 +164,24 @@ describe('schedule list display', () => {
 
   it('formats dates and departures for filled schedules', () => {
     expect(formatScheduleListDates('2026-12-01', '2026-12-31')).toMatch(/Dec/);
+    expect(scheduleListRowModel(
+      schedule({
+        name: 'Winter',
+        availabilityDateFrom: '2026-12-01',
+        availabilityDateTo: '2027-03-31',
+        startTime: '10:00',
+        priceUsd: 119,
+        minPersons: 1,
+        maxPersons: 6,
+        maxSpotsPerSlot: 8,
+        status: 'ready',
+      }),
+      option({ chargeModel: 'per_person' }),
+      0,
+      (n) => `€${n}`
+    ).dates).toBe('1 Dec 2026 – 31 Mar 2027');
+    expect(formatScheduleReviewDates('2026-12-01', '2027-03-31')).toBe('1 Dec 2026 – 31 Mar 2027');
+    expect(formatScheduleReviewDates('', '')).toBe('Not set');
     expect(
       formatScheduleListDeparture(
         schedule({
@@ -160,6 +198,6 @@ describe('schedule list display', () => {
       schedule({ id: `sch-${i}`, name: `S${i}` })
     );
     expect(canAddOptionSchedule(option({ schedules })).ok).toBe(false);
-    expect(canAddOptionSchedule(option({ schedules: schedules.slice(0, 4) })).ok).toBe(true);
+    expect(canAddOptionSchedule(option({ schedules: schedules.slice(0, 5) })).ok).toBe(true);
   });
 });

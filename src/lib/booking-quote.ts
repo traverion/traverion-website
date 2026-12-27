@@ -24,7 +24,12 @@ import { quoteStayLodging, stayNightDates } from './stay-season-quote';
 import { resolveStayLodgingWithOffers } from './stay-offer-pricing';
 import { validateStayGuestParty, type StayGuestBreakdownRow, type StayGuestParty } from './stay-guest-party';
 import { priceStayAddOns, stayChargeLines, type StayExtraSelection, type StayPaidExtra, type StayPricedExtra } from './stay-price';
-import { confirmedDepartureKey, evaluateDepartureBookingWindow } from './last-minute-booking';
+import {
+  confirmedDepartureKey,
+  evaluateDepartureBookingWindow,
+  resolveLastMinuteCutoffHours,
+} from './last-minute-booking';
+import { effectiveBookingCutoffHours } from './booking-cutoff-duration';
 import { findSlotOverride, resolveSlotCutoffHours } from './listing-slot-overrides';
 import {
   normalizeBookingCutoffHours,
@@ -203,10 +208,10 @@ export function tourBookableSellingDeparturesOnDate(
   const overrides = params.slotOverrides ?? [];
   return tourSellingDeparturesOnDate(options, isoDate).filter((d) => {
     const hm = d.startTime.trim();
-    const optionCutoff = normalizeBookingCutoffHours(
-      byId.get(d.optionId)?.bookingCutoffHoursBeforeStart
+    const baseline = effectiveBookingCutoffHours(
+      byId.get(d.optionId)?.bookingCutoffHoursBeforeStart,
+      listingCutoff
     );
-    const baseline = optionCutoff > 0 ? optionCutoff : listingCutoff;
     const ov = overrides.find(
       (o) => o.date === isoDate && (o.startTimeHm === hm || o.startTimeHm === hm.slice(0, 5))
     );
@@ -223,6 +228,7 @@ export function tourBookableSellingDeparturesOnDate(
       timeZone,
       lastMinuteEnabled: option?.lastMinuteBookings === true,
       lastMinuteUntil: option?.lastMinuteUntil,
+      lastMinuteCutoffHours: option ? resolveLastMinuteCutoffHours(option) : 0,
       confirmedPaidOnDeparture: confirmed,
     }).ok;
   });
@@ -453,8 +459,10 @@ export function quoteBooking(input: {
     const departureHm = (input.startTime ?? option.startTime ?? '').trim().slice(0, 5);
     if (departureHm) {
       // Option cutoff → listing fallback → per-slot override (same as server effectiveBookingCutoffHours).
-      const optionCutoff = normalizeBookingCutoffHours(option.bookingCutoffHoursBeforeStart);
-      const baselineCutoff = optionCutoff > 0 ? optionCutoff : cutoffHours;
+      const baselineCutoff = effectiveBookingCutoffHours(
+        option.bookingCutoffHoursBeforeStart,
+        cutoffHours
+      );
       const effectiveCutoff = resolveSlotCutoffHours({
         baselineCutoffHours: baselineCutoff,
         override: findSlotOverride(extras.slotOverrides, date, departureHm),
@@ -467,6 +475,7 @@ export function quoteBooking(input: {
         timeZone: departureTimezone,
         lastMinuteEnabled: option.lastMinuteBookings === true,
         lastMinuteUntil: option.lastMinuteUntil,
+        lastMinuteCutoffHours: resolveLastMinuteCutoffHours(option),
         confirmedPaidOnDeparture: input.confirmedPaidOnDeparture === true,
       });
       if (!cut.ok) {

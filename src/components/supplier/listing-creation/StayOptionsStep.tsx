@@ -336,7 +336,7 @@ function OptionEditor({
             <AccommodationScene draft={draft} showErrors={showAccommodationErrors} onChange={setDraft} />
           </div>
         ) : scene === 1 ? (
-          <div className="mx-auto max-w-3xl space-y-4">
+          <div className="mx-auto max-w-[700px] space-y-4">
             <p className="text-sm text-ink-muted">Bedroom photos are added with the listing photos, after the rooms exist here.</p>
             <SleepingEditor draft={draft} warning={warning} onChange={setDraft} />
           </div>
@@ -500,7 +500,7 @@ function AccommodationScene({
     onChange({ ...draft, guestPolicy: normalizeStayGuestPolicy(next) });
   }
   return (
-    <div className="mx-auto max-w-[52rem] space-y-6">
+    <div className="mx-auto max-w-[700px] space-y-5">
       <section className="space-y-4">
         <h3 className="text-base font-semibold text-ink">Accommodation details</h3>
         {showErrors && !draft.name.trim() ? <p className="text-[12.5px] font-medium text-red-700">Add a name guests will recognize.</p> : null}
@@ -696,7 +696,7 @@ function ScheduleEditor({
       saveDraftDisabled={false}
     >
       {step === 0 ? (
-        <div id="stay-schedule-check-in" className="mx-auto grid max-w-3xl gap-4 sm:grid-cols-2">
+        <div id="stay-schedule-check-in" className="mx-auto grid max-w-[700px] gap-4 sm:grid-cols-2">
           <div className="sm:col-span-2">
             <h3 className="text-base font-semibold text-ink">Schedule details</h3>
             <p className="mt-1 text-sm text-ink-muted">Name this period and set when guests arrive and leave. Guest capacity stays on the accommodation.</p>
@@ -711,7 +711,7 @@ function ScheduleEditor({
         </div>
       ) : null}
       {step === 1 ? (
-        <div id="stay-schedule-dates" className="tv-step mx-auto grid max-w-3xl gap-4 rounded-xl bg-white p-4 ring-1 ring-[#E6EAF0] sm:grid-cols-2">
+        <div id="stay-schedule-dates" className="tv-step mx-auto grid max-w-[700px] gap-4 rounded-xl bg-white p-4 ring-1 ring-[#E6EAF0] sm:grid-cols-2">
           <div className="sm:col-span-2">
             <h3 className="text-base font-semibold text-ink">Availability period</h3>
             {attempted && !datesOk ? <p className="mt-1 text-[12.5px] font-medium text-red-700">Choose the first and last occupied nights.</p> : null}
@@ -748,7 +748,7 @@ function ScheduleEditor({
         />
       ) : null}
       {step === 3 ? (
-        <div className="tv-step mx-auto max-w-3xl space-y-3 text-sm text-ink">
+        <div className="tv-step mx-auto max-w-[700px] space-y-3 text-sm text-ink">
           <section className="rounded-xl bg-white p-4 ring-1 ring-[#E6EAF0]">
             <h3 className="text-base font-semibold text-ink">Schedule</h3>
             <ReviewRow label="Name" text={draft.name.trim() || 'Untitled schedule'} onEdit={() => setStep(0)} />
@@ -871,7 +871,7 @@ function SchedulePriceStep({
   }
 
   return (
-    <div id="stay-schedule-price" className="tv-step mx-auto max-w-3xl space-y-4">
+    <div id="stay-schedule-price" className="tv-step mx-auto max-w-[700px] space-y-4">
       <section className="rounded-xl bg-white p-4 ring-1 ring-[#E6EAF0]">
         <h3 className="text-base font-semibold text-ink">Nightly rate</h3>
         <div className="mt-3 grid gap-4 sm:grid-cols-2">

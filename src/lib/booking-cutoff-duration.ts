@@ -4,11 +4,22 @@ import {
 } from './tour-departure-cutoff';
 
 export type BookingCutoffUnit = 'minutes' | 'hours' | 'days';
+export type BookingCutoffChoice = 'none' | BookingCutoffUnit;
 
 export const BOOKING_CUTOFF_UNITS: { value: BookingCutoffUnit; label: string }[] = [
-  { value: 'minutes', label: 'Minutes' },
-  { value: 'hours', label: 'Hours' },
-  { value: 'days', label: 'Days' },
+  { value: 'minutes', label: 'Minutes before departure' },
+  { value: 'hours', label: 'Hours before departure' },
+  { value: 'days', label: 'Days before departure' },
+];
+
+export const BOOKING_CUTOFF_CHOICES: { value: BookingCutoffChoice; label: string }[] = [
+  { value: 'none', label: 'No cutoff' },
+  ...BOOKING_CUTOFF_UNITS,
+];
+
+export const LATE_BOOKING_CUTOFF_CHOICES: { value: BookingCutoffChoice; label: string }[] = [
+  { value: 'none', label: 'Until departure' },
+  ...BOOKING_CUTOFF_UNITS,
 ];
 
 const MINUTE_AMOUNTS = [5, 10, 15, 20, 25, 30, 35, 40, 45, 50, 55, 60];
@@ -70,10 +81,17 @@ export function cutoffAmountOptions(
   return [{ value: String(selection.amount), label: `${saved} (saved)` }, ...presets];
 }
 
-/** Option cutoff wins. An empty option cutoff uses the listing default. */
+/**
+ * Option cutoff wins when the option stored a value, including an explicit 0.
+ * A missing option cutoff still uses the listing default so existing listings stay unchanged.
+ */
 export function effectiveBookingCutoffHours(optionHours: unknown, listingHours: unknown): number {
-  const option = normalizeBookingCutoffHours(optionHours);
-  if (option > 0) return option;
+  if (typeof optionHours === 'number' && Number.isFinite(optionHours)) {
+    return normalizeBookingCutoffHours(optionHours);
+  }
+  if (typeof optionHours === 'string' && optionHours.trim()) {
+    return normalizeBookingCutoffHours(optionHours);
+  }
   return normalizeBookingCutoffHours(listingHours);
 }
 
@@ -81,4 +99,14 @@ export function bookingCutoffExplanation(hours: number): string {
   const length = formatBookingCutoffLength(hours);
   if (!length) return 'Bookings stay open until departure.';
   return `Bookings close ${length} before departure.`;
+}
+
+export function lateBookingCutoffExplanation(hours: number): string {
+  const length = formatBookingCutoffLength(hours);
+  if (!length) return 'Confirmed departures stay bookable until departure.';
+  return `Confirmed departures stay bookable until ${length} before departure.`;
+}
+
+export function lateCutoffMoreRestrictive(standardHours: number, lateHours: number): boolean {
+  return normalizeBookingCutoffHours(lateHours) > normalizeBookingCutoffHours(standardHours);
 }

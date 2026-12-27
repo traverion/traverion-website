@@ -226,7 +226,7 @@ export default function StayOnboardingFlow(props: Props) {
           <p className="stay-lede mt-2">{stageBody}</p>
         </>
       )}
-      <div className={onFinalPreview ? 'mt-0' : 'mt-6'}>
+      <div className={onFinalPreview ? 'mt-0' : 'mt-5'}>
         {id === 'location' ? <LocationStage {...props} /> : null}
         {id === 'confirm' ? <ConfirmStage {...props} /> : null}
         {id === 'property-type' ? <PropertyTypeStage {...props} option={option} writeOption={writeOption} /> : null}
@@ -1287,19 +1287,30 @@ function PricingStage({ values, currency, option, writeOption, commissionBps }: 
   return (
     <div className="space-y-4">
       <Field label={`Price per night · ${currency}`}>
-        <input className="tv-input w-full text-2xl font-semibold" inputMode="decimal" value={values.stayNightly} onChange={(e) => {
+        <input className="tv-input w-full max-w-xs text-[15px] font-semibold" inputMode="decimal" value={values.stayNightly} onChange={(e) => {
           const next = Number(e.target.value);
           const nightlyPrice = Number.isFinite(next) && next > 0 ? Math.round(next * 100) / 100 : null;
           writeOption(withPrimarySchedulePrice(option, values, { nightlyPrice }));
         }} />
       </Field>
       {priced && split ? (
-        <dl className="stay-panel space-y-2 text-sm text-ink">
+        <dl className="stay-panel text-sm text-ink">
           <p className="stay-kicker">One night</p>
-          <div className="flex justify-between gap-3"><dt>Guest pays</dt><dd className="tabular-nums">{exactMoney(nightly, currency)}</dd></div>
-          <div className="flex justify-between gap-3"><dt>Traverion commission ({formatBpsAsPercent(split.commissionBps)})</dt><dd className="tabular-nums">{exactMoney(split.commissionMinor / 100, currency)}</dd></div>
-          <div className="flex justify-between gap-3 border-t border-[#E6EAF0] pt-2 font-semibold"><dt>Supplier receives</dt><dd className="tabular-nums">{exactMoney(split.supplierMinor / 100, currency)}</dd></div>
-          <p className="stay-help">Breakdown for one night using your active agreement. Cleaning and extras are charged separately at checkout.</p>
+          <div className="mt-2 grid gap-2 sm:grid-cols-3">
+            <div className="flex justify-between gap-3 sm:block">
+              <dt>Guest pays</dt>
+              <dd className="tabular-nums sm:mt-0.5">{exactMoney(nightly, currency)}</dd>
+            </div>
+            <div className="flex justify-between gap-3 sm:block">
+              <dt>Commission ({formatBpsAsPercent(split.commissionBps)})</dt>
+              <dd className="tabular-nums sm:mt-0.5">{exactMoney(split.commissionMinor / 100, currency)}</dd>
+            </div>
+            <div className="flex justify-between gap-3 font-semibold sm:block">
+              <dt>You receive</dt>
+              <dd className="tabular-nums sm:mt-0.5">{exactMoney(split.supplierMinor / 100, currency)}</dd>
+            </div>
+          </div>
+          <p className="stay-help mt-2">Breakdown for one night using your active agreement. Cleaning and extras are charged separately at checkout.</p>
         </dl>
       ) : priced ? (
         <StayHelp>Supplier earnings appear when your active agreement is available. This example is one night only. Cleaning and extras are charged separately at checkout.</StayHelp>

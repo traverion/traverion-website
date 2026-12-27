@@ -7,6 +7,7 @@ import type { ListingBookingOption, ListingOptionSchedule } from '../types/listi
 import { optionChargeModel } from './listing-option-charge-model';
 import {
   formatScheduleDay,
+  formatScheduleDayWithYear,
   formatScheduleDepartureSummary,
   formatScheduleWeekdays,
   listingLocalDateKey,
@@ -23,22 +24,33 @@ import {
 
 export { LISTING_OPTION_SCHEDULES_MAX };
 
-export type ScheduleListStatus = 'ready' | 'incomplete' | 'draft';
+export type ScheduleListStatus = 'draft' | 'incomplete' | 'completed' | 'active' | 'expired';
+
+export type ScheduleListStatusContext = {
+  listingPublished?: boolean;
+  todayIso?: string;
+};
 
 export function scheduleListStatus(
   schedule: ListingOptionSchedule,
-  startMode?: ListingBookingOption['startMode']
+  startMode?: ListingBookingOption['startMode'],
+  context?: ScheduleListStatusContext
 ): ScheduleListStatus {
   if (schedule.status === 'draft') return 'draft';
   const mode = { startMode };
-  if (scheduleWizardIsComplete(schedule, mode) && scheduleIsBookable(schedule, mode)) {
-    return 'ready';
+  if (!(scheduleWizardIsComplete(schedule, mode) && scheduleIsBookable(schedule, mode))) {
+    return 'incomplete';
   }
-  return 'incomplete';
+  const to = listingLocalDateKey(schedule.availabilityDateTo);
+  if (context?.todayIso && to && to < context.todayIso) return 'expired';
+  if (context?.listingPublished) return 'active';
+  return 'completed';
 }
 
 export function scheduleListStatusLabel(status: ScheduleListStatus): string {
-  if (status === 'ready') return 'Ready';
+  if (status === 'active') return 'Active';
+  if (status === 'completed') return 'Completed';
+  if (status === 'expired') return 'Expired';
   if (status === 'draft') return 'Draft';
   return 'Incomplete';
 }
@@ -51,6 +63,16 @@ export function formatScheduleListDates(from: string, to: string): string {
   if (a && b) return `${formatScheduleDay(a)} – ${formatScheduleDay(b)}`;
   if (a) return `From ${formatScheduleDay(a)}`;
   return `Until ${formatScheduleDay(b)}`;
+}
+
+/** Date range for schedule Review — includes years on both ends. */
+export function formatScheduleReviewDates(from: string, to: string): string {
+  const a = listingLocalDateKey(from);
+  const b = listingLocalDateKey(to);
+  if (!a && !b) return 'Not set';
+  if (a && b) return `${formatScheduleDayWithYear(a)} – ${formatScheduleDayWithYear(b)}`;
+  if (a) return `From ${formatScheduleDayWithYear(a)}`;
+  return `Until ${formatScheduleDayWithYear(b)}`;
 }
 
 export function formatScheduleListDays(weekdays: boolean[]): string {
@@ -113,9 +135,9 @@ export function formatScheduleListCapacity(
 
   if (charge === 'flat_group') {
     const parts: string[] = [];
-    if (seats != null) parts.push(`${seats} seats`);
+    if (seats != null) parts.push(`${seats} seats per departure`);
     if (minOk && maxOk) {
-      parts.push(`${schedule.minPersons}–${schedule.maxPersons} per group`);
+      parts.push(`${schedule.minPersons}–${schedule.maxPersons} guests per group`);
       if (typeof schedule.maxGroupsPerSlot === 'number' && schedule.maxGroupsPerSlot >= 1) {
         parts.push(
           `${schedule.maxGroupsPerSlot} group${schedule.maxGroupsPerSlot === 1 ? '' : 's'}`
@@ -126,21 +148,27 @@ export function formatScheduleListCapacity(
   }
 
   const parts: string[] = [];
-  if (minOk && maxOk) parts.push(`${schedule.minPersons}–${schedule.maxPersons} per booking`);
-  if (seats != null) parts.push(`${seats} seats`);
+  if (seats != null) parts.push(`${seats} seats per departure`);
+  if (minOk && maxOk) parts.push(`${schedule.minPersons}–${schedule.maxPersons} guests per booking`);
   return parts.length > 0 ? parts.join(' · ') : 'Not set';
 }
 
 export function scheduleListNextIssue(
   schedule: ListingOptionSchedule,
-  option: ListingBookingOption
+  option: ListingBookingOption,
+  context?: ScheduleListStatusContext
 ): string | null {
-  const status = scheduleListStatus(schedule, option.startMode);
-  if (status === 'ready') return null;
+  const status = scheduleListStatus(schedule, option.startMode, context);
+  if (status === 'completed' || status === 'active') return null;
+  if (status === 'expired') {
+    return 'This season has ended. Extend the end date to keep it available.';
+  }
   return (
     schedulePeriodIssues(schedule, { startMode: option.startMode })[0] ??
     schedulePriceCapacityIssues(schedule, option)[0] ??
-    (status === 'draft' ? 'Saved as draft — finish to make bookable.' : 'Finish required fields.')
+    (status === 'draft'
+      ? 'Saved as draft — finish this schedule before it can be used.'
+      : 'Finish required fields.')
   );
 }
 
@@ -148,22 +176,23 @@ export function scheduleListRowModel(
   schedule: ListingOptionSchedule,
   option: ListingBookingOption,
   index: number,
-  formatAmount: (n: number) => string
+  formatAmount: (n: number) => string,
+  context?: ScheduleListStatusContext
 ) {
-  const status = scheduleListStatus(schedule, option.startMode);
+  const status = scheduleListStatus(schedule, option.startMode, context);
   const pricing = formatScheduleListPrice(schedule, option, formatAmount);
   return {
     id: schedule.id,
     name: scheduleHeadlineName(schedule, index),
     status,
     statusLabel: scheduleListStatusLabel(status),
-    dates: formatScheduleListDates(schedule.availabilityDateFrom, schedule.availabilityDateTo),
+    dates: formatScheduleReviewDates(schedule.availabilityDateFrom, schedule.availabilityDateTo),
     days: formatScheduleListDays(schedule.weekdays),
     departure: formatScheduleListDeparture(schedule, option.startMode),
     pricingModel: pricing.model,
     price: pricing.price,
     capacity: formatScheduleListCapacity(schedule, option),
-    nextIssue: scheduleListNextIssue(schedule, option),
+    nextIssue: scheduleListNextIssue(schedule, option, context),
   };
 }
 
@@ -175,7 +204,7 @@ export function canAddOptionSchedule(option: ListingBookingOption): {
   if (count >= LISTING_OPTION_SCHEDULES_MAX) {
     return {
       ok: false,
-      reason: `You can add up to ${LISTING_OPTION_SCHEDULES_MAX} schedules per option.`,
+      reason: `This option already has ${LISTING_OPTION_SCHEDULES_MAX} schedules.`,
     };
   }
   return { ok: true, reason: null };

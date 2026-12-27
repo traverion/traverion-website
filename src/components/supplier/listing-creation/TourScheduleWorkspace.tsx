@@ -2,9 +2,11 @@ import { useEffect, useId, useRef, type ReactNode, type Ref } from 'react';
 import { createPortal } from 'react-dom';
 import type { ListingBookingOption, ListingOptionSchedule } from '../../../types/listingExtras';
 import BookingOptionEditor from '../BookingOptionEditor';
+import { ScheduleDetailsScreen, ScheduleOperatingDaysScreen } from './ScheduleWhenScreens';
 import {
   TOUR_SCHEDULE_SCENE_COUNT,
   TOUR_SCHEDULE_SCENES,
+  canContinueTourScheduleScene,
   canVisitTourScheduleScene,
   firstScheduleIssueFocusId,
   isTourScheduleSceneSatisfied,
@@ -18,6 +20,7 @@ import {
   tourScheduleLockedReason,
   tourScheduleSceneContinueHint,
   type TourScheduleSceneId,
+  type TourScheduleWhenPart,
 } from '../../../lib/listing-schedule-wizard';
 import {
   formatScheduleDepartureSummary,
@@ -25,18 +28,19 @@ import {
   applyScheduleToOption,
 } from '../../../lib/listing-option-schedules';
 import {
-  formatScheduleListDates,
   formatScheduleListDeparture,
   formatScheduleListPrice,
+  formatScheduleReviewDates,
 } from '../../../lib/listing-schedule-list';
-import {
-  formatSupplierEarningsPreview,
-  previewSupplierEarningsFromGross,
-  SUPPLIER_PRICING_PREVIEW_COMMISSION_BPS,
-} from '../../../lib/supplier-pricing-preview';
+import { previewSupplierEarningsAtCommission } from '../../../lib/supplier-pricing-preview';
 import { formatBpsAsPercent } from '../../../lib/commercial-money';
-import { activePriceCategories, optionPricingMode } from '../../../lib/price-categories';
+import {
+  activePriceCategories,
+  formatPriceCategoryAgeRange,
+  optionPricingMode,
+} from '../../../lib/price-categories';
 import { optionChargeModel } from '../../../lib/listing-option-charge-model';
+import { resolveDepartureTimezone } from '../../../lib/tour-departure-cutoff';
 import { ListingCreationNavButton } from './ListingCreationNavButton';
 import { ListingCreationMobileStepStrip } from './ListingCreationMobileStepStrip';
 
@@ -61,6 +65,7 @@ export function TourScheduleWorkspace({
   option,
   schedule,
   sceneIndex,
+  whenPart = 0,
   isNewSchedule,
   listingTitle: _listingTitle,
   leaveOpen,
@@ -76,15 +81,19 @@ export function TourScheduleWorkspace({
   onHasEndingDateChange,
   onChange,
   onSelectScene,
+  onSelectWhenPart,
   onBack,
   onCancel,
   onSaveDraft,
   onContinue,
   onSaveReady,
+  departureTimezone,
+  commissionBps,
 }: {
   option: ListingBookingOption;
   schedule: ListingOptionSchedule;
   sceneIndex: number;
+  whenPart?: TourScheduleWhenPart;
   isNewSchedule: boolean;
   listingTitle: string;
   leaveOpen: boolean;
@@ -100,11 +109,14 @@ export function TourScheduleWorkspace({
   onHasEndingDateChange: (on: boolean) => void;
   onChange: (patch: Partial<ListingOptionSchedule>) => void;
   onSelectScene: (index: number) => void;
+  onSelectWhenPart?: (part: TourScheduleWhenPart) => void;
   onBack: () => void;
   onCancel: () => void;
   onSaveDraft: () => void;
   onContinue: () => void;
   onSaveReady: () => void;
+  departureTimezone?: string;
+  commissionBps?: number | null;
 }) {
   const sceneHeadingRef = useRef<HTMLHeadingElement>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
@@ -126,17 +138,33 @@ export function TourScheduleWorkspace({
   const groupPricing =
     option.chargeModel === 'flat_group' ||
     Boolean(option.isPrivate && option.privatePricing === 'flat_group');
+  const startModeFlexible = option.startMode === 'flexible';
   const sceneQuestion =
-    scene.id === 'capacity' && groupPricing
-      ? 'Seats and group size'
-      : scene.id === 'pricing' && groupPricing
-        ? 'Whole-group price'
-        : scene.question;
+    scene.id === 'when' && whenPart === 1
+      ? startModeFlexible
+        ? 'Which days does this schedule run?'
+        : 'Operating days and times'
+      : scene.id === 'when'
+        ? 'Schedule details'
+        : scene.id === 'capacity'
+          ? groupPricing
+            ? 'Seats and group size'
+            : 'Seats and booking size'
+          : scene.id === 'pricing' && groupPricing
+            ? 'Whole-group price'
+            : scene.question;
+  const canContinue = canContinueTourScheduleScene({
+    sceneIndex,
+    schedule,
+    option,
+    whenPart: scene.id === 'when' ? whenPart : undefined,
+  });
 
   useEffect(() => {
     // Focus the scene question — not the option name — to avoid a blue focus ring on the header.
     sceneHeadingRef.current?.focus({ preventScroll: true });
-  }, [sceneIndex]);
+    document.querySelector('.listing-creation-schedule-body')?.scrollTo({ top: 0 });
+  }, [sceneIndex, whenPart]);
 
   useEffect(() => {
     const prev = document.body.style.overflow;
@@ -200,13 +228,6 @@ export function TourScheduleWorkspace({
     return () => window.removeEventListener('keydown', onKey);
   }, [leaveOpen, onCancel, onKeepEditing]);
 
-  // Keep schedule inventory aligned with option slot capacity (set on Pricing).
-  useEffect(() => {
-    if (option.maxSpotsPerSlot >= 1 && schedule.maxSpotsPerSlot !== option.maxSpotsPerSlot) {
-      onChange({ maxSpotsPerSlot: option.maxSpotsPerSlot });
-    }
-  }, [option.maxSpotsPerSlot, schedule.maxSpotsPerSlot, onChange]);
-
   const patchFromOption = (patch: Partial<ListingBookingOption>) => {
     const next: Partial<ListingOptionSchedule> = {};
     if (patch.name !== undefined) next.name = patch.name;
@@ -224,12 +245,7 @@ export function TourScheduleWorkspace({
     if (patch.minPersons !== undefined) next.minPersons = patch.minPersons;
     if (patch.maxPersons !== undefined) next.maxPersons = patch.maxPersons;
     if (patch.maxGroupsPerSlot !== undefined) next.maxGroupsPerSlot = patch.maxGroupsPerSlot;
-    // Schedules inherit option travelers-per-slot; ignore edits that would diverge.
-    if (option.maxSpotsPerSlot >= 1) {
-      next.maxSpotsPerSlot = option.maxSpotsPerSlot;
-    } else if (patch.maxSpotsPerSlot !== undefined) {
-      next.maxSpotsPerSlot = patch.maxSpotsPerSlot;
-    }
+    if (patch.maxSpotsPerSlot !== undefined) next.maxSpotsPerSlot = patch.maxSpotsPerSlot;
     onChange(next);
   };
 
@@ -242,7 +258,13 @@ export function TourScheduleWorkspace({
         option,
       })
     ) {
-      focusField(firstScheduleIssueFocusId(schedule, { startMode: option.startMode, option }));
+      focusField(
+        firstScheduleIssueFocusId(schedule, {
+          startMode: option.startMode,
+          option,
+          whenPart: scene.id === 'when' ? whenPart : undefined,
+        })
+      );
       return;
     }
     onSelectScene(index);
@@ -337,7 +359,7 @@ export function TourScheduleWorkspace({
             </div>
           </header>
 
-          <div className="listing-creation-schedule-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-5 pb-12 sm:px-6 sm:py-6 sm:pb-16 lg:px-8">
+          <div className="listing-creation-schedule-body min-h-0 flex-1 overflow-y-auto overscroll-contain px-4 py-4 sm:px-6 sm:py-5 lg:px-8">
             <div className="mx-auto w-full max-w-[700px] text-left">
               {saveError ? (
                 <p className="mb-3 text-[12px] leading-snug text-red-800" role="alert">
@@ -351,7 +373,13 @@ export function TourScheduleWorkspace({
                   schedule={schedule}
                   option={option}
                   formatAmount={formatAmount}
-                  onEdit={(id) => onSelectScene(TOUR_SCHEDULE_SCENES.findIndex((s) => s.id === id))}
+                  departureTimezone={departureTimezone}
+                  commissionBps={commissionBps ?? null}
+                  onEdit={(id, part) => {
+                    const index = TOUR_SCHEDULE_SCENES.findIndex((s) => s.id === id);
+                    onSelectScene(index);
+                    if (id === 'when' && part != null) onSelectWhenPart?.(part);
+                  }}
                 />
               ) : (
                 <div className="w-full space-y-4">
@@ -362,55 +390,42 @@ export function TourScheduleWorkspace({
                   >
                     {sceneQuestion}
                   </h3>
-                  {scene.id === 'when' ? (
-                    <div className="max-w-md">
-                      <label
-                        htmlFor="supplier-schedule-name"
-                        className="mb-1 block text-[13px] font-semibold text-ink"
-                      >
-                        Schedule name
-                      </label>
-                      <input
-                        id="supplier-schedule-name"
-                        type="text"
-                        value={schedule.name}
-                        onChange={(e) => onChange({ name: e.target.value })}
-                        className="tv-input w-full font-medium"
-                        placeholder="e.g. Winter evenings"
-                      />
-                      <p className="mt-1.5 text-[12px] leading-snug text-ink-muted">
-                        Shown to customers when they book.
-                      </p>
-                    </div>
-                  ) : null}
-                  <div
-                    id={
-                      scene.id === 'when'
-                        ? 'supplier-schedule-field-from'
-                        : scene.id === 'capacity'
-                          ? 'supplier-schedule-field-capacity'
-                          : 'supplier-schedule-field-price'
-                    }
-                  >
-                    <BookingOptionEditor
-                      option={optionView}
-                      currencyLabel={currencyLabel}
+                  {scene.id === 'when' && whenPart === 0 ? (
+                    <ScheduleDetailsScreen
+                      schedule={schedule}
                       hasEndingDate={hasEndingDate}
                       onHasEndingDateChange={onHasEndingDateChange}
-                      onChange={patchFromOption}
-                      activeSection={
-                        scene.id === 'when'
-                          ? 'availability'
-                          : scene.id === 'capacity'
-                            ? 'schedule_capacity'
-                            : 'schedule_pricing'
-                      }
-                      attempted={attempted}
-                      guestsCeiling={guestsCeiling}
-                      spotsCeiling={spotsCeiling}
-                      formatAmount={formatAmount}
+                      onChange={onChange}
                     />
-                  </div>
+                  ) : scene.id === 'when' ? (
+                    <ScheduleOperatingDaysScreen
+                      schedule={schedule}
+                      startMode={option.startMode}
+                      attempted={attempted}
+                      onChange={onChange}
+                    />
+                  ) : (
+                    <div
+                      id={
+                        scene.id === 'capacity'
+                          ? 'supplier-schedule-field-capacity'
+                          : 'supplier-schedule-field-price'
+                      }
+                    >
+                      <BookingOptionEditor
+                        option={optionView}
+                        currencyLabel={currencyLabel}
+                        hasEndingDate={hasEndingDate}
+                        onHasEndingDateChange={onHasEndingDateChange}
+                        onChange={patchFromOption}
+                        activeSection={scene.id === 'capacity' ? 'schedule_capacity' : 'schedule_pricing'}
+                        attempted={attempted}
+                        guestsCeiling={guestsCeiling}
+                        spotsCeiling={spotsCeiling}
+                        formatAmount={formatAmount}
+                      />
+                    </div>
+                  )}
                 </div>
               )}
             </div>
@@ -470,6 +485,7 @@ export function TourScheduleWorkspace({
                   <button
                     type="button"
                     onClick={onContinue}
+                    disabled={!canContinue}
                     aria-describedby={continueHint ? hintId : undefined}
                     className="touch-manipulation tv-btn-primary order-1 !min-h-12 w-full sm:order-2 sm:!min-h-10 sm:w-auto"
                   >
@@ -516,50 +532,87 @@ export function TourScheduleWorkspace({
 function ReviewSection({
   title,
   onEdit,
+  extraEdits,
   children,
 }: {
   title: string;
   onEdit: () => void;
+  extraEdits?: Array<{ label: string; onClick: () => void }>;
   children: ReactNode;
 }) {
   return (
-    <section className="rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white px-4 py-4 sm:px-5">
-      <div className="mb-3 flex items-center justify-between gap-3">
-        <h4 className="text-[17px] font-semibold tracking-tight text-ink">{title}</h4>
-        <button
-          type="button"
-          onClick={onEdit}
-          className="lux-flat shrink-0 rounded-md px-2 py-1 text-[12.5px] font-semibold text-finland hover:bg-finland/[0.06]"
-        >
-          Edit
-        </button>
+    <section className="rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white px-3 py-2.5 sm:px-3.5">
+      <div className="mb-2 flex items-center justify-between gap-3">
+        <h4 className="text-[15px] font-semibold tracking-tight text-ink">{title}</h4>
+        <div className="flex shrink-0 items-center gap-1">
+          {(extraEdits ?? []).map((edit) => (
+            <button
+              key={edit.label}
+              type="button"
+              onClick={edit.onClick}
+              className="lux-flat rounded-md px-2 py-1 text-[12.5px] font-semibold text-finland hover:bg-finland/[0.06]"
+            >
+              {edit.label}
+            </button>
+          ))}
+          <button
+            type="button"
+            onClick={onEdit}
+            className="lux-flat rounded-md px-2 py-1 text-[12.5px] font-semibold text-finland hover:bg-finland/[0.06]"
+          >
+            Edit
+          </button>
+        </div>
       </div>
-      <dl className="space-y-2.5">{children}</dl>
+      {children}
     </section>
   );
 }
 
 function ReviewRow({ label, value }: { label: string; value: string }) {
   return (
-    <div className="grid grid-cols-[8rem_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[14px] leading-snug sm:grid-cols-[10rem_minmax(0,1fr)]">
-      <dt className="text-[13px] text-ink-muted">{label}</dt>
+    <div className="grid grid-cols-[7.25rem_minmax(0,1fr)] gap-x-3 gap-y-0.5 text-[13.5px] leading-snug sm:grid-cols-[8.5rem_minmax(0,1fr)]">
+      <dt className="text-[12.5px] text-ink-muted">{label}</dt>
       <dd className="min-w-0 font-medium text-ink">{value}</dd>
     </div>
   );
 }
+
+function CapacityMetric({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="min-w-0">
+      <p className="text-[12px] leading-snug text-ink-muted">{label}</p>
+      <p className="mt-0.5 text-[15px] font-semibold tabular-nums tracking-tight text-ink">{value}</p>
+    </div>
+  );
+}
+
+type ReviewPriceLine = {
+  key: string;
+  category: string;
+  ageRange: string;
+  adultNote: string | null;
+  customer: string;
+  commission: string;
+  earn: string;
+};
 
 function ScheduleReview({
   headingRef,
   schedule,
   option,
   formatAmount,
+  departureTimezone,
+  commissionBps,
   onEdit,
 }: {
   headingRef: Ref<HTMLHeadingElement>;
   schedule: ListingOptionSchedule;
   option: ListingBookingOption;
   formatAmount: (n: number) => string;
-  onEdit: (id: TourScheduleSceneId) => void;
+  departureTimezone?: string;
+  commissionBps: number | null;
+  onEdit: (id: TourScheduleSceneId, whenPart?: TourScheduleWhenPart) => void;
 }) {
   const whenIssues = schedulePeriodIssues(schedule, { startMode: option.startMode });
   const capacityIssues = scheduleCapacitySceneIssues(schedule, option);
@@ -579,159 +632,218 @@ function ScheduleReview({
 
   const pricing = formatScheduleListPrice(schedule, option, formatAmount);
   const charge = optionChargeModel(option);
-  const commissionPct = formatBpsAsPercent(SUPPLIER_PRICING_PREVIEW_COMMISSION_BPS);
-  const pricingLines: Array<{
-    label: string;
-    customer: string;
-    commission: string;
-    earn: string;
-  }> = [];
+  const commissionPct =
+    commissionBps != null && Number.isInteger(commissionBps) ? formatBpsAsPercent(commissionBps) : null;
+  const timezone = resolveDepartureTimezone(departureTimezone);
+  const pricingLines: ReviewPriceLine[] = [];
 
-  const pushLine = (label: string, gross: number) => {
-    const preview = previewSupplierEarningsFromGross(gross);
-    pricingLines.push({
-      label,
+  const moneyFor = (gross: number) => {
+    const preview = previewSupplierEarningsAtCommission(gross, commissionBps);
+    return {
       customer: gross > 0 ? formatAmount(gross) : 'Not set',
       commission: preview ? formatAmount(preview.commissionMajor) : '—',
-      earn: formatSupplierEarningsPreview(gross, formatAmount),
-    });
+      earn: preview ? formatAmount(preview.supplierMajor) : '—',
+    };
   };
 
   if (charge === 'flat_group') {
-    pushLine('Whole group', schedule.privateGroupPriceUsd ?? schedule.priceUsd);
+    pricingLines.push({
+      key: 'whole-group',
+      category: 'Whole group',
+      ageRange: '—',
+      adultNote: null,
+      ...moneyFor(schedule.privateGroupPriceUsd ?? schedule.priceUsd),
+    });
   } else if (optionPricingMode(schedule) === 'age_dependent') {
     const cats = activePriceCategories(schedule);
     if (cats.length === 0) {
       pricingLines.push({
-        label: 'Age categories',
+        key: 'age-categories',
+        category: 'Age categories',
+        ageRange: '—',
+        adultNote: null,
         customer: 'Not set',
         commission: '—',
         earn: '—',
       });
     } else {
       for (const c of cats) {
-        pushLine(c.label.trim() || 'Category', c.priceUsd);
+        pricingLines.push({
+          key: c.id,
+          category: c.label.trim() || 'Category',
+          ageRange: formatPriceCategoryAgeRange(c) || '—',
+          adultNote: c.requiresAdult ? 'Must be accompanied by an adult' : null,
+          ...moneyFor(c.priceUsd),
+        });
       }
     }
   } else {
-    pushLine('Per person', schedule.priceUsd);
+    pricingLines.push({
+      key: 'per-person',
+      category: 'Per person',
+      ageRange: '—',
+      adultNote: null,
+      ...moneyFor(schedule.priceUsd),
+    });
   }
 
+  const commissionHeader = commissionPct
+    ? `Traverion commission (${commissionPct})`
+    : 'Traverion commission';
+
   return (
-    <div className="w-full max-w-xl space-y-4">
+    <div className="w-full space-y-3 overflow-x-hidden pb-2">
       <div>
         <h3
           ref={headingRef}
           tabIndex={-1}
-          className="font-display text-[1.45rem] font-bold leading-snug tracking-tight text-ink outline-none focus:outline-none sm:text-[1.65rem]"
+          className="font-display text-[1.3rem] font-bold leading-snug tracking-tight text-ink outline-none focus:outline-none sm:text-[1.45rem]"
         >
           Review your schedule
         </h3>
-        <p className="mt-1.5 max-w-md text-[14px] leading-relaxed text-ink-muted">
+        <p className="mt-1 max-w-xl text-[13.5px] leading-snug text-ink-muted">
           Check your availability, capacity, and pricing before making this schedule bookable.
         </p>
       </div>
 
-      <ReviewSection title="Schedule & availability" onEdit={() => onEdit('when')}>
-        <ReviewRow label="Schedule name" value={schedule.name.trim() || 'Not set'} />
-        <ReviewRow
-          label="Date range"
-          value={formatScheduleListDates(schedule.availabilityDateFrom, schedule.availabilityDateTo)}
-        />
-        <ReviewRow label="Operating days" value={formatScheduleWeekdays(schedule.weekdays)} />
-        <ReviewRow
-          label="Departure times"
-          value={
-            formatScheduleDepartureSummary(schedule, option.startMode) ||
-            formatScheduleListDeparture(schedule, option.startMode)
-          }
-        />
+      <ReviewSection
+        title="Schedule & availability"
+        onEdit={() => onEdit('when', 0)}
+        extraEdits={[{ label: 'Edit days', onClick: () => onEdit('when', 1) }]}
+      >
+        <dl className="space-y-1.5">
+          <ReviewRow label="Schedule name" value={schedule.name.trim() || 'Not set'} />
+          <ReviewRow
+            label="Date range"
+            value={formatScheduleReviewDates(schedule.availabilityDateFrom, schedule.availabilityDateTo)}
+          />
+          <ReviewRow label="Operating days" value={formatScheduleWeekdays(schedule.weekdays)} />
+          <ReviewRow
+            label={option.startMode === 'flexible' ? 'Hours' : 'Departure times'}
+            value={
+              formatScheduleDepartureSummary(schedule, option.startMode) ||
+              formatScheduleListDeparture(schedule, option.startMode)
+            }
+          />
+          <ReviewRow label="Time zone" value={timezone} />
+        </dl>
       </ReviewSection>
 
       <ReviewSection title="Capacity" onEdit={() => onEdit('capacity')}>
-        <ReviewRow
-          label="Seats per departure"
-          value={
-            schedule.maxSpotsPerSlot >= 1 ? `${schedule.maxSpotsPerSlot}` : 'Not set'
-          }
-        />
-        <ReviewRow
-          label="Min guests / booking"
-          value={schedule.minPersons >= 1 ? `${schedule.minPersons}` : 'Not set'}
-        />
-        <ReviewRow
-          label="Max guests / booking"
-          value={
-            schedule.maxPersons >= 1
-              ? `${schedule.maxPersons}${
-                  charge === 'flat_group' &&
-                  typeof schedule.maxGroupsPerSlot === 'number' &&
-                  schedule.maxGroupsPerSlot >= 1
-                    ? ` · ${schedule.maxGroupsPerSlot} group${
-                        schedule.maxGroupsPerSlot === 1 ? '' : 's'
-                      }`
-                    : ''
-                }`
-              : 'Not set'
-          }
-        />
+        <div
+          className={`grid gap-3 ${
+            charge === 'flat_group' ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
+          }`}
+        >
+          <CapacityMetric
+            label="Seats per departure"
+            value={schedule.maxSpotsPerSlot >= 1 ? `${schedule.maxSpotsPerSlot}` : 'Not set'}
+          />
+          <CapacityMetric
+            label="Min guests per booking"
+            value={schedule.minPersons >= 1 ? `${schedule.minPersons}` : 'Not set'}
+          />
+          <CapacityMetric
+            label="Max guests per booking"
+            value={schedule.maxPersons >= 1 ? `${schedule.maxPersons}` : 'Not set'}
+          />
+          {charge === 'flat_group' ? (
+            <CapacityMetric
+              label="Maximum groups"
+              value={
+                typeof schedule.maxGroupsPerSlot === 'number' && schedule.maxGroupsPerSlot >= 1
+                  ? `${schedule.maxGroupsPerSlot}`
+                  : 'Not set'
+              }
+            />
+          ) : null}
+        </div>
       </ReviewSection>
 
       <ReviewSection title="Pricing" onEdit={() => onEdit('pricing')}>
-        <ReviewRow label="Pricing model" value={pricing.model} />
-        {pricingLines.map((line) => (
-          <div
-            key={line.label}
-            className="rounded-lg border border-[var(--lc-line,#E5E7EB)] bg-[var(--lc-surface-subtle,#fafafb)] px-3.5 py-3"
-          >
-            <p className="text-[15px] font-semibold tracking-tight text-ink">{line.label}</p>
-            <div className="mt-2 space-y-1 text-[13.5px] leading-snug">
-              <p className="text-ink">
-                Customer pays{' '}
-                <span className="font-semibold tabular-nums">{line.customer}</span>
-              </p>
-              <p className="text-ink-muted">
-                Traverion commission ({commissionPct}){' '}
-                <span className="tabular-nums">{line.commission}</span>
-              </p>
-              <p className="text-ink">
-                You receive{' '}
-                <span className="text-[1.05rem] font-semibold tabular-nums tracking-tight">
-                  {line.earn}
-                </span>
-              </p>
-            </div>
-          </div>
-        ))}
+        <p className="mb-2 text-[12.5px] text-ink-muted">
+          Pricing model:{' '}
+          <span className="font-medium text-ink">{pricing.model}</span>
+        </p>
+        <div className="hidden overflow-x-hidden sm:block">
+          <table className="w-full table-fixed border-collapse text-left text-[13px] leading-snug">
+            <thead>
+              <tr className="border-b border-[var(--lc-line,#E5E7EB)] text-[11.5px] font-medium text-ink-muted">
+                <th className="w-[22%] py-1.5 pr-2 font-medium">Category</th>
+                <th className="w-[16%] py-1.5 pr-2 font-medium">Age range</th>
+                <th className="w-[18%] py-1.5 pr-2 font-medium">Customer price</th>
+                <th className="w-[24%] py-1.5 pr-2 font-medium">{commissionHeader}</th>
+                <th className="w-[20%] py-1.5 font-medium">You receive</th>
+              </tr>
+            </thead>
+            <tbody>
+              {pricingLines.map((line) => (
+                <tr key={line.key} className="border-b border-[var(--lc-line,#E5E7EB)] last:border-b-0">
+                  <td className="py-1.5 pr-2 align-top">
+                    <p className="font-medium text-ink">{line.category}</p>
+                    {line.adultNote ? (
+                      <p className="mt-0.5 text-[11.5px] leading-snug text-ink-muted">{line.adultNote}</p>
+                    ) : null}
+                  </td>
+                  <td className="py-1.5 pr-2 align-top text-ink">{line.ageRange}</td>
+                  <td className="py-1.5 pr-2 align-top font-medium tabular-nums text-ink">{line.customer}</td>
+                  <td className="py-1.5 pr-2 align-top tabular-nums text-ink">{line.commission}</td>
+                  <td className="py-1.5 align-top font-semibold tabular-nums text-ink">{line.earn}</td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+        <ul className="space-y-2 sm:hidden">
+          {pricingLines.map((line) => (
+            <li
+              key={line.key}
+              className="rounded-lg border border-[var(--lc-line,#E5E7EB)] bg-[var(--lc-surface-subtle,#fafafb)] px-2.5 py-2"
+            >
+              <p className="text-[13.5px] font-semibold text-ink">{line.category}</p>
+              <p className="text-[12px] text-ink-muted">{line.ageRange}</p>
+              {line.adultNote ? (
+                <p className="mt-0.5 text-[12px] leading-snug text-ink-muted">{line.adultNote}</p>
+              ) : null}
+              <dl className="mt-1.5 space-y-0.5 text-[12.5px] leading-snug">
+                <div className="flex justify-between gap-3">
+                  <dt className="text-ink-muted">Customer price</dt>
+                  <dd className="font-medium tabular-nums text-ink">{line.customer}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="min-w-0 text-ink-muted">{commissionHeader}</dt>
+                  <dd className="shrink-0 tabular-nums text-ink">{line.commission}</dd>
+                </div>
+                <div className="flex justify-between gap-3">
+                  <dt className="text-ink-muted">You receive</dt>
+                  <dd className="font-semibold tabular-nums text-ink">{line.earn}</dd>
+                </div>
+              </dl>
+            </li>
+          ))}
+        </ul>
       </ReviewSection>
 
-      <section className="rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white px-4 py-4 sm:px-5">
-        {ready ? (
-          <>
-            <div className="flex items-center gap-2">
-              <span
-                className="flex h-5 w-5 items-center justify-center rounded-full bg-finland/10 text-[11px] font-bold text-finland"
-                aria-hidden
-              >
-                ✓
-              </span>
-              <h4 className="text-[17px] font-semibold tracking-tight text-ink">Ready to finish</h4>
-            </div>
-            <p className="mt-1.5 text-[14px] leading-snug text-ink-muted">
-              Your schedule is complete and can be made bookable.
-            </p>
-          </>
-        ) : (
-          <>
-            <h4 className="text-[17px] font-semibold tracking-tight text-ink">Not ready yet</h4>
-            <ul className="mt-2 list-disc space-y-1 pl-4 text-[13.5px] leading-snug text-ink-muted">
-              {uniqueIssues.slice(0, 6).map((issue) => (
-                <li key={issue}>{issue}</li>
-              ))}
-            </ul>
-          </>
-        )}
-      </section>
+      {ready ? (
+        <p className="flex items-center gap-1.5 text-[13px] font-medium text-ink" role="status">
+          <span
+            className="flex h-4 w-4 items-center justify-center rounded-full bg-finland/10 text-[10px] font-bold text-finland"
+            aria-hidden
+          >
+            ✓
+          </span>
+          Ready to finish
+        </p>
+      ) : (
+        <div className="text-[13px] leading-snug text-ink" role="status">
+          <p className="font-medium">Not ready yet</p>
+          <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[12.5px] text-ink-muted">
+            {uniqueIssues.slice(0, 6).map((issue) => (
+              <li key={issue}>{issue}</li>
+            ))}
+          </ul>
+        </div>
+      )}
     </div>
   );
 }

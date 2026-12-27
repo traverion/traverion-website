@@ -482,10 +482,10 @@ export default function BookingPage({
   const listingCutoffHours = normalizeBookingCutoffHours(
     tour.listingExtras?.bookingCutoffHoursBeforeStart
   );
-  const optionCutoffHours = normalizeBookingCutoffHours(
-    selectedVariant?.listingOption?.bookingCutoffHoursBeforeStart
-  );
-  const bookingCutoffHours = optionCutoffHours > 0 ? optionCutoffHours : listingCutoffHours;
+  const bookingCutoffHours =
+    typeof selectedVariant?.listingOption?.bookingCutoffHoursBeforeStart === 'number'
+      ? normalizeBookingCutoffHours(selectedVariant.listingOption.bookingCutoffHoursBeforeStart)
+      : listingCutoffHours;
 
   const reloadBookingDayCapacity = useCallback(() => {
     const reloadGen = ++dayCapacityReloadGenRef.current;
@@ -614,6 +614,7 @@ export default function BookingPage({
         timeZone: departureTimezone,
         lastMinuteEnabled: opt.lastMinuteBookings === true,
         lastMinuteUntil: opt.lastMinuteUntil,
+        lastMinuteCutoffHours: opt.lastMinuteCutoffHours,
         confirmedPaidOnDeparture: confirmedDepartureKeys.has(confirmedDepartureKey(day, time, opt.id)),
       }).ok;
     });

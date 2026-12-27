@@ -30,6 +30,11 @@ function parsePriceInput(raw: string): number {
   return Math.max(0, Number(raw) || 0);
 }
 
+function categoryMeta(c: ListingPriceCategory): string {
+  const age = formatPriceCategoryAgeRange(c) || 'Age range not set';
+  return c.requiresAdult ? `${age} · Needs an adult` : age;
+}
+
 /**
  * Compact schedule Pricing step — category sections with customer / commission / payout.
  */
@@ -84,9 +89,9 @@ export function SchedulePricingEditor({
     const gross = option.privateGroupPriceUsd || option.priceUsd || 0;
     return (
       <div id="supplier-listing-field-price" className="max-w-2xl space-y-4">
-        <article className="lc-pricing-category rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white p-4 sm:p-5">
-          <header className="mb-4">
-            <h4 className="text-[16px] font-semibold tracking-tight text-ink">Whole group</h4>
+        <article className="lc-pricing-category rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white px-3 py-2.5">
+          <header className="mb-2.5">
+            <h4 className="text-[15px] font-semibold tracking-tight text-ink">Whole group</h4>
             <p className="mt-0.5 text-[12.5px] text-ink-muted">
               One price for the party · after {commissionPct} commission
             </p>
@@ -109,7 +114,7 @@ export function SchedulePricingEditor({
   );
 
   return (
-    <div id="supplier-listing-field-price" className="max-w-2xl space-y-5">
+    <div id="supplier-listing-field-price" className="max-w-2xl space-y-4">
       <div
         className="inline-flex w-full max-w-md rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-[var(--lc-surface-subtle,#fafafb)] p-1 sm:w-auto"
         role="radiogroup"
@@ -141,9 +146,9 @@ export function SchedulePricingEditor({
       </div>
 
       {pricingMode === 'uniform' ? (
-        <article className="lc-pricing-category rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white p-4 sm:p-5">
-          <header className="mb-4">
-            <h4 className="text-[16px] font-semibold tracking-tight text-ink">Per person</h4>
+        <article className="lc-pricing-category rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white px-3 py-2.5">
+          <header className="mb-2.5">
+            <h4 className="text-[15px] font-semibold tracking-tight text-ink">Per person</h4>
             <p className="mt-0.5 text-[12.5px] text-ink-muted">
               Same traveler price · {commissionPct} Traverion commission
             </p>
@@ -158,23 +163,22 @@ export function SchedulePricingEditor({
           />
         </article>
       ) : (
-        <div className="space-y-3">
+        <div className="space-y-2.5">
           {categories.map((c) => {
             const expanded = expandedId === c.id;
             return (
               <article
                 key={c.id}
-                className="lc-pricing-category rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white p-4 sm:p-5"
+                className="lc-pricing-category rounded-xl border border-[var(--lc-line,#E5E7EB)] bg-white px-3 py-2.5"
               >
-                <header className="mb-4 flex items-start justify-between gap-3">
+                <header className="mb-2 flex items-center justify-between gap-3">
                   <div className="min-w-0">
-                    <h4 className="text-[16px] font-semibold tracking-tight text-ink">
+                    <h4 className="truncate text-[15px] font-semibold tracking-tight text-ink">
                       {c.label || 'Category'}
+                      <span className="ml-2 text-[12.5px] font-medium text-ink-muted">
+                        {categoryMeta(c)}
+                      </span>
                     </h4>
-                    <p className="mt-0.5 text-[12.5px] text-ink-muted">
-                      {formatPriceCategoryAgeRange(c) || 'Age range not set'}
-                      {c.requiresAdult ? ' · Needs an adult' : ''}
-                    </p>
                   </div>
                   <div className="flex shrink-0 items-center -mr-1">
                     <button
@@ -214,7 +218,7 @@ export function SchedulePricingEditor({
                 />
 
                 {expanded ? (
-                  <div className="mt-4 grid max-w-sm grid-cols-2 gap-3 border-t border-[var(--lc-line,#E5E7EB)] pt-4">
+                  <div className="mt-3 grid max-w-sm grid-cols-2 gap-2.5 border-t border-[var(--lc-line,#E5E7EB)] pt-3">
                     <div className="col-span-2">
                       <label
                         htmlFor={`sch-cat-label-${c.id}`}
@@ -233,7 +237,7 @@ export function SchedulePricingEditor({
                             }),
                           })
                         }
-                        className="tv-input !min-h-9"
+                        className="tv-input"
                       />
                     </div>
                     <div>
@@ -257,7 +261,7 @@ export function SchedulePricingEditor({
                             }),
                           });
                         }}
-                        className="tv-input !min-h-9"
+                        className="tv-input"
                       />
                     </div>
                     <div>
@@ -281,7 +285,7 @@ export function SchedulePricingEditor({
                             }),
                           });
                         }}
-                        className="tv-input !min-h-9"
+                        className="tv-input"
                       />
                     </div>
                     {(c.kind === 'child' || c.kind === 'infant') && (
@@ -308,21 +312,19 @@ export function SchedulePricingEditor({
           })}
 
           {addableKinds.length > 0 ? (
-            <div className="rounded-xl border border-dashed border-[var(--lc-line,#E5E7EB)] bg-[var(--lc-surface-subtle,#fafafb)] px-4 py-3.5">
-              <p className="mb-2.5 text-[12px] font-medium text-ink-muted">Add a category</p>
-              <div className="flex flex-wrap gap-2">
-                {addableKinds.map((p) => (
-                  <button
-                    key={p.kind}
-                    type="button"
-                    onClick={() => addCategory(p.kind)}
-                    className="inline-flex min-h-9 items-center gap-1.5 rounded-lg border border-[var(--lc-line,#E5E7EB)] bg-white px-3 text-[13px] font-medium text-ink hover:border-finland/40 hover:text-finland"
-                  >
-                    <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
-                    {p.label}
-                  </button>
-                ))}
-              </div>
+            <div className="lc-pricing-add flex flex-wrap items-center gap-2">
+              <p className="text-[12px] font-medium text-ink-muted">Add a category</p>
+              {addableKinds.map((p) => (
+                <button
+                  key={p.kind}
+                  type="button"
+                  onClick={() => addCategory(p.kind)}
+                  className="inline-flex min-h-9 items-center gap-1 rounded-lg border border-[var(--lc-line,#E5E7EB)] bg-white px-2.5 text-[13px] font-medium text-ink hover:border-finland/40 hover:text-finland"
+                >
+                  <Plus className="h-3.5 w-3.5 shrink-0" aria-hidden />
+                  {p.label}
+                </button>
+              ))}
             </div>
           ) : null}
         </div>
@@ -354,9 +356,9 @@ function PriceEarnRow({
   const earnLabel = preview ? formatAmount(preview.supplierMajor) : '—';
 
   return (
-    <div className="grid grid-cols-1 gap-4 sm:grid-cols-[minmax(0,1fr)_auto_minmax(0,1fr)_auto_minmax(0,1.05fr)] sm:items-end sm:gap-x-3 sm:gap-y-0">
+    <div className="grid grid-cols-1 gap-2.5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_minmax(0,1.05fr)] sm:items-end sm:gap-x-4 sm:gap-y-0">
       <div className="min-w-0">
-        <label htmlFor={id} className="mb-1.5 block text-[12px] font-medium text-ink-muted">
+        <label htmlFor={id} className="mb-1 block text-[12px] font-medium text-ink-muted">
           Customer price ({currencyLabel})
         </label>
         <input
@@ -368,36 +370,22 @@ function PriceEarnRow({
           aria-label={ariaLabel}
           value={value > 0 ? value : ''}
           onChange={(e) => onChange(parsePriceInput(e.target.value))}
-          className="tv-input !min-h-11 w-full max-w-[12rem] text-[1.125rem] font-semibold tabular-nums tracking-tight"
+          className="tv-input w-full max-w-[12rem] text-[15px] font-semibold tabular-nums tracking-tight"
         />
       </div>
 
-      <span
-        className="hidden pb-3 text-[14px] text-ink-faint sm:block"
-        aria-hidden
-      >
-        →
-      </span>
-
-      <div className="min-w-0 sm:pb-1">
-        <p className="mb-1.5 text-[12px] font-medium text-ink-muted">
+      <div className="min-w-0">
+        <p className="mb-1 text-[12px] font-medium text-ink-muted">
           Commission ({commissionPct})
         </p>
-        <p className="text-[1.05rem] font-medium tabular-nums tracking-tight text-ink-muted">
+        <p className="text-[15px] font-medium tabular-nums tracking-tight text-ink-muted">
           {commissionLabel}
         </p>
       </div>
 
-      <span
-        className="hidden pb-3 text-[14px] text-ink-faint sm:block"
-        aria-hidden
-      >
-        →
-      </span>
-
-      <div className="min-w-0 border-t border-[var(--lc-line,#E5E7EB)] pt-3 sm:border-t-0 sm:pb-1 sm:pt-0">
-        <p className="mb-1.5 text-[12px] font-medium text-ink-muted">You receive</p>
-        <p className="text-[1.2rem] font-semibold tabular-nums tracking-tight text-ink">
+      <div className="min-w-0 border-t border-[var(--lc-line,#E5E7EB)] pt-2 sm:border-t-0 sm:pt-0">
+        <p className="mb-1 text-[12px] font-medium text-ink-muted">You receive</p>
+        <p className="text-[15px] font-semibold tabular-nums tracking-tight text-ink">
           {earnLabel}
         </p>
       </div>

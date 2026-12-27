@@ -199,6 +199,8 @@ describe('overlap detection', () => {
     expect(conflict?.to).toBe('2026-09-30');
     expect(scheduleOverlapMessage(conflict!)).toContain('September pricing');
     expect(scheduleOverlapMessage(conflict!)).toContain('20:00');
+    expect(scheduleOverlapMessage(conflict!)).toContain('2026');
+    expect(scheduleOverlapMessage(conflict!)).toMatch(/Change the dates or departure time/);
   });
 
   it('allows adjacent seasons with the same start time when dates do not overlap', () => {
@@ -208,6 +210,22 @@ describe('overlap detection', () => {
       scheduleCanSaveReady(octSameTime, option({ schedules: [september, octSameTime] })).ok
     ).toBe(true);
     expect(optionScheduleManagementIssues(option({ schedules: [september, octSameTime] }))).toEqual([]);
+    expect(
+      optionScheduleManagementIssues(
+        option({
+          schedules: [
+            september,
+            season({
+              id: 'sch-overlap-ready',
+              name: 'Late September',
+              availabilityDateFrom: '2026-09-20',
+              availabilityDateTo: '2026-10-10',
+              startTime: '20:00',
+            }),
+          ],
+        })
+      )[0]
+    ).toMatch(/overlaps/i);
   });
 
   it('allows overlapping date windows when departure times differ', () => {
@@ -217,6 +235,13 @@ describe('overlap detection', () => {
   it('allows the same dates at a different departure time', () => {
     const afternoon = { ...september, id: 'sch-14', startTime: '14:00', name: 'Afternoon' };
     expect(findScheduleOverlap(afternoon, [september])).toBeNull();
+    expect(
+      resolveScheduleForDate(
+        option({ schedules: [september, { ...september, id: 'sch-dup-ready', name: 'Copy' }] }),
+        '2026-09-15',
+        '20:00'
+      )
+    ).toBeNull();
   });
 
   it('does not treat a draft duplicate as a ready overlap', () => {
@@ -294,6 +319,7 @@ describe('traveler quote schedule resolution', () => {
       guests: 3,
       bookingOptionId: 'opt-nl',
       todayIso: today,
+      nowMs: Date.parse('2026-08-01T12:00:00Z'),
       participantMix: { [adultId]: 2, [childId]: 1 },
     });
     expect(q.ok).toBe(true);
@@ -484,6 +510,32 @@ describe('ensureExplicitSchedules implicit id remap', () => {
     const prepared = ensureExplicitSchedules(withSchedules);
     expect(prepared.schedules?.[0]?.id).toBe('sch-sep');
   });
+
+  it('inherits missing schedule capacity from the option without overwriting stored seats', () => {
+    const missing = option({
+      maxPersons: 8,
+      maxSpotsPerSlot: 12,
+      schedules: [
+        {
+          ...september,
+          maxPersons: undefined,
+          maxSpotsPerSlot: undefined,
+        } as unknown as ListingOptionSchedule,
+      ],
+    });
+    const hydratedMissing = ensureExplicitSchedules(missing);
+    expect(hydratedMissing.schedules?.[0]?.maxPersons).toBe(8);
+    expect(hydratedMissing.schedules?.[0]?.maxSpotsPerSlot).toBe(12);
+
+    const stored = option({
+      maxPersons: 8,
+      maxSpotsPerSlot: 12,
+      schedules: [{ ...september, maxPersons: 6, maxSpotsPerSlot: 10 }],
+    });
+    const hydratedStored = ensureExplicitSchedules(stored);
+    expect(hydratedStored.schedules?.[0]?.maxPersons).toBe(6);
+    expect(hydratedStored.schedules?.[0]?.maxSpotsPerSlot).toBe(10);
+  });
 });
 
 describe('per-weekday multiple start times', () => {
@@ -553,6 +605,7 @@ describe('per-weekday multiple start times', () => {
       pricingMode: 'age_dependent',
       priceCategories: defaultAgeDependentCategories(119, 89),
     });
+    const nowMs = Date.parse('2026-08-01T12:00:00Z');
     const missing = quoteBooking({
       tour: tourWith(opt),
       discounts: [],
@@ -560,6 +613,7 @@ describe('per-weekday multiple start times', () => {
       guests: 1,
       bookingOptionId: 'opt-nl',
       todayIso: '2026-08-01',
+      nowMs,
       participantMix: { [multi.priceCategories![0].id]: 1 },
     });
     expect(missing.ok).toBe(false);
@@ -572,6 +626,7 @@ describe('per-weekday multiple start times', () => {
       guests: 1,
       bookingOptionId: 'opt-nl',
       todayIso: '2026-08-01',
+      nowMs,
       startTime: '14:00',
       participantMix: { [multi.priceCategories![0].id]: 1 },
     });
@@ -644,23 +699,36 @@ describe('option capacity vs group size', () => {
     ).toBe(true);
   });
 
-  it('caps schedule booking size by option slot capacity only', () => {
+  it('lets a schedule set its own departure capacity independently of the option headline', () => {
     const ceilings = scheduleCapacityCeilings(
       option({ maxPersons: 12, maxSpotsPerSlot: 16 })
     );
-    expect(ceilings.spotsCeiling).toBe(16);
-    expect(ceilings.guestsCeiling).toBe(16);
+    expect(ceilings.spotsCeiling).toBe(200);
+    expect(ceilings.guestsCeiling).toBe(200);
     const issues = scheduleCapacityIssues(
       season({
         id: 'sch-cap',
         name: 'Winter',
         availabilityDateFrom: '2026-12-01',
+        minPersons: 1,
+        maxPersons: 8,
+        maxSpotsPerSlot: 16,
+      }),
+      ceilings
+    );
+    expect(issues).toEqual([]);
+    const oversizedParty = scheduleCapacityIssues(
+      season({
+        id: 'sch-cap-2',
+        name: 'Winter',
+        availabilityDateFrom: '2026-12-01',
+        minPersons: 1,
         maxPersons: 20,
         maxSpotsPerSlot: 16,
       }),
       ceilings
     );
-    expect(issues.some((m) => /option capacity|travelers per start/i.test(m))).toBe(true);
+    expect(oversizedParty.some((m) => /cannot exceed seats per departure/i.test(m))).toBe(true);
   });
 
   it('rejects whole-group schedules when groups × max size exceeds slot capacity', () => {

@@ -1361,6 +1361,7 @@ export async function promotePaidFromCheckoutSession(params: {
         timeZone: resolveDepartureTimezone(extras?.departureTimezone),
         lastMinuteEnabled: policy.enabled,
         lastMinuteUntil: policy.until,
+        lastMinuteCutoffHours: policy.cutoffHours,
         confirmedPaidOnDeparture: departureHasConfirmedPaidBooking(siblingRows ?? [], {
           date: bookingDate,
           startTimeHm: cutoffStartTimeHm,

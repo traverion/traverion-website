@@ -2,9 +2,8 @@
  * Tour option wizard: 5 supplier-facing steps with strict forward gating for NEW options.
  *
  * Scenes: Setup → Meeting & Pickups → Pricing → Availability → Booking settings.
- * Schedules own dates, days, departure, and price on Availability.
- * A schedule’s booking size and groups override the option Pricing defaults at checkout.
- * Option Pricing owns charge model, booking size, and departure capacity.
+ * Option Pricing owns the charge method only.
+ * Schedules own dates, days, departure, booking size, departure capacity, and prices.
  * Cutoff (option) and listing timezone live on Booking settings.
  *
  * Existing options remain freely visitable so legacy data is not trapped behind new gates.
@@ -15,6 +14,7 @@ import { listingCreationAccessState, previousStepsSatisfied } from './listing-cr
 import type { ListingCreationNavItem } from './listing-creation-workspace';
 import { formatOptionWeekdays } from './booking-quote';
 import {
+  bookingOptionBookingSettingsIssues,
   bookingOptionAvailabilitySceneIssues,
   bookingOptionCapacityIssues,
   bookingOptionChargeModelIssues,
@@ -23,8 +23,6 @@ import {
   bookingOptionMeetingLocationIssues,
   bookingOptionMeetingStartIssues,
   bookingOptionPickupTimingIssues,
-  bookingOptionBookingSizeIssues,
-  bookingOptionDepartureCapacityIssues,
   bookingOptionPricingIssues,
   bookingOptionPricingSceneIssues,
   bookingOptionSetupIssues,
@@ -38,7 +36,7 @@ export type TourOptionSetupPart = 0 | 1;
 /** Internal Meeting & Pickups screens. Pickup adds a timing screen. */
 export type TourOptionMeetingPart = 0 | 1 | 2 | 3;
 
-/** Internal Pricing screens. All three stay on the Pricing sidebar item. */
+/** Option Pricing is one charge-method screen. Kept for session restore of older drafts. */
 export type TourOptionPricingPart = 0 | 1 | 2;
 
 export function lastTourOptionMeetingPart(option: ListingBookingOption): TourOptionMeetingPart {
@@ -54,7 +52,7 @@ export const TOUR_OPTION_SCENES = [
   { id: 'meeting', label: 'Meeting & Pickups', question: 'Where will guests start and finish?' },
   { id: 'pricing', label: 'Pricing', question: 'How will guests be charged?' },
   { id: 'availability', label: 'Availability', question: 'When can guests book?' },
-  { id: 'booking_settings', label: 'Booking settings', question: 'Booking cutoff and timezone' },
+  { id: 'booking_settings', label: 'Booking settings', question: 'Booking settings' },
 ] as const;
 
 export type TourOptionSceneId = (typeof TOUR_OPTION_SCENES)[number]['id'];
@@ -78,9 +76,12 @@ export function previousTourOptionScene(index: number): number {
   return clampTourOptionSceneIndex(index - 1);
 }
 
-/** Booking settings has no required fields — timezone always resolves; cutoff may inherit. */
-export function isTourOptionBookingSettingsSatisfied(): boolean {
-  return true;
+/** Booking settings is complete when cutoff and late-booking rules are valid. */
+export function isTourOptionBookingSettingsSatisfied(
+  option: ListingBookingOption,
+  listingCutoffHours = 0
+): boolean {
+  return bookingOptionBookingSettingsIssues(option, listingCutoffHours).length === 0;
 }
 
 /** Finish is allowed only when Setup, Meeting, Pricing, and Availability are ready. */
@@ -105,7 +106,10 @@ export function isTourOptionSceneSatisfied(
     return bookingOptionAvailabilitySceneIssues(option, ending).length === 0;
   }
   if (scene.id === 'booking_settings') {
-    return isTourOptionBookingSettingsSatisfied() && isTourOptionReadyToFinish(option, ending);
+    return (
+      isTourOptionBookingSettingsSatisfied(option, ending?.listingCutoffHours ?? 0) &&
+      isTourOptionReadyToFinish(option, ending)
+    );
   }
   return false;
 }
@@ -144,24 +148,15 @@ export function canContinueTourOptionScene(input: {
       return bookingOptionPickupTimingIssues(input.option).length === 0;
     }
   }
-  if (scene?.id === 'pricing' && input.pricingPart === 0) {
-    return bookingOptionChargeModelIssues(input.option).length === 0;
-  }
-  if (scene?.id === 'pricing' && input.pricingPart === 1) {
-    return (
-      bookingOptionChargeModelIssues(input.option).length === 0 &&
-      bookingOptionBookingSizeIssues(input.option).length === 0
-    );
-  }
-  if (scene?.id === 'pricing' && input.pricingPart === 2) {
-    return (
-      bookingOptionChargeModelIssues(input.option).length === 0 &&
-      bookingOptionBookingSizeIssues(input.option).length === 0 &&
-      bookingOptionDepartureCapacityIssues(input.option).length === 0
-    );
+  if (scene?.id === 'pricing') {
+    return bookingOptionChargeModelIssues(input.option).length === 0 &&
+      (Array.isArray(input.option.schedules) || bookingOptionPricingSceneIssues(input.option).length === 0);
   }
   if (scene?.id === 'booking_settings') {
-    return isTourOptionReadyToFinish(input.option, input.ending);
+    return (
+      isTourOptionBookingSettingsSatisfied(input.option, input.ending?.listingCutoffHours ?? 0) &&
+      isTourOptionReadyToFinish(input.option, input.ending)
+    );
   }
   return isTourOptionSceneSatisfied(input.sceneIndex, input.option, input.ending);
 }
@@ -196,26 +191,12 @@ export function tourOptionSceneContinueHint(input: {
   if (scene?.id === 'meeting') {
     return bookingOptionMeetingIssues(input.option)[0] ?? 'Finish Meeting & Pickups to continue.';
   }
-  if (scene?.id === 'pricing' && input.pricingPart === 0) {
-    return bookingOptionChargeModelIssues(input.option)[0] ?? 'Choose how guests will be charged.';
-  }
-  if (scene?.id === 'pricing' && input.pricingPart === 1) {
-    return (
-      bookingOptionChargeModelIssues(input.option)[0] ??
-      bookingOptionBookingSizeIssues(input.option)[0] ??
-      'Set how many guests can book together.'
-    );
-  }
-  if (scene?.id === 'pricing' && input.pricingPart === 2) {
-    return (
-      bookingOptionChargeModelIssues(input.option)[0] ??
-      bookingOptionBookingSizeIssues(input.option)[0] ??
-      bookingOptionDepartureCapacityIssues(input.option)[0] ??
-      'Set how many guests can join each departure.'
-    );
-  }
   if (scene?.id === 'pricing') {
-    return bookingOptionPricingSceneIssues(input.option)[0] ?? 'Finish Pricing to continue.';
+    return (
+      bookingOptionChargeModelIssues(input.option)[0] ??
+      bookingOptionPricingSceneIssues(input.option)[0] ??
+      'Choose how guests will be charged.'
+    );
   }
   if (scene?.id === 'availability') {
     return (
@@ -224,6 +205,11 @@ export function tourOptionSceneContinueHint(input: {
     );
   }
   if (scene?.id === 'booking_settings') {
+    const settingsIssue = bookingOptionBookingSettingsIssues(
+      input.option,
+      input.ending?.listingCutoffHours ?? 0
+    )[0];
+    if (settingsIssue) return settingsIssue;
     const firstIncomplete = [0, 1, 2, 3].find(
       (index) => !isTourOptionSceneSatisfied(index, input.option, input.ending)
     );

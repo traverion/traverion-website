@@ -18,13 +18,13 @@ export function ListingCreationIdentityPreview({
 
   return (
     <aside
-      className="listing-creation-identity-preview lc-preview min-w-0 max-w-full overflow-hidden rounded-2xl px-5 py-5 sm:px-6 sm:py-6"
+      className="listing-creation-identity-preview lc-preview min-w-0 max-w-full overflow-hidden rounded-xl px-4 py-3.5"
       aria-label="How travelers will see this name"
     >
       <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-ink-muted">
         Travelers see
       </p>
-      <p className={`mt-3.5 break-words text-[1.35rem] font-bold leading-[1.2] tracking-tight text-ink [overflow-wrap:anywhere] sm:text-[1.5rem] ${sans ? 'font-sans' : 'font-display'}`}>
+      <p className={`mt-2 break-words text-[1.25rem] font-bold leading-[1.2] tracking-tight text-ink [overflow-wrap:anywhere] sm:text-[1.4rem] ${sans ? 'font-sans' : 'font-display'}`}>
         {name}
       </p>
       {previewSubtitle ? (

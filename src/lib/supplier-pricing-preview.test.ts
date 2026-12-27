@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { COMMERCIAL_PLANS } from './commercial-money';
 import {
   formatSupplierEarningsPreview,
+  previewSupplierEarningsAtCommission,
   previewSupplierEarningsFromGross,
   SUPPLIER_PRICING_PREVIEW_COMMISSION_BPS,
 } from './supplier-pricing-preview';
@@ -37,5 +38,15 @@ describe('supplier pricing preview (standard 15%)', () => {
 
   it('formats earnings for display', () => {
     expect(formatSupplierEarningsPreview(100, (n) => `€${n.toFixed(2)}`)).toBe('€85.00');
+  });
+
+  it('splits review earnings with the supplier actual commission', () => {
+    const preview = previewSupplierEarningsAtCommission(119, 1800);
+    expect(preview).not.toBeNull();
+    expect(preview!.commissionBps).toBe(1800);
+    expect(preview!.commissionPercentLabel).toBe('18%');
+    expect(preview!.commissionMajor).toBe(21.42);
+    expect(preview!.supplierMajor).toBe(97.58);
+    expect(previewSupplierEarningsAtCommission(119, null)).toBeNull();
   });
 });

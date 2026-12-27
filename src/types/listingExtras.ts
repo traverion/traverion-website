@@ -171,7 +171,10 @@ export interface ListingBookingOption {
   fulfillment?: ListingOptionFulfillment;
   minPersons: number;
   maxPersons: number;
-  /** Max guests for one departure / start time (option capacity). */
+  /**
+   * Compatibility headline for one departure. When schedules exist, ready schedules
+   * are authoritative and this value is derived from them.
+   */
   maxSpotsPerSlot: number;
   /** Schedule editor round-trip for whole-group concurrent groups. */
   maxGroupsPerSlot?: number;
@@ -221,6 +224,11 @@ export interface ListingBookingOption {
   lastMinuteBookings?: boolean;
   /** How close to departure those extra bookings stay open. Only with lastMinuteBookings. */
   lastMinuteUntil?: 'departure' | '30m' | '1h';
+  /**
+   * Hours before departure when late bookings close. 0 means until departure.
+   * Preferred over lastMinuteUntil when both are present.
+   */
+  lastMinuteCutoffHours?: number;
   /** Traveler can book this option as a private group. */
   isPrivate?: boolean;
   /** How private bookings are priced when isPrivate. */
@@ -264,7 +272,7 @@ export interface ListingOptionSchedule {
   privateGroupPriceUsd?: number;
   minPersons: number;
   maxPersons: number;
-  /** Traveler seats for one departure (inherits option capacity on schedules). */
+  /** Traveler seats for one departure. Authoritative when this schedule is ready. */
   maxSpotsPerSlot: number;
   /**
    * Whole-group: how many concurrent groups may book one start time.
@@ -781,22 +789,33 @@ export function normalizeListingBookingOption(raw: Record<string, unknown>, fall
   if (raw.startMode === 'fixed' || raw.startMode === 'flexible') {
     out.startMode = raw.startMode;
   }
-  const cutoffHours = normalizeBookingCutoffHours(raw.bookingCutoffHoursBeforeStart);
-  if (cutoffHours > 0) out.bookingCutoffHoursBeforeStart = cutoffHours;
+  if (raw.bookingCutoffHoursBeforeStart != null && raw.bookingCutoffHoursBeforeStart !== '') {
+    out.bookingCutoffHoursBeforeStart = normalizeBookingCutoffHours(raw.bookingCutoffHoursBeforeStart);
+  }
   if (raw.lastMinuteBookings === true) {
     out.lastMinuteBookings = true;
+    const lateHours =
+      raw.lastMinuteCutoffHours != null && raw.lastMinuteCutoffHours !== ''
+        ? normalizeBookingCutoffHours(raw.lastMinuteCutoffHours)
+        : raw.lastMinuteUntil === '30m'
+          ? 0.5
+          : raw.lastMinuteUntil === '1h'
+            ? 1
+            : 0;
+    out.lastMinuteCutoffHours = lateHours;
     out.lastMinuteUntil =
       raw.lastMinuteUntil === '30m' || raw.lastMinuteUntil === '1h' || raw.lastMinuteUntil === 'departure'
         ? raw.lastMinuteUntil
-        : 'departure';
+        : lateHours === 0.5
+          ? '30m'
+          : lateHours === 1
+            ? '1h'
+            : 'departure';
   }
   if (isPrivate) {
     out.isPrivate = true;
     if (privatePricing) out.privatePricing = privatePricing;
     if (privateGroupPriceUsd != null) out.privateGroupPriceUsd = privateGroupPriceUsd;
-  }
-  if (Array.isArray(raw.schedules)) {
-    out.schedules = normalizeListingOptionSchedules(raw.schedules, out.id);
   }
   if (
     typeof raw.maxGroupsPerSlot === 'number' &&
@@ -805,6 +824,31 @@ export function normalizeListingBookingOption(raw: Record<string, unknown>, fall
   ) {
     // Keep in sync with LISTING_CAPACITY_MAX without a circular import.
     out.maxGroupsPerSlot = Math.min(200, Math.floor(raw.maxGroupsPerSlot));
+  }
+  if (Array.isArray(raw.schedules)) {
+    const rawSchedules = raw.schedules.filter((x) => x != null && typeof x === 'object') as Record<
+      string,
+      unknown
+    >[];
+    out.schedules = normalizeListingOptionSchedules(raw.schedules, out.id).map((schedule, index) => {
+      const rawSchedule = rawSchedules[index] ?? {};
+      const next = { ...schedule };
+      const omitted = (value: unknown) => value == null || value === '';
+      // Inherit omitted legacy fields only. Explicit 0 stays empty for in-progress drafts.
+      if (omitted(rawSchedule.minPersons) && out.minPersons >= 1) next.minPersons = out.minPersons;
+      if (omitted(rawSchedule.maxPersons) && out.maxPersons >= 1) next.maxPersons = out.maxPersons;
+      if (omitted(rawSchedule.maxSpotsPerSlot) && out.maxSpotsPerSlot >= 1) {
+        next.maxSpotsPerSlot = out.maxSpotsPerSlot;
+      }
+      if (
+        omitted(rawSchedule.maxGroupsPerSlot) &&
+        typeof out.maxGroupsPerSlot === 'number' &&
+        out.maxGroupsPerSlot >= 1
+      ) {
+        next.maxGroupsPerSlot = out.maxGroupsPerSlot;
+      }
+      return next;
+    });
   }
   return out;
 }
@@ -894,7 +938,7 @@ function normalizeListingOptionSchedules(raw: unknown, optionId: string): Listin
     .map((x, i) =>
       normalizeListingOptionSchedule(x as Record<string, unknown>, `${optionId}-sch-${i}`)
     )
-    .slice(0, 24); // hard ceiling; product UI caps adds at LISTING_OPTION_SCHEDULES_MAX (5)
+    .slice(0, 24); // hard ceiling; matches LISTING_OPTION_SCHEDULES_HARD_CEILING
 }
 
 /**
@@ -1083,11 +1127,9 @@ export function parseListingExtras(raw: unknown): ListingExtras {
   if (typeof o.typicalTimelineNotes === 'string' && o.typicalTimelineNotes.trim()) {
     out.typicalTimelineNotes = o.typicalTimelineNotes.trim();
   }
-  if (typeof o.bookingCutoffHoursBeforeStart === 'number' && o.bookingCutoffHoursBeforeStart > 0) {
-    out.bookingCutoffHoursBeforeStart = Math.min(168, Math.floor(o.bookingCutoffHoursBeforeStart));
-  } else if (typeof o.bookingCutoffHoursBeforeStart === 'string' && o.bookingCutoffHoursBeforeStart.trim()) {
-    const n = Number(o.bookingCutoffHoursBeforeStart);
-    if (Number.isFinite(n) && n > 0) out.bookingCutoffHoursBeforeStart = Math.min(168, Math.floor(n));
+  if (o.bookingCutoffHoursBeforeStart != null && o.bookingCutoffHoursBeforeStart !== '') {
+    const cutoffHours = normalizeBookingCutoffHours(o.bookingCutoffHoursBeforeStart);
+    if (cutoffHours > 0) out.bookingCutoffHoursBeforeStart = cutoffHours;
   }
   if (typeof o.departureTimezone === 'string' && o.departureTimezone.trim()) {
     const tz = o.departureTimezone.trim();
@@ -1245,7 +1287,7 @@ export function listingExtrasToDb(extras: ListingExtras | undefined): Record<str
   if (extras.scheduleStyle) payload.scheduleStyle = extras.scheduleStyle;
   if (extras.typicalTimelineNotes?.trim()) payload.typicalTimelineNotes = extras.typicalTimelineNotes.trim();
   if (typeof extras.bookingCutoffHoursBeforeStart === 'number' && extras.bookingCutoffHoursBeforeStart > 0) {
-    payload.bookingCutoffHoursBeforeStart = Math.min(168, Math.floor(extras.bookingCutoffHoursBeforeStart));
+    payload.bookingCutoffHoursBeforeStart = normalizeBookingCutoffHours(extras.bookingCutoffHoursBeforeStart);
   }
   if (extras.departureTimezone?.trim()) {
     const tz = extras.departureTimezone.trim();

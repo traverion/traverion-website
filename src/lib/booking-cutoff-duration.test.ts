@@ -6,6 +6,8 @@ import {
   cutoffSelectionFromHours,
   effectiveBookingCutoffHours,
   hoursFromCutoffSelection,
+  lateBookingCutoffExplanation,
+  lateCutoffMoreRestrictive,
 } from './booking-cutoff-duration';
 
 describe('booking cutoff duration', () => {
@@ -38,7 +40,7 @@ describe('booking cutoff duration', () => {
 
   it('uses the listing default only when the option has no cutoff', () => {
     expect(effectiveBookingCutoffHours(undefined, 4)).toBe(4);
-    expect(effectiveBookingCutoffHours(0, 4)).toBe(4);
+    expect(effectiveBookingCutoffHours(0, 4)).toBe(0);
     expect(effectiveBookingCutoffHours(0.5, 4)).toBe(0.5);
     expect(effectiveBookingCutoffHours(2, 0)).toBe(2);
   });
@@ -75,5 +77,25 @@ describe('booking cutoff duration', () => {
     expect(bookingCutoffExplanation(2)).toBe('Bookings close 2 hours before departure.');
     expect(bookingCutoffExplanation(48)).toBe('Bookings close 2 days before departure.');
     expect(bookingCutoffExplanation(0)).toBe('Bookings stay open until departure.');
+  });
+
+  it('keeps an explicit no-cutoff option and rejects a tighter late cutoff', () => {
+    const none = normalizeListingBookingOption(
+      {
+        id: 'n',
+        name: 'Meet',
+        priceUsd: 10,
+        duration: '2 hours',
+        pickupPlace: 'Maakuntakatu 29',
+        bookingCutoffHoursBeforeStart: 0,
+      },
+      'n'
+    );
+    expect(none.bookingCutoffHoursBeforeStart).toBe(0);
+    expect(lateCutoffMoreRestrictive(4, 0.5)).toBe(false);
+    expect(lateCutoffMoreRestrictive(0.5, 1)).toBe(true);
+    expect(lateBookingCutoffExplanation(0.5)).toBe(
+      'Confirmed departures stay bookable until 30 minutes before departure.'
+    );
   });
 });

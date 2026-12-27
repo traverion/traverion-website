@@ -62,6 +62,34 @@ describe('last-minute booking window', () => {
     expect(window({ lastMinuteEnabled: true, confirmedPaidOnDeparture: false }).ok).toBe(false);
   });
 
+  it('keeps a confirmed 18:30 departure open until the late cutoff', () => {
+    const start = wallTimeInZoneToUtcMs('2026-09-27', '18:30', ZONE);
+    expect(start).not.toBeNull();
+    const base = {
+      bookingDate: '2026-09-27',
+      startTimeHm: '18:30',
+      cutoffHoursBeforeStart: 4,
+      timeZone: ZONE,
+      lastMinuteEnabled: true,
+      lastMinuteCutoffHours: 0.5,
+      confirmedPaidOnDeparture: true,
+    };
+    expect(evaluateDepartureBookingWindow({ ...base, nowMs: start! - 3 * 60 * 60 * 1000 }).ok).toBe(
+      true
+    );
+    expect(evaluateDepartureBookingWindow({ ...base, nowMs: start! - 45 * 60 * 1000 }).ok).toBe(true);
+    expect(evaluateDepartureBookingWindow({ ...base, nowMs: start! - 20 * 60 * 1000 }).ok).toBe(
+      false
+    );
+    expect(
+      evaluateDepartureBookingWindow({
+        ...base,
+        confirmedPaidOnDeparture: false,
+        nowMs: start! - 45 * 60 * 1000,
+      }).ok
+    ).toBe(false);
+  });
+
   it('stops at the chosen deadline and never after departure', () => {
     const start = startMs();
     expect(
