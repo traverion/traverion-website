@@ -280,6 +280,8 @@ export interface ListingOptionSchedule {
    */
   maxGroupsPerSlot?: number;
   status?: ListingOptionScheduleStatus;
+  /** Set after a confirmed pricing-model change until prices and capacity are saved again. */
+  needsConfiguration?: boolean;
 }
 
 export interface ListingExtras {
@@ -920,6 +922,7 @@ export function normalizeListingOptionSchedule(
     if (privateGroupPriceUsd != null) out.privateGroupPriceUsd = privateGroupPriceUsd;
   }
   if (raw.status === 'ready' || raw.status === 'draft') out.status = raw.status;
+  if (raw.needsConfiguration === true) out.needsConfiguration = true;
   if (
     typeof raw.maxGroupsPerSlot === 'number' &&
     Number.isFinite(raw.maxGroupsPerSlot) &&

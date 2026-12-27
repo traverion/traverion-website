@@ -42,6 +42,7 @@ export type TourCheckoutOccupancyRow = InventoryHoldRow & {
   start_time?: string | null;
   /** When present, inventory seats stay on purchased departure even if start_time was ops-edited. */
   purchase_snapshot?: unknown;
+  booking_option_id?: string | null;
 };
 
 /** Normalize HH:MM / HH:MM:SS to HH:MM for departure-slot matching. */
@@ -95,6 +96,41 @@ export function tourCheckoutOccupiedGuests(
     }
     const g = Math.floor(Number(row.guests ?? 0));
     if (Number.isFinite(g) && g >= 1) n += g;
+  }
+  return n;
+}
+
+/** One occupying booking consumes one group inventory unit. */
+export function tourCheckoutOccupiedGroups(
+  rows: TourCheckoutOccupancyRow[],
+  departure: string,
+  excludeBookingId?: string | null,
+  nowMs: number = Date.now(),
+  startTime?: string | null,
+  optionId?: string | null
+): number {
+  const slot = normalizeTourStartTimeHm(startTime);
+  const wanted = (optionId ?? '').trim();
+  let n = 0;
+  for (const row of rows) {
+    if (excludeBookingId && String(row.id ?? '') === excludeBookingId) continue;
+    if (!bookingOccupiesInventory(row, nowMs)) continue;
+    if (String(row.booking_date ?? '').slice(0, 10) !== departure) continue;
+    if (slot) {
+      const rowSlot = inventoryStartTimeHmFromBooking(row);
+      if (rowSlot !== slot) continue;
+    }
+    if (wanted) {
+      const snap = row.purchase_snapshot && typeof row.purchase_snapshot === 'object'
+        ? (row.purchase_snapshot as { optionId?: unknown; variantId?: unknown })
+        : null;
+      const rowOption =
+        String(row.booking_option_id ?? '').trim() ||
+        String(snap?.optionId ?? '').trim() ||
+        String(snap?.variantId ?? '').trim();
+      if (rowOption && rowOption !== wanted) continue;
+    }
+    n += 1;
   }
   return n;
 }

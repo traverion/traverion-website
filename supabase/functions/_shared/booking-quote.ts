@@ -119,7 +119,9 @@ type OptionSchedule = {
   minPersons: number;
   maxPersons: number;
   maxSpotsPerSlot: number;
+  maxGroupsPerSlot?: number;
   status?: string;
+  needsConfiguration?: boolean;
 };
 
 const CLOCK_HM = /^([01]\d|2[0-3]):[0-5]\d$/;
@@ -625,11 +627,15 @@ function parseSchedule(raw: Record<string, unknown>, fallbackId: string): Option
     }
   }
   if (raw.status === 'ready' || raw.status === 'draft') out.status = String(raw.status);
+  if (raw.needsConfiguration === true) out.needsConfiguration = true;
+  if (typeof raw.maxGroupsPerSlot === 'number' && Number.isFinite(raw.maxGroupsPerSlot) && raw.maxGroupsPerSlot >= 1) {
+    out.maxGroupsPerSlot = Math.floor(raw.maxGroupsPerSlot);
+  }
   return out;
 }
 
 function scheduleIsBookable(s: OptionSchedule): boolean {
-  if (s.status === 'draft') return false;
+  if (s.status === 'draft' || s.needsConfiguration === true) return false;
   if (!(s.priceUsd > 0) && !(s.privateGroupPriceUsd && s.privateGroupPriceUsd > 0)) {
     const catPriced = (s.priceCategories ?? []).some((c) => !c.notPermitted && c.priceUsd > 0);
     if (!catPriced) return false;

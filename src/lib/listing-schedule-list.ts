@@ -36,6 +36,7 @@ export function scheduleListStatus(
   startMode?: ListingBookingOption['startMode'],
   context?: ScheduleListStatusContext
 ): ScheduleListStatus {
+  if (schedule.needsConfiguration === true) return 'incomplete';
   if (schedule.status === 'draft') return 'draft';
   const mode = { startMode };
   if (!(scheduleWizardIsComplete(schedule, mode) && scheduleIsBookable(schedule, mode))) {
@@ -52,7 +53,7 @@ export function scheduleListStatusLabel(status: ScheduleListStatus): string {
   if (status === 'completed') return 'Completed';
   if (status === 'expired') return 'Expired';
   if (status === 'draft') return 'Draft';
-  return 'Incomplete';
+  return 'Needs configuration';
 }
 
 /** Date range for list rows — empty seasons are Not set (not “Ongoing”). */
@@ -135,15 +136,15 @@ export function formatScheduleListCapacity(
 
   if (charge === 'flat_group') {
     const parts: string[] = [];
-    if (seats != null) parts.push(`${seats} seats per departure`);
-    if (minOk && maxOk) {
-      parts.push(`${schedule.minPersons}–${schedule.maxPersons} guests per group`);
-      if (typeof schedule.maxGroupsPerSlot === 'number' && schedule.maxGroupsPerSlot >= 1) {
-        parts.push(
-          `${schedule.maxGroupsPerSlot} group${schedule.maxGroupsPerSlot === 1 ? '' : 's'}`
-        );
-      }
+    if (maxOk) {
+      parts.push(`Up to ${schedule.maxPersons} guests per group`);
     }
+    if (typeof schedule.maxGroupsPerSlot === 'number' && schedule.maxGroupsPerSlot >= 1) {
+      parts.push(
+        `${schedule.maxGroupsPerSlot} group${schedule.maxGroupsPerSlot === 1 ? '' : 's'} per departure`
+      );
+    }
+    if (parts.length === 0 && seats != null) parts.push(`${seats} seats per departure`);
     return parts.length > 0 ? parts.join(' · ') : 'Not set';
   }
 

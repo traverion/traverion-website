@@ -68,6 +68,8 @@ type Props = {
   hasEndingDate: boolean;
   onHasEndingDateChange: (on: boolean) => void;
   onChange: (patch: Partial<ListingBookingOption>) => void;
+  /** When set, charge-model clicks go here so the parent can confirm a reset. */
+  onChargeModelRequest?: (model: 'per_person' | 'flat_group') => void;
   activeSection?: BookingOptionEditorSection;
   /** Guided Meeting & Pickups screen. Omit to show the whole meeting section. */
   meetingPart?: 0 | 1 | 2 | 3;
@@ -217,6 +219,7 @@ export default function BookingOptionEditor({
   hasEndingDate,
   onHasEndingDateChange,
   onChange,
+  onChargeModelRequest,
   activeSection,
   meetingPart,
   pricingPart,
@@ -282,6 +285,10 @@ export default function BookingOptionEditor({
   };
 
   const setChargeModel = (model: 'per_person' | 'flat_group') => {
+    if (onChargeModelRequest) {
+      onChargeModelRequest(model);
+      return;
+    }
     if (model === 'flat_group') {
       onChange({
         chargeModel: 'flat_group',
@@ -1657,10 +1664,10 @@ export default function BookingOptionEditor({
               </div>
             ) : null}
 
-            {showScheduleBookingCapacity ? (
+            {showScheduleBookingCapacity && !groupPricing ? (
               <div>
                 <label htmlFor="booking-option-max-spots" className="mb-1 block text-sm font-semibold text-ink">
-                  Seats per departure *
+                  Total guest capacity per departure *
                 </label>
                 <input
                   id="booking-option-max-spots"
@@ -1684,12 +1691,13 @@ export default function BookingOptionEditor({
 
             {showScheduleBookingCapacity || showLegacyCapacity ? (
               <div className="grid grid-cols-1 gap-5 sm:grid-cols-2">
+                {showScheduleBookingCapacity && groupPricing ? null : (
                 <div>
                   <label htmlFor="booking-option-min-guests" className="mb-1 block text-sm font-semibold text-ink">
                     {showScheduleBookingCapacity
                       ? groupPricing
                         ? 'Min group size *'
-                        : 'Min guests per booking *'
+                        : 'Minimum guests per booking *'
                       : 'Minimum guests per booking *'}
                   </label>
                   <input
@@ -1719,12 +1727,13 @@ export default function BookingOptionEditor({
                     className="tv-input"
                   />
                 </div>
+                )}
                 <div>
                   <label htmlFor="booking-option-max-guests" className="mb-1 block text-sm font-semibold text-ink">
                     {showScheduleBookingCapacity
                       ? groupPricing
-                        ? 'Max group size *'
-                        : 'Max guests per booking *'
+                        ? 'Maximum guests per group *'
+                        : 'Maximum guests per booking *'
                       : 'Maximum guests per booking *'}
                   </label>
                   <input
@@ -1733,19 +1742,28 @@ export default function BookingOptionEditor({
                     inputMode="numeric"
                     min={0}
                     max={
-                      showScheduleBookingCapacity && optionSlotCapacity >= 1
+                      showScheduleBookingCapacity && !groupPricing && optionSlotCapacity >= 1
                         ? Math.min(guestsCeiling, optionSlotCapacity)
                         : guestsCeiling
                     }
                     value={option.maxPersons > 0 ? option.maxPersons : ''}
                     onChange={(e) => {
                       const effectiveGuestCap =
-                        showScheduleBookingCapacity && optionSlotCapacity >= 1
+                        showScheduleBookingCapacity && !groupPricing && optionSlotCapacity >= 1
                           ? Math.min(guestsCeiling, optionSlotCapacity)
                           : guestsCeiling;
                       const nextMax = parseOptionalCapacity(e.target.value, effectiveGuestCap);
                       const patch: Partial<ListingBookingOption> = { maxPersons: nextMax };
-                      if (
+                      if (groupPricing && showScheduleBookingCapacity) {
+                        patch.minPersons = option.minPersons >= 1 ? option.minPersons : 1;
+                        const groups =
+                          typeof option.maxGroupsPerSlot === 'number' && option.maxGroupsPerSlot >= 1
+                            ? option.maxGroupsPerSlot
+                            : 0;
+                        if (nextMax >= 1 && groups >= 1) {
+                          patch.maxSpotsPerSlot = Math.min(LISTING_CAPACITY_MAX, groups * nextMax);
+                        }
+                      } else if (
                         groupPricing &&
                         showScheduleBookingCapacity &&
                         nextMax >= 1 &&
@@ -1780,7 +1798,7 @@ export default function BookingOptionEditor({
             {showScheduleBookingCapacity && groupPricing ? (
               <div>
                 <label htmlFor="booking-option-max-groups" className="mb-1 block text-sm font-semibold text-ink">
-                  Groups per start time *
+                  Number of groups available per departure *
                 </label>
                 <input
                   id="booking-option-max-groups"
@@ -1794,24 +1812,23 @@ export default function BookingOptionEditor({
                       : ''
                   }
                   onChange={(e) => {
-                    const ceiling = maxGroupsAllowed >= 1 ? maxGroupsAllowed : LISTING_CAPACITY_MAX;
+                    const ceiling = LISTING_CAPACITY_MAX;
+                    const nextGroups = parseOptionalCapacity(e.target.value, ceiling);
                     onChange({
-                      maxGroupsPerSlot: parseOptionalCapacity(e.target.value, ceiling),
+                      maxGroupsPerSlot: nextGroups,
+                      minPersons: option.minPersons >= 1 ? option.minPersons : 1,
+                      ...(nextGroups >= 1 && option.maxPersons >= 1
+                        ? { maxSpotsPerSlot: Math.min(LISTING_CAPACITY_MAX, nextGroups * option.maxPersons) }
+                        : null),
                     });
                   }}
-                  disabled={option.maxPersons < 1 || optionSlotCapacity < 1}
+                  disabled={option.maxPersons < 1}
                   className="tv-input w-full max-w-xs"
                 />
                 <p className="mt-1 text-[12px] text-ink-muted">
-                  {option.maxPersons >= 1 && optionSlotCapacity >= 1
-                    ? maxGroupsAllowed < 1
-                      ? 'Max group size cannot exceed seats per departure.'
-                      : `At max group size ${option.maxPersons}, at most ${maxGroupsAllowed} group${
-                          maxGroupsAllowed === 1 ? '' : 's'
-                        } fit in ${optionSlotCapacity} traveler seats (${maxGroupsAllowed} × ${
-                          option.maxPersons
-                        } ≤ ${optionSlotCapacity}).`
-                    : 'Set max group size and seats per departure first.'}
+                  {option.maxPersons >= 1
+                    ? 'Each group booking uses one of these places, up to the maximum group size.'
+                    : 'Set the maximum guests per group first.'}
                 </p>
               </div>
             ) : null}

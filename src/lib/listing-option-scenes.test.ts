@@ -29,12 +29,11 @@ function option(partial: Partial<ListingBookingOption> = {}): ListingBookingOpti
 }
 
 describe('tour option scenes', () => {
-  it('uses five supplier-facing steps including booking settings', () => {
+  it('uses four supplier-facing steps including schedules and booking settings', () => {
     expect(TOUR_OPTION_SCENES.map((s) => s.id)).toEqual([
       'setup',
       'meeting',
-      'pricing',
-      'availability',
+      'schedules',
       'booking_settings',
     ]);
   });
@@ -44,7 +43,6 @@ describe('tour option scenes', () => {
       'complete',
       'complete',
       'current',
-      'upcoming',
       'upcoming',
     ]);
   });

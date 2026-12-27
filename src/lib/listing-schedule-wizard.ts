@@ -5,7 +5,6 @@ import {
   findScheduleOverlap,
   LISTING_CAPACITY_MAX,
   listingLocalDateKey,
-  maxWholeGroupsForSlot,
   scheduleCapacityValid,
   scheduleHasFixedDepartures,
   scheduleHeadlineName,
@@ -112,7 +111,15 @@ export function scheduleCapacityIssues(
   } else if (schedule.maxPersons < schedule.minPersons) {
     msg.push('Maximum guests per booking must be at least the minimum.');
   }
-  if (schedule.maxSpotsPerSlot < 1) {
+  if (opts?.requireGroups) {
+    const groups =
+      typeof schedule.maxGroupsPerSlot === 'number' && Number.isFinite(schedule.maxGroupsPerSlot)
+        ? Math.floor(schedule.maxGroupsPerSlot)
+        : 0;
+    if (groups < 1) {
+      msg.push('Set how many groups can book the same departure.');
+    }
+  } else if (schedule.maxSpotsPerSlot < 1) {
     msg.push('Set the seats per departure.');
   } else if (schedule.maxSpotsPerSlot > spotsCeiling) {
     msg.push(`Seats per departure cannot exceed ${spotsCeiling} guests.`);
@@ -120,26 +127,8 @@ export function scheduleCapacityIssues(
   if (schedule.maxPersons > LISTING_CAPACITY_MAX || schedule.minPersons > LISTING_CAPACITY_MAX) {
     msg.push(`Booking size cannot exceed ${LISTING_CAPACITY_MAX} guests.`);
   }
-  if (schedule.maxSpotsPerSlot >= 1 && schedule.maxPersons > schedule.maxSpotsPerSlot) {
+  if (!opts?.requireGroups && schedule.maxSpotsPerSlot >= 1 && schedule.maxPersons > schedule.maxSpotsPerSlot) {
     msg.push('Maximum guests per booking cannot exceed seats per departure.');
-  }
-  if (opts?.requireGroups && schedule.maxPersons >= 1 && schedule.maxSpotsPerSlot >= 1) {
-    const maxGroups = maxWholeGroupsForSlot(schedule.maxSpotsPerSlot, schedule.maxPersons);
-    const groups =
-      typeof schedule.maxGroupsPerSlot === 'number' && Number.isFinite(schedule.maxGroupsPerSlot)
-        ? Math.floor(schedule.maxGroupsPerSlot)
-        : 0;
-    if (groups < 1) {
-      msg.push('Set how many groups can book the same departure.');
-    } else if (maxGroups < 1) {
-      msg.push('Maximum guests per booking cannot exceed seats per departure.');
-    } else if (groups > maxGroups) {
-      msg.push(
-        `At max group size ${schedule.maxPersons}, you can have at most ${maxGroups} group${
-          maxGroups === 1 ? '' : 's'
-        } within ${schedule.maxSpotsPerSlot} guest seats.`
-      );
-    }
   }
   if (!scheduleCapacityValid(schedule, { requireGroups: opts?.requireGroups }) && msg.length === 0) {
     msg.push('Set minimum booking size, maximum booking size, and seats per departure.');

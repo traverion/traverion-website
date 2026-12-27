@@ -143,7 +143,18 @@ import {
   reviewStayLocationSummary,
 } from '../../lib/listing-creation-review';
 import { listingWizardPersistLabel } from '../../lib/listing-wizard-persist';
-import { normalizeScheduleToOptionChargeModel } from '../../lib/listing-option-charge-model';
+import {
+  applyChargeModelChangeToOption,
+  duplicateOptionForAlternateChargeModel,
+  applyChargeModelWithoutReset,
+  CHARGE_MODEL_CHANGE_BLOCKED_COPY,
+  chargeModelChangeConfirmCopy,
+  normalizeScheduleToOptionChargeModel,
+  optionChargeModel,
+  optionHasSchedulesForChargeModelChange,
+} from '../../lib/listing-option-charge-model';
+import { changeListingOptionChargeModel } from '../../data/supabase-option-charge-model';
+import { ChargeModelChangeModal } from '../../components/supplier/listing-creation/ChargeModelChangeModal';
 import { canAddOptionSchedule } from '../../lib/listing-schedule-list';
 import { deriveListingTags } from '../../lib/listing-derived-tags';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
@@ -1918,7 +1929,11 @@ export default function SupplierListingForm({
   const [optionModalEditingId, setOptionModalEditingId] = useState<string | null>(null);
   const [optionModalErrors, setOptionModalErrors] = useState<string[]>([]);
   const [optionSceneIdx, setOptionSceneIdx] = useState(0);
-  const [optionSetupPart, setOptionSetupPart] = useState<0 | 1>(0);
+  const [optionSetupPart, setOptionSetupPart] = useState<0 | 1 | 2>(0);
+  const [pendingChargeModel, setPendingChargeModel] = useState<'per_person' | 'flat_group' | null>(null);
+  const [chargeModelChangeBusy, setChargeModelChangeBusy] = useState(false);
+  const [chargeModelChangeError, setChargeModelChangeError] = useState<string | null>(null);
+  const [chargeModelChangeBlocked, setChargeModelChangeBlocked] = useState(false);
   const [optionMeetingPart, setOptionMeetingPart] = useState<0 | 1 | 2 | 3>(0);
   const [optionPricingPart, setOptionPricingPart] = useState<0 | 1 | 2>(0);
   const [optionSceneDirection, setOptionSceneDirection] = useState<ListingCreationSceneDirection>('forward');
@@ -3593,8 +3608,6 @@ export default function SupplierListingForm({
       if (
         patch.startMode === 'fixed' ||
         patch.startMode === 'flexible' ||
-        patch.chargeModel === 'per_person' ||
-        patch.chargeModel === 'flat_group' ||
         patch.maxSpotsPerSlot !== undefined ||
         patch.minPersons !== undefined ||
         patch.maxPersons !== undefined ||
@@ -3605,6 +3618,76 @@ export default function SupplierListingForm({
     },
     [optionModalDraft, persistOptionDraftToForm]
   );
+
+  const applyChargeModelLocally = useCallback(
+    (nextModel: 'per_person' | 'flat_group', resetSchedules: boolean) => {
+      if (!optionModalDraft) return;
+      const next = resetSchedules
+        ? applyChargeModelChangeToOption(optionModalDraft, nextModel)
+        : normalizeListingBookingOption(
+            {
+              ...(optionModalDraft as unknown as Record<string, unknown>),
+              ...applyChargeModelWithoutReset(optionModalDraft, nextModel),
+            } as Record<string, unknown>,
+            optionModalDraft.id
+          );
+      setOptionModalDraft(next);
+      persistOptionDraftToForm(next);
+    },
+    [optionModalDraft, persistOptionDraftToForm]
+  );
+
+  const requestChargeModelChange = useCallback(
+    (nextModel: 'per_person' | 'flat_group') => {
+      if (!optionModalDraft) return;
+      const current = optionChargeModel(optionModalDraft);
+      if (current === nextModel) return;
+      if (!optionHasSchedulesForChargeModelChange(optionModalDraft) || current == null) {
+        applyChargeModelLocally(nextModel, false);
+        return;
+      }
+      setChargeModelChangeError(null);
+      setChargeModelChangeBlocked(false);
+      setPendingChargeModel(nextModel);
+    },
+    [optionModalDraft, applyChargeModelLocally]
+  );
+
+  const cancelChargeModelChange = useCallback(() => {
+    if (chargeModelChangeBusy) return;
+    setPendingChargeModel(null);
+    setChargeModelChangeError(null);
+    setChargeModelChangeBlocked(false);
+  }, [chargeModelChangeBusy]);
+
+  const confirmChargeModelChange = useCallback(() => {
+    if (!optionModalDraft || !pendingChargeModel) return;
+    const current = optionChargeModel(optionModalDraft);
+    void (async () => {
+      setChargeModelChangeBusy(true);
+      setChargeModelChangeError(null);
+      try {
+        if (editingId) {
+          const result = await changeListingOptionChargeModel({
+            listingId: editingId,
+            optionId: optionModalDraft.id,
+            nextModel: pendingChargeModel,
+            expectedModel: current,
+          });
+          if (!result.ok) {
+            setChargeModelChangeBlocked(result.blocked);
+            setChargeModelChangeError(result.error);
+            return;
+          }
+        }
+        applyChargeModelLocally(pendingChargeModel, true);
+        setPendingChargeModel(null);
+        setChargeModelChangeBlocked(false);
+      } finally {
+        setChargeModelChangeBusy(false);
+      }
+    })();
+  }, [optionModalDraft, pendingChargeModel, editingId, applyChargeModelLocally]);
 
   const saveOptionModal = useCallback(() => {
     if (!optionModalDraft) return;
@@ -3618,7 +3701,7 @@ export default function SupplierListingForm({
       setOptionAttempted(true);
       setOptionModalErrors(errs);
       setOptionLockHint(errs[0] ?? 'Finish the remaining option details before completing.');
-      const firstIncomplete = [0, 1, 2, 3, 4].find(
+      const firstIncomplete = [0, 1, 2, 3].find(
         (idx) => !isTourOptionSceneSatisfied(idx, optionModalDraft, ending)
       );
       if (firstIncomplete != null) {
@@ -3646,7 +3729,6 @@ export default function SupplierListingForm({
       ending,
       setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
       meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
-      pricingPart: optionSceneIdx === 2 ? optionPricingPart : undefined,
     });
     if (!canContinue) {
       setOptionAttempted(true);
@@ -3657,7 +3739,6 @@ export default function SupplierListingForm({
         canContinue: false,
         setupPart: optionSceneIdx === 0 ? optionSetupPart : undefined,
         meetingPart: optionSceneIdx === 1 ? optionMeetingPart : undefined,
-        pricingPart: optionSceneIdx === 2 ? optionPricingPart : undefined,
       });
       setOptionLockHint(hint);
       focusListingField(firstBookingOptionIssueFocusId(optionModalDraft, ending));
@@ -3670,6 +3751,12 @@ export default function SupplierListingForm({
     if (optionSceneIdx === 0 && optionSetupPart === 0) {
       setOptionSetupPart(1);
       writeOptionSetupPart(1);
+      setOptionSceneDirection('forward');
+      return;
+    }
+    if (optionSceneIdx === 0 && optionSetupPart === 1) {
+      setOptionSetupPart(2);
+      writeOptionSetupPart(2);
       setOptionSceneDirection('forward');
       return;
     }
@@ -3687,10 +3774,6 @@ export default function SupplierListingForm({
     if (optionSceneIdx === 1) {
       setOptionMeetingPart(0);
       writeOptionMeetingPart(0);
-    }
-    if (optionSceneIdx === 2) {
-      setOptionPricingPart(0);
-      writeOptionPricingPart(0);
     }
     setOptionSceneIdxPersisted(nextTourOptionScene(optionSceneIdx), 'forward');
   }, [
@@ -3757,7 +3840,12 @@ export default function SupplierListingForm({
       // Go to Setup and keep the reason visible (setOptionSceneIdxPersisted would clear the hint).
       setOptionSceneDirection('back');
       setOptionSceneIdx(0);
-      const startPart = bookingOptionIdentityIssues(optionModalDraft).length > 0 ? 0 : 1;
+      const startPart =
+        bookingOptionIdentityIssues(optionModalDraft).length > 0
+          ? 0
+          : optionModalDraft.startMode !== 'fixed' && optionModalDraft.startMode !== 'flexible'
+            ? 1
+            : 2;
       setOptionSetupPart(startPart);
       writeOptionSetupPart(startPart);
       setOptionLockHint(scheduleBlockedExplanation(prereq));
@@ -3766,7 +3854,7 @@ export default function SupplierListingForm({
         focusListingField(
           startPart === 0
             ? firstBookingOptionIssueFocusId(optionModalDraft, optionEndingState())
-            : optionModalDraft.startMode !== 'fixed' && optionModalDraft.startMode !== 'flexible'
+            : startPart === 1
               ? 'supplier-listing-field-option-start-mode'
               : 'supplier-listing-field-option-charge-model'
         );
@@ -4073,7 +4161,20 @@ export default function SupplierListingForm({
     const draft = scheduleDraft;
     const option = optionModalDraft;
     void (async () => {
-    const ready = { ...draft, status: 'ready' as const };
+    const groupReady =
+      optionChargeModel(option) === 'flat_group'
+        ? {
+            ...draft,
+            minPersons: draft.minPersons >= 1 ? draft.minPersons : 1,
+            maxSpotsPerSlot:
+              typeof draft.maxGroupsPerSlot === 'number' &&
+              draft.maxGroupsPerSlot >= 1 &&
+              draft.maxPersons >= 1
+                ? draft.maxGroupsPerSlot * draft.maxPersons
+                : draft.maxSpotsPerSlot,
+          }
+        : draft;
+    const ready = { ...groupReady, status: 'ready' as const, needsConfiguration: undefined };
     const gate = scheduleCanSaveReady(ready, option);
     if (!gate.ok) {
       setScheduleAttempted(true);
@@ -6555,6 +6656,10 @@ export default function SupplierListingForm({
                 optionSetupPart === 1 &&
                 optionModalDraft.startMode !== 'fixed' &&
                 optionModalDraft.startMode !== 'flexible') ||
+              (optionSceneIdx === 0 &&
+                optionSetupPart === 2 &&
+                optionModalDraft.chargeModel !== 'per_person' &&
+                optionModalDraft.chargeModel !== 'flat_group') ||
               (optionSceneIdx === 1 &&
                 optionMeetingPart === 1 &&
                 optionModalDraft.fulfillment === 'pickup' &&
@@ -6569,7 +6674,6 @@ export default function SupplierListingForm({
                   sceneIndex: 2,
                   option: optionModalDraft,
                   ending: optionEnding,
-                  pricingPart: optionPricingPart,
                 })) ||
               (optionSceneIdx === TOUR_OPTION_SCENE_COUNT - 1 &&
                 !canContinueTourOptionScene({
@@ -6603,8 +6707,16 @@ export default function SupplierListingForm({
             }}
             onBackToOptions={saveOptionAsDraft}
             onPreviousScene={
-              optionSceneIdx > 0 || optionSetupPart === 1 || optionMeetingPart > 0 || optionPricingPart > 0
+              optionSceneIdx > 0 || optionSetupPart > 0 || optionMeetingPart > 0
                 ? () => {
+                    if (optionSceneIdx === 0 && optionSetupPart === 2) {
+                      setOptionSetupPart(1);
+                      writeOptionSetupPart(1);
+                      setOptionSceneDirection('back');
+                      setOptionAttempted(false);
+                      setOptionLockHint(null);
+                      return;
+                    }
                     if (optionSceneIdx === 0 && optionSetupPart === 1) {
                       setOptionSetupPart(0);
                       writeOptionSetupPart(0);
@@ -6622,27 +6734,14 @@ export default function SupplierListingForm({
                       setOptionLockHint(null);
                       return;
                     }
-                    if (optionSceneIdx === 2 && optionPricingPart > 0) {
-                      const previousPart = (optionPricingPart - 1) as 0 | 1;
-                      setOptionPricingPart(previousPart);
-                      writeOptionPricingPart(previousPart);
-                      setOptionSceneDirection('back');
-                      setOptionAttempted(false);
-                      setOptionLockHint(null);
-                      return;
-                    }
                     if (optionSceneIdx === 1) {
-                      setOptionSetupPart(1);
-                      writeOptionSetupPart(1);
+                      setOptionSetupPart(2);
+                      writeOptionSetupPart(2);
                     }
                     if (optionSceneIdx === 2 && optionModalDraft) {
                       const lastPart = lastTourOptionMeetingPart(optionModalDraft);
                       setOptionMeetingPart(lastPart);
                       writeOptionMeetingPart(lastPart);
-                    }
-                    if (optionSceneIdx === 3) {
-                      setOptionPricingPart(0);
-                      writeOptionPricingPart(0);
                     }
                     setOptionSceneIdxPersisted(previousTourOptionScene(optionSceneIdx), 'back');
                   }
@@ -6693,6 +6792,7 @@ export default function SupplierListingForm({
                 })
               }
               onChange={patchOptionDraft}
+              onChargeModelRequest={requestChargeModelChange}
               formatAmount={(n) => formatMoney(n, listingCurrency)}
               priceSummary={summarizeOptionPricing(optionModalDraft, (n) =>
                 formatMoney(n, listingCurrency)
@@ -6759,6 +6859,49 @@ export default function SupplierListingForm({
               }}
             />
           </TourOptionWorkspace>
+        ) : null}
+        {pendingChargeModel && optionModalDraft ? (
+          <ChargeModelChangeModal
+            open
+            title={
+              chargeModelChangeBlocked
+                ? 'Pricing model cannot change'
+                : chargeModelChangeConfirmCopy({
+                    from: optionChargeModel(optionModalDraft) ?? 'per_person',
+                    to: pendingChargeModel,
+                    scheduleCount: optionModalDraft.schedules?.length ?? 0,
+                  }).title
+            }
+            description={
+              chargeModelChangeBlocked
+                ? CHARGE_MODEL_CHANGE_BLOCKED_COPY
+                : chargeModelChangeConfirmCopy({
+                    from: optionChargeModel(optionModalDraft) ?? 'per_person',
+                    to: pendingChargeModel,
+                    scheduleCount: optionModalDraft.schedules?.length ?? 0,
+                  }).description
+            }
+            confirmLabel="Change pricing model"
+            busy={chargeModelChangeBusy}
+            error={chargeModelChangeBlocked ? null : chargeModelChangeError}
+            blocked={chargeModelChangeBlocked}
+            onCancel={cancelChargeModelChange}
+            onConfirm={confirmChargeModelChange}
+            onDuplicate={() => {
+              const source = optionModalDraft;
+              const nextModel = pendingChargeModel;
+              persistOptionDraftToForm(source);
+              cancelChargeModelChange();
+              if (!nextModel) return;
+              setForm((f) => ({
+                ...f,
+                bookingOptions: [
+                  ...f.bookingOptions,
+                  duplicateOptionForAlternateChargeModel(source, newBookingOptionId(), nextModel),
+                ],
+              }));
+            }}
+          />
         ) : null}
         {scheduleDraft && optionModalDraft ? (
           <>

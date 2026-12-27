@@ -5,7 +5,7 @@
  * Params: `option` = option id | `new`, `optionScene` = 0–3 scene index.
  */
 
-import { clampTourOptionSceneIndex } from './listing-option-progression';
+import { clampTourOptionSceneIndex, remapTourOptionSceneIndex } from './listing-option-progression';
 
 export const OPTION_EDITOR_URL_PARAM = 'option';
 export const OPTION_EDITOR_SCENE_PARAM = 'optionScene';
@@ -18,14 +18,16 @@ export type OptionEditorUrlState = {
 
 const OPTION_SETUP_PART_KEY = 'traverion-option-setup-part-v1';
 
-export function readOptionSetupPart(): 0 | 1 {
+export function readOptionSetupPart(): 0 | 1 | 2 {
   if (typeof window === 'undefined') return 0;
-  return window.sessionStorage.getItem(OPTION_SETUP_PART_KEY) === '1' ? 1 : 0;
+  const raw = window.sessionStorage.getItem(OPTION_SETUP_PART_KEY);
+  if (raw === '1' || raw === '2') return Number(raw) as 1 | 2;
+  return 0;
 }
 
-export function writeOptionSetupPart(part: 0 | 1): void {
+export function writeOptionSetupPart(part: 0 | 1 | 2): void {
   if (typeof window === 'undefined') return;
-  window.sessionStorage.setItem(OPTION_SETUP_PART_KEY, part === 1 ? '1' : '0');
+  window.sessionStorage.setItem(OPTION_SETUP_PART_KEY, String(part));
 }
 
 export function clearOptionSetupPart(): void {
@@ -75,9 +77,8 @@ export function readOptionEditorUrl(
   const optionId = params.get(OPTION_EDITOR_URL_PARAM)?.trim() ?? '';
   if (!optionId) return null;
   const rawScene = params.get(OPTION_EDITOR_SCENE_PARAM);
-  const sceneIndex = clampTourOptionSceneIndex(
-    rawScene != null && rawScene !== '' ? Number(rawScene) : 0
-  );
+  const parsed = rawScene != null && rawScene !== '' ? Number(rawScene) : 0;
+  const sceneIndex = remapTourOptionSceneIndex(parsed, parsed >= 4);
   return { optionId, sceneIndex };
 }
 

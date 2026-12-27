@@ -735,21 +735,25 @@ function ScheduleReview({
             charge === 'flat_group' ? 'sm:grid-cols-4' : 'sm:grid-cols-3'
           }`}
         >
+          {charge === 'flat_group' ? null : (
+            <CapacityMetric
+              label="Total guest capacity per departure"
+              value={schedule.maxSpotsPerSlot >= 1 ? `${schedule.maxSpotsPerSlot}` : 'Not set'}
+            />
+          )}
+          {charge === 'flat_group' ? null : (
+            <CapacityMetric
+              label="Minimum guests per booking"
+              value={schedule.minPersons >= 1 ? `${schedule.minPersons}` : 'Not set'}
+            />
+          )}
           <CapacityMetric
-            label="Seats per departure"
-            value={schedule.maxSpotsPerSlot >= 1 ? `${schedule.maxSpotsPerSlot}` : 'Not set'}
-          />
-          <CapacityMetric
-            label="Min guests per booking"
-            value={schedule.minPersons >= 1 ? `${schedule.minPersons}` : 'Not set'}
-          />
-          <CapacityMetric
-            label="Max guests per booking"
+            label={charge === 'flat_group' ? 'Maximum guests per group' : 'Maximum guests per booking'}
             value={schedule.maxPersons >= 1 ? `${schedule.maxPersons}` : 'Not set'}
           />
           {charge === 'flat_group' ? (
             <CapacityMetric
-              label="Maximum groups"
+              label="Groups available per departure"
               value={
                 typeof schedule.maxGroupsPerSlot === 'number' && schedule.maxGroupsPerSlot >= 1
                   ? `${schedule.maxGroupsPerSlot}`

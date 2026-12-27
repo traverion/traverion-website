@@ -152,7 +152,7 @@ describe('schedule list display', () => {
         schedule({ minPersons: 1, maxPersons: 8, maxSpotsPerSlot: 16, maxGroupsPerSlot: 2 }),
         option({ chargeModel: 'flat_group', isPrivate: true, privatePricing: 'flat_group' })
       )
-    ).toBe('16 seats per departure · 1–8 guests per group · 2 groups');
+    ).toBe('Up to 8 guests per group · 2 groups per departure');
 
     expect(
       formatScheduleListCapacity(

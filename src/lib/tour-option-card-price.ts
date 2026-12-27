@@ -17,7 +17,6 @@ import {
   emptyMixSelection,
   optionUsesAgePricing,
   optionUsesFlatGroupPrice,
-  optionUsesPrivateFlatPrice,
   remapMixToOption,
   totalGuestsFromMix,
   type ParticipantMixSelection,
@@ -46,6 +45,7 @@ function captionForQuote(quote: BookingQuoteOk): string {
   const lines = (quote.lineItems ?? []).filter((line) => line.quantity > 0);
   const several = quote.guests > 1 || lines.length > 1;
   if (several) return 'Total for this selection';
+  if (lines[0]?.label === 'Group price') return 'Per group';
   if (lines[0]?.label) return `Per ${lines[0].label.toLowerCase()}`;
   return 'Per person';
 }
@@ -163,7 +163,10 @@ export function optionCardPriceForSelection(input: {
           originalTotal: offer.originalPrice,
           discountLabel: offer.label,
           currency,
-          caption: 'For your group',
+          caption:
+          opt.maxPersons >= 1
+            ? `Per group, up to ${opt.maxPersons} guests`
+            : 'Per group',
           guests: guestsForQuote,
         };
       }

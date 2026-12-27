@@ -731,26 +731,37 @@ describe('option capacity vs group size', () => {
     expect(oversizedParty.some((m) => /cannot exceed seats per departure/i.test(m))).toBe(true);
   });
 
-  it('rejects whole-group schedules when groups × max size exceeds slot capacity', () => {
+  it('accepts whole-group schedules from group count and max group size', () => {
     const issues = scheduleCapacityIssues(
       season({
         id: 'sch-groups',
         name: 'Summer',
         availabilityDateFrom: '2026-06-01',
         minPersons: 1,
-        maxPersons: 9,
+        maxPersons: 8,
         maxSpotsPerSlot: 16,
         maxGroupsPerSlot: 2,
       }),
       { spotsCeiling: 16, guestsCeiling: 16, requireGroups: true }
     );
-    expect(issues.some((m) => /at most 1 group/i.test(m))).toBe(true);
+    expect(issues).toEqual([]);
     expect(
       scheduleCapacityValid(
         {
           minPersons: 1,
           maxPersons: 8,
           maxSpotsPerSlot: 16,
+          maxGroupsPerSlot: 2,
+        },
+        { requireGroups: true }
+      )
+    ).toBe(true);
+    expect(
+      scheduleCapacityValid(
+        {
+          minPersons: 1,
+          maxPersons: 8,
+          maxSpotsPerSlot: 0,
           maxGroupsPerSlot: 2,
         },
         { requireGroups: true }

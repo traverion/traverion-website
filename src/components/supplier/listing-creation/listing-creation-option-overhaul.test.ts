@@ -71,9 +71,9 @@ describe('tour option creation overhaul (source contracts)', () => {
     expect(schedule).toContain('Operating days and times');
     expect(schedule).toContain('formatScheduleReviewDates');
     expect(schedule).toContain('Time zone');
-    expect(schedule).toContain('Seats per departure');
-    expect(schedule).toContain('Min guests per booking');
-    expect(schedule).toContain('Max guests per booking');
+    expect(schedule).toContain('Total guest capacity per departure');
+    expect(schedule).toContain('Minimum guests per booking');
+    expect(schedule).toContain('Maximum guests per booking');
     expect(schedule).toContain('previewSupplierEarningsAtCommission');
     expect(schedule).toContain('commissionBps');
     expect(schedule).toContain('Must be accompanied by an adult');
@@ -83,12 +83,14 @@ describe('tour option creation overhaul (source contracts)', () => {
     expect(wizard).toContain("question: 'Review your schedule'");
   });
 
-  it('option scenes are setup → meeting → pricing → availability', () => {
+  it('option scenes are setup → meeting → schedules → booking settings', () => {
     const progression = readFileSync(resolve(__dirname, '../../../lib/listing-option-progression.ts'), 'utf8');
     expect(progression).toMatch(/id: 'setup'/);
     expect(progression).toMatch(/id: 'meeting'/);
-    expect(progression).toMatch(/id: 'pricing'/);
-    expect(progression).toMatch(/id: 'availability'/);
+    expect(progression).toMatch(/id: 'schedules'/);
+    expect(progression).toMatch(/id: 'booking_settings'/);
+    expect(progression).not.toMatch(/id: 'pricing'/);
+    expect(progression).not.toMatch(/id: 'availability'/);
     expect(progression).not.toMatch(/availability_pricing/);
     expect(progression).not.toMatch(/id: 'review'/);
   });
@@ -140,10 +142,10 @@ describe('tour option creation overhaul (source contracts)', () => {
     expect(editor).toContain('pricingScreen === 0');
     expect(editor).toContain('Each traveler pays an individual price.');
     expect(editor).toContain('One price covers the entire group.');
-    expect(editor).toContain('Min guests per booking');
-    expect(editor).toContain('Max guests per booking');
-    expect(editor).toContain('Seats per departure');
-    expect(editor).toContain('Groups per start time');
+    expect(editor).toContain('Minimum guests per booking');
+    expect(editor).toContain('Maximum guests per booking');
+    expect(editor).toContain('Total guest capacity per departure');
+    expect(editor).toContain('Number of groups available per departure');
     expect(editor).not.toContain('From Pricing');
     expect(editor).toContain('The group price covers up to');
     expect(editor).toContain('schedule_pricing');
@@ -230,7 +232,7 @@ describe('tour option creation overhaul (source contracts)', () => {
     expect(card).toContain('onClick={onPrimary}');
   });
 
-  it('keeps five option scenes with Booking settings separated from Availability', () => {
+  it('keeps four option scenes with Booking settings separated from Schedules', () => {
     const progression = readFileSync(
       resolve(__dirname, '../../../lib/listing-option-progression.ts'),
       'utf8'
@@ -240,7 +242,7 @@ describe('tour option creation overhaul (source contracts)', () => {
     expect(progression).toContain("question: 'What are you offering?'");
     expect(progression).toContain("question: 'When can guests book?'");
     expect(progression).toContain("question: 'Booking settings'");
-    expect(guided).toContain("scene.id === 'availability'");
+    expect(guided).toContain("scene.id === 'schedules'");
     expect(guided).toContain("scene.id === 'booking_settings'");
     expect(guided).toContain('activeSection="booking_window"');
     expect(guided).not.toContain('option-booking-settings-heading');
@@ -251,12 +253,12 @@ describe('tour option creation overhaul (source contracts)', () => {
     const guided = read('TourOptionGuidedScenes.tsx');
     expect(editor).toContain('flat={guided}');
     expect(editor).toMatch(/if \(flat\) \{\s*return <div className="space-y-5">\{children\}<\/div>;/);
-    expect(guided).toContain("pricing: ''");
     expect(guided).not.toContain('How many guests can book together?');
     expect(guided).not.toContain('How many guests can join each departure?');
     expect(guided).toContain('pricingPart');
+    expect(guided).toContain('How will guests be charged?');
     const progression = readFileSync(resolve(__dirname, '../../../lib/listing-option-progression.ts'), 'utf8');
-    expect(progression).toContain("question: 'How will guests be charged?'");
+    expect(progression).toContain("id: 'schedules'");
     expect(guided).toContain('density="compact"');
     expect(guided).toContain('hideProgress');
     expect(guided).toContain('TourOptionScheduleList');

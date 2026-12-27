@@ -69,7 +69,7 @@ function pricingText(
   }
   const wholeGroup = isWholeGroupPricing(option);
   // Charge model lives on the option; amounts live on schedules. Do not mark pricing
-  // incomplete merely because a schedule is still missing — Availability owns that gap.
+  // incomplete merely because a schedule is still missing — Schedules owns that gap.
   if (ready.length === 0) {
     return { ok: true, text: wholeGroup ? 'Whole group' : 'Per person' };
   }
@@ -138,7 +138,7 @@ export function tourOptionCardModel(
     duration,
     { id: 'meeting', label: 'Meeting', ...meeting },
     { id: 'pricing', label: 'Pricing', ...pricing },
-    { id: 'availability', label: 'Availability', ...availability },
+    { id: 'availability', label: 'Schedules', ...availability },
   ];
 
   const missingLabels: string[] = [];
@@ -170,16 +170,16 @@ export function tourOptionCardModel(
     cta = {
       kind: 'continue_setup',
       label: 'Continue setup',
-      sceneIndex: 2,
-      reason: pricingIssues[0] ?? 'Finish pricing.',
+      sceneIndex: 0,
+      reason: pricingIssues[0] ?? 'Choose how guests will be charged.',
     };
   } else if (ready.length === 0) {
-    const draft = all.find((s) => s.status === 'draft') ?? all[0];
+    const draft = all.find((s) => s.status === 'draft' || s.needsConfiguration) ?? all[0];
     if (draft && all.length > 0) {
       cta = {
         kind: 'finish_schedule',
         label: 'Finish schedule',
-        sceneIndex: 3,
+        sceneIndex: 2,
         reason: 'A draft schedule is not bookable until its dates, days, price and capacity are complete.',
         scheduleId: draft.id,
       };
@@ -187,7 +187,7 @@ export function tourOptionCardModel(
       cta = {
         kind: 'add_schedule',
         label: 'Add schedule',
-        sceneIndex: 3,
+        sceneIndex: 2,
         reason: 'Travelers can only book dates that come from a ready schedule.',
       };
     }
@@ -195,7 +195,7 @@ export function tourOptionCardModel(
     cta = {
       kind: 'manage_schedules',
       label: 'Schedules',
-      sceneIndex: 3,
+      sceneIndex: 2,
       reason: 'Edit schedules for this option.',
     };
   }
@@ -206,7 +206,7 @@ export function tourOptionCardModel(
   else if (cta.kind === 'finish_schedule') statusLabel = 'Schedule incomplete';
   else if (cta.kind === 'continue_setup') {
     if (cta.sceneIndex === 1) statusLabel = 'Meeting required';
-    else if (cta.sceneIndex === 2) statusLabel = 'Pricing required';
+    else if (cta.sceneIndex === 0 && /charg/i.test(cta.reason)) statusLabel = 'Pricing required';
     else statusLabel = 'Setup required';
   } else if (cta.kind === 'manage_schedules') {
     statusLabel = 'Configured';
@@ -227,5 +227,5 @@ export function tourOptionCardModel(
 /** Why Add schedule is blocked, written for the supplier (not a validation code). */
 export function scheduleBlockedExplanation(prereqIssues: string[]): string | null {
   if (prereqIssues.length === 0) return null;
-  return `Schedules depend on Pricing (per person or per group) and Setup (fixed start time or flexible hours). ${prereqIssues.join(' ')}`;
+  return `Finish Setup first, including start time and how guests are charged. ${prereqIssues.join(' ')}`;
 }

@@ -12,6 +12,7 @@ import { resolveDepartureTimezone } from '../_shared/tour-departure-cutoff.ts';
 import {
   checkoutHoldExpiresAtUnix,
   tourCheckoutOccupiedGuests,
+  tourCheckoutOccupiedGroups,
   inventoryStartTimeHmFromBooking,
   type TourCheckoutOccupancyRow,
 } from '../_shared/booking-hold.ts';
@@ -1588,6 +1589,46 @@ serve(async (req) => {
           },
           409
         );
+      }
+      const optionIdForGroups = String(quote.optionId ?? storedOptionId ?? '');
+      const extrasForGroups =
+        listingRow.listing_extras && typeof listingRow.listing_extras === 'object'
+          ? (listingRow.listing_extras as { bookingOptions?: Array<Record<string, unknown>> })
+          : null;
+      const optionForGroups = extrasForGroups?.bookingOptions?.find(
+        (row) => String(row.id ?? '') === optionIdForGroups
+      );
+      const groupPriced =
+        optionForGroups?.chargeModel === 'flat_group' ||
+        (optionForGroups?.isPrivate === true && optionForGroups?.privatePricing === 'flat_group');
+      const schedulesForGroups = Array.isArray(optionForGroups?.schedules)
+        ? (optionForGroups?.schedules as Array<Record<string, unknown>>)
+        : [];
+      const matchingSchedule = schedulesForGroups.find(
+        (sch) => sch.status === 'ready' && sch.needsConfiguration !== true
+      );
+      const maxGroupsRaw =
+        (typeof matchingSchedule?.maxGroupsPerSlot === 'number' && matchingSchedule.maxGroupsPerSlot >= 1
+          ? matchingSchedule.maxGroupsPerSlot
+          : null) ??
+        (typeof optionForGroups?.maxGroupsPerSlot === 'number' && optionForGroups.maxGroupsPerSlot >= 1
+          ? optionForGroups.maxGroupsPerSlot
+          : null);
+      if (groupPriced && typeof maxGroupsRaw === 'number' && maxGroupsRaw >= 1) {
+        const occupiedGroups = tourCheckoutOccupiedGroups(
+          tourRows ?? [],
+          bookingDate,
+          targetBookingId || ownAttemptBookingId,
+          Date.now(),
+          slotScoped ? startTime : null,
+          optionIdForGroups
+        );
+        if (occupiedGroups >= maxGroupsRaw) {
+          return json(
+            { success: false, error: 'Not enough capacity left for this departure.' },
+            409
+          );
+        }
       }
       if (!targetBookingId && startTime) {
         const optionId = String(quote.optionId ?? storedOptionId ?? '');

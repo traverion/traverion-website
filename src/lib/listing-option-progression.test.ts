@@ -77,12 +77,11 @@ const ready = option({
 });
 
 describe('tour option scenes', () => {
-  it('uses five supplier-facing steps including booking settings', () => {
+  it('uses four supplier-facing steps including schedules and booking settings', () => {
     expect(TOUR_OPTION_SCENES.map((s) => s.id)).toEqual([
       'setup',
       'meeting',
-      'pricing',
-      'availability',
+      'schedules',
       'booking_settings',
     ]);
   });
@@ -98,12 +97,13 @@ describe('new option forward gating', () => {
     );
   });
 
-  it('unlocks Meeting after Setup fields are valid (charge model not required yet)', () => {
+  it('unlocks Meeting after Setup fields and the pricing model are valid', () => {
     const setupDone = option({
       name: 'Hotel pickup',
       duration: '6 hours',
       optionInfo: 'Pickup included',
       startMode: 'fixed',
+      chargeModel: 'per_person',
       schedules: [],
     });
     expect(bookingOptionSetupIssues(setupDone)).toEqual([]);
@@ -167,96 +167,36 @@ describe('new option forward gating', () => {
     ).toMatch(/fixed start time or flexible/i);
   });
 
-  it('requires Pricing (charge model) before Availability', () => {
-    const untilMeeting = option({
+  it('requires the pricing model in Setup before Meeting', () => {
+    const untilCharge = option({
       name: 'Hotel pickup',
       duration: '6 hours',
       optionInfo: 'Pickup included',
-      pickupPlace: 'Rovaniemi city hotels',
-      pickupPlaceId: 'place-rovaniemi',
-      pickupCenterLat: 66.5,
-      pickupCenterLng: 25.7,
-      pickupRadiusKm: 15,
-      fulfillment: 'pickup',
-      travelerStartInstructions: 'Wait outside the hotel lobby 10 minutes early.',
-  transportMode: 'minivan',
       startMode: 'fixed',
       schedules: [],
     });
-    expect(isTourOptionSceneSatisfied(1, untilMeeting)).toBe(true);
-    expect(isTourOptionSceneSatisfied(2, untilMeeting)).toBe(false);
-    expect(bookingOptionPricingSceneIssues(untilMeeting)[0]).toMatch(/charge/i);
-    expect(canVisitTourOptionScene({ targetIndex: 3, isNewOption: true, option: untilMeeting })).toBe(
-      false
-    );
-  });
-
-  it('lets schedule-based Pricing continue after a charge method is chosen', () => {
-    const noCapacity = option({
-      name: 'Hotel pickup',
-      duration: '6 hours',
-      optionInfo: 'Pickup included',
-      pickupPlace: 'Rovaniemi city hotels',
-      pickupPlaceId: 'place-rovaniemi',
-      pickupCenterLat: 66.5,
-      pickupCenterLng: 25.7,
-      pickupRadiusKm: 15,
-      fulfillment: 'pickup',
-      travelerStartInstructions: 'Wait outside the hotel lobby 10 minutes early.',
-  transportMode: 'minivan',
-      startMode: 'fixed',
-      chargeModel: 'per_person',
-      maxSpotsPerSlot: 0,
-      schedules: [],
-    });
-    expect(isTourOptionSceneSatisfied(2, noCapacity)).toBe(true);
-    expect(bookingOptionPricingSceneIssues(noCapacity)).toEqual([]);
-  });
-
-  it('keeps option Pricing on the charge-method screen only', () => {
-    const untilMeeting = option({
-      name: 'Hotel pickup',
-      duration: '6 hours',
-      optionInfo: 'Pickup included',
-      pickupPlace: 'Rovaniemi city hotels',
-      pickupPlaceId: 'place-rovaniemi',
-      pickupCenterLat: 66.5,
-      pickupCenterLng: 25.7,
-      pickupRadiusKm: 15,
-      fulfillment: 'pickup',
-      travelerStartInstructions: 'Wait outside the hotel lobby 10 minutes early.',
-      transportMode: 'minivan',
-      startMode: 'fixed',
-      schedules: [],
-    });
-    expect(canContinueTourOptionScene({ sceneIndex: 2, option: untilMeeting, pricingPart: 0 })).toBe(
+    expect(isTourOptionSceneSatisfied(0, untilCharge)).toBe(false);
+    expect(bookingOptionPricingSceneIssues(untilCharge)[0]).toMatch(/charge/i);
+    expect(canVisitTourOptionScene({ targetIndex: 1, isNewOption: true, option: untilCharge })).toBe(
       false
     );
     expect(
-      tourOptionSceneContinueHint({
-        sceneIndex: 2,
-        option: untilMeeting,
-        canContinue: false,
-        pricingPart: 0,
-      })
-    ).toMatch(/charged/i);
+      canContinueTourOptionScene({ sceneIndex: 0, option: untilCharge, setupPart: 2 })
+    ).toBe(false);
+  });
 
+  it('lets Setup continue after a charge method is chosen', () => {
     const charged = option({
-      ...untilMeeting,
+      name: 'Hotel pickup',
+      duration: '6 hours',
+      optionInfo: 'Pickup included',
+      startMode: 'fixed',
       chargeModel: 'per_person',
-      minPersons: 1,
-      maxPersons: 8,
-      maxSpotsPerSlot: 12,
+      schedules: [],
     });
-    expect(canContinueTourOptionScene({ sceneIndex: 2, option: charged, pricingPart: 0 })).toBe(true);
-    expect(isTourOptionSceneSatisfied(2, charged)).toBe(true);
-
-    const group = option({
-      ...untilMeeting,
-      chargeModel: 'flat_group',
-    });
-    expect(canContinueTourOptionScene({ sceneIndex: 2, option: group, pricingPart: 0 })).toBe(true);
-    expect(isTourOptionSceneSatisfied(2, group)).toBe(true);
+    expect(canContinueTourOptionScene({ sceneIndex: 0, option: charged, setupPart: 2 })).toBe(true);
+    expect(isTourOptionSceneSatisfied(0, charged)).toBe(true);
+    expect(bookingOptionPricingSceneIssues(charged)).toEqual([]);
   });
 
   it('does not mark Meeting & Pickups complete without a meeting choice', () => {
@@ -270,7 +210,7 @@ describe('new option forward gating', () => {
       schedules: [],
     });
     expect(isTourOptionSceneSatisfied(1, missingChoice)).toBe(false);
-    expect(isTourOptionSceneSatisfied(4, missingChoice)).toBe(false);
+    expect(isTourOptionSceneSatisfied(3, missingChoice)).toBe(false);
   });
 
   it('blocks Finish when Meeting & Pickups is incomplete', () => {
@@ -285,19 +225,19 @@ describe('new option forward gating', () => {
       schedules: [readySchedule],
     });
     expect(isTourOptionSceneSatisfied(1, incompleteMeeting)).toBe(false);
-    expect(canContinueTourOptionScene({ sceneIndex: 4, option: incompleteMeeting })).toBe(false);
-    expect(isTourOptionSceneSatisfied(4, incompleteMeeting)).toBe(false);
-    expect(isTourOptionSceneSatisfied(4, ready)).toBe(true);
+    expect(canContinueTourOptionScene({ sceneIndex: 3, option: incompleteMeeting })).toBe(false);
+    expect(isTourOptionSceneSatisfied(3, incompleteMeeting)).toBe(false);
+    expect(isTourOptionSceneSatisfied(3, ready)).toBe(true);
     expect(
       tourOptionSceneContinueHint({
-        sceneIndex: 4,
+        sceneIndex: 3,
         option: incompleteMeeting,
         canContinue: false,
       })
     ).toMatch(/pickup|meet/i);
   });
 
-  it('requires a ready schedule on Availability before Finish', () => {
+  it('requires a ready schedule on Schedules before Finish', () => {
     const untilPricing = option({
       name: 'Hotel pickup',
       duration: '6 hours',
@@ -315,13 +255,13 @@ describe('new option forward gating', () => {
       maxSpotsPerSlot: 12,
       schedules: [],
     });
-    expect(isTourOptionSceneSatisfied(2, untilPricing)).toBe(true);
-    expect(isTourOptionSceneSatisfied(3, untilPricing)).toBe(false);
+    expect(isTourOptionSceneSatisfied(1, untilPricing)).toBe(true);
+    expect(isTourOptionSceneSatisfied(2, untilPricing)).toBe(false);
     expect(
       tourOptionSceneContinueHint({
-        sceneIndex: 3,
+        sceneIndex: 2,
         option: untilPricing,
-        canContinue: canContinueTourOptionScene({ sceneIndex: 3, option: untilPricing }),
+        canContinue: canContinueTourOptionScene({ sceneIndex: 2, option: untilPricing }),
       })
     ).toMatch(/schedule/i);
   });
@@ -334,7 +274,6 @@ describe('new option forward gating', () => {
     const items = tourOptionContextNavItems(0, { isNewOption: true, option: option({ schedules: [] }) });
     expect(items.map((item) => item.state)).toEqual([
       'current',
-      'locked',
       'locked',
       'locked',
       'locked',
@@ -404,8 +343,8 @@ describe('validation copy', () => {
 
   it('treats a fully specified schedule-based option as valid', () => {
     expect(getBookingOptionValidationMessages(ready)).toEqual([]);
+    expect(isTourOptionSceneSatisfied(2, ready)).toBe(true);
     expect(isTourOptionSceneSatisfied(3, ready)).toBe(true);
-    expect(isTourOptionSceneSatisfied(4, ready)).toBe(true);
   });
 
   it('blocks Finish when the late booking cutoff is tighter than the standard cutoff', () => {
@@ -415,8 +354,8 @@ describe('validation copy', () => {
       lastMinuteBookings: true,
       lastMinuteCutoffHours: 1,
     });
-    expect(isTourOptionSceneSatisfied(4, tightLate)).toBe(false);
-    expect(canContinueTourOptionScene({ sceneIndex: 4, option: tightLate })).toBe(false);
+    expect(isTourOptionSceneSatisfied(3, tightLate)).toBe(false);
+    expect(canContinueTourOptionScene({ sceneIndex: 3, option: tightLate })).toBe(false);
     expect(getBookingOptionValidationMessages(tightLate)[0]).toMatch(/late booking cutoff/i);
   });
 

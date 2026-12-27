@@ -82,7 +82,7 @@ export function TourOptionScheduleList({
 
       {!prereqOk ? (
         <div className="rounded-lg border border-amber-200/70 bg-amber-50/50 px-3 py-2 text-[12px] text-amber-950">
-          <p className="font-medium">Finish Setup and Pricing to add schedules</p>
+          <p className="font-medium">Finish Setup to add schedules</p>
           <ul className="mt-1 list-disc space-y-0.5 pl-4">
             {prereq.map((line) => (
               <li key={line}>{line}</li>
@@ -103,7 +103,7 @@ export function TourOptionScheduleList({
           <p className="max-w-md text-[13px] leading-relaxed text-ink-muted">
             {prereqOk
               ? 'Add dates, departure times, booking size, and price for each season or period.'
-              : 'Complete Setup and Pricing first.'}
+              : 'Complete Setup first.'}
           </p>
           <button
             type="button"
@@ -223,7 +223,7 @@ export function TourOptionScheduleList({
                             className="lux-flat inline-flex min-h-8 items-center justify-center gap-1 rounded-md px-2 text-[12px] font-medium text-ink-muted hover:bg-black/[0.04] hover:text-ink"
                           >
                             <Pencil className="h-3.5 w-3.5" aria-hidden />
-                            Edit
+                            {s.needsConfiguration ? 'Edit schedule' : 'Edit'}
                           </button>
                           <button
                             type="button"

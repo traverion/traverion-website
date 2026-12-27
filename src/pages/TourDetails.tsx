@@ -2071,7 +2071,12 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                       const bookingOptions = materializedBookingOptions(extras.bookingOptions);
                       const ageOption = bookingOptions.find((option) => optionUsesAgePricing(option)) ?? null;
                       const ageCategories = ageOption ? activePriceCategories(ageOption) : [];
-                      const headlineUnit = ageCategories.some((category) => category.kind === 'adult')
+                      const groupHeadline =
+                        bookingOptions.length > 0 &&
+                        bookingOptions.every((option) => optionUsesFlatGroupPrice(option));
+                      const headlineUnit = groupHeadline
+                        ? 'per group'
+                        : ageCategories.some((category) => category.kind === 'adult')
                         ? 'per adult'
                         : qualifier && !/^(person|guest)$/i.test(qualifier)
                           ? `per ${qualifier}`
@@ -2788,8 +2793,16 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                       : dateLabel
                         ? `${dateLabel} · ${guestsLine}`
                         : listingShowsFreeCancellation(tour)
-                          ? `Free cancellation · ${qualifier ? `per ${qualifier}` : 'per person'}`
-                          : qualifier
+                          ? `Free cancellation · ${
+                              usesPrivateFlat
+                                ? 'per group'
+                                : qualifier
+                                  ? `per ${qualifier}`
+                                  : 'per person'
+                            }`
+                          : usesPrivateFlat
+                            ? 'From · per group'
+                            : qualifier
                             ? `From · per ${qualifier}`
                             : 'From · per person';
                   return (

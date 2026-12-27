@@ -90,7 +90,28 @@ export type PricedBookingShape = Pick<
   | 'privatePricing'
   | 'privateGroupPriceUsd'
   | 'chargeModel'
+  | 'maxPersons'
 >;
+
+export function optionUsesGroupCharge(option: PricedBookingShape): boolean {
+  return option.chargeModel === 'flat_group' || Boolean(option.isPrivate && option.privatePricing === 'flat_group');
+}
+
+/** Traveler-facing unit label: "€149 per person" or "€899 per group, up to 8 guests". */
+export function travelerChargePriceLabel(
+  option: PricedBookingShape,
+  formatAmount: (n: number) => string
+): string {
+  const amount = optionHeadlineUnitPrice(option);
+  if (!(amount > 0)) return 'Price not set';
+  if (optionUsesGroupCharge(option)) {
+    const max = typeof option.maxPersons === 'number' && option.maxPersons >= 1 ? option.maxPersons : null;
+    return max
+      ? `${formatAmount(amount)} per group, up to ${max} guest${max === 1 ? '' : 's'}`
+      : `${formatAmount(amount)} per group`;
+  }
+  return `${formatAmount(amount)} per person`;
+}
 
 export function activePriceCategories(option: PricedBookingShape): ListingPriceCategory[] {
   if (option.pricingMode !== 'age_dependent') return [];
@@ -180,10 +201,9 @@ export function travelerOptionPriceFacts(
   option: PricedBookingShape,
   formatAmount: (n: number) => string
 ): { lead: string; facts: TravelerPriceFact[] } {
-  if (option.isPrivate && option.privatePricing === 'flat_group') {
-    const flat = option.privateGroupPriceUsd ?? option.priceUsd;
+  if (optionUsesGroupCharge(option)) {
     return {
-      lead: flat > 0 ? `${formatAmount(flat)} for your group` : 'Price not set',
+      lead: travelerChargePriceLabel(option, formatAmount),
       facts: [],
     };
   }
@@ -216,9 +236,9 @@ export function summarizeOptionPricing(
   option: PricedBookingShape,
   formatAmount: (n: number) => string
 ): string {
-  if (option.isPrivate && option.privatePricing === 'flat_group') {
+  if (optionUsesGroupCharge(option)) {
     const flat = option.privateGroupPriceUsd ?? option.priceUsd;
-    return flat > 0 ? `Per group ${formatAmount(flat)}` : 'Per group — set price';
+    return flat > 0 ? travelerChargePriceLabel(option, formatAmount) : 'Per group — set price';
   }
   if (optionPricingMode(option) === 'age_dependent') {
     const cats = activePriceCategories(option);
@@ -227,5 +247,5 @@ export function summarizeOptionPricing(
       .map((c) => `${c.label.trim()} ${formatAmount(c.priceUsd)}`)
       .join(' · ');
   }
-  return option.priceUsd > 0 ? `${formatAmount(option.priceUsd)} per person` : 'Set price';
+  return option.priceUsd > 0 ? travelerChargePriceLabel(option, formatAmount) : 'Set price';
 }

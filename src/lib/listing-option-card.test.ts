@@ -34,8 +34,13 @@ const configured = {
   duration: '6 hours',
   optionInfo: 'Pickup included',
   pickupPlace: 'Rovaniemi city hotels',
+  pickupPlaceId: 'place-rovaniemi',
+  pickupCenterLat: 66.5,
+  pickupCenterLng: 25.7,
+  pickupRadiusKm: 15,
   fulfillment: 'pickup' as const,
   travelerStartInstructions: 'Wait outside the hotel lobby 10 minutes early.',
+  transportMode: 'minivan' as const,
   chargeModel: 'per_person' as const,
   startMode: 'fixed' as const,
 };
@@ -86,13 +91,13 @@ describe('tourOptionCardModel', () => {
       fmt
     );
     expect(model.cta.kind).toBe('continue_setup');
-    expect(model.cta.kind === 'continue_setup' && model.cta.sceneIndex).toBe(2);
+    expect(model.cta.kind === 'continue_setup' && model.cta.sceneIndex).toBe(0);
   });
 
   it('shows Add schedule when setup + meeting + pricing are complete but there is no schedule', () => {
     const model = tourOptionCardModel(option({ ...configured, schedules: [] }), fmt);
     expect(model.cta.kind).toBe('add_schedule');
-    expect(model.cta.kind === 'add_schedule' && model.cta.sceneIndex).toBe(3);
+    expect(model.cta.kind === 'add_schedule' && model.cta.sceneIndex).toBe(2);
     expect(model.statusLabel).toBe('Schedule required');
     expect(model.rows.find((r) => r.id === 'meeting')?.ok).toBe(true);
     expect(model.rows.find((r) => r.id === 'availability')?.text).toMatch(/None yet/);
@@ -105,7 +110,7 @@ describe('tourOptionCardModel', () => {
     const draft = { ...readySchedule(), status: 'draft' as const };
     const model = tourOptionCardModel(option({ ...configured, schedules: [draft] }), fmt);
     expect(model.cta.kind).toBe('finish_schedule');
-    expect(model.cta.kind === 'finish_schedule' && model.cta.sceneIndex).toBe(3);
+    expect(model.cta.kind === 'finish_schedule' && model.cta.sceneIndex).toBe(2);
     expect(model.cta.kind === 'finish_schedule' && model.cta.scheduleId).toBe('sch-1');
     expect(model.draftSchedules).toBe(1);
   });
@@ -114,7 +119,7 @@ describe('tourOptionCardModel', () => {
     const model = tourOptionCardModel(option({ ...configured, schedules: [readySchedule()] }), fmt);
     expect(model.cta.kind).toBe('manage_schedules');
     expect(model.cta.kind === 'manage_schedules' && model.cta.label).toBe('Schedules');
-    expect(model.cta.kind === 'manage_schedules' && model.cta.sceneIndex).toBe(3);
+    expect(model.cta.kind === 'manage_schedules' && model.cta.sceneIndex).toBe(2);
     expect(model.statusLabel).toBe('Configured');
     expect(model.rows.every((r) => r.ok)).toBe(true);
     expect(model.missingSummary).toBeNull();
@@ -135,7 +140,7 @@ describe('scheduleBlockedExplanation', () => {
   it('explains why schedules are blocked and includes each prerequisite', () => {
     expect(scheduleBlockedExplanation([])).toBeNull();
     const text = scheduleBlockedExplanation(['Choose pricing in Setup before adding a schedule.']) ?? '';
-    expect(text).toContain('Schedules depend on');
+    expect(text).toContain('Finish Setup first');
     expect(text).toContain('Choose pricing in Setup');
   });
 });

@@ -1,8 +1,8 @@
 /**
- * Tour option wizard: 5 supplier-facing steps with strict forward gating for NEW options.
+ * Tour option wizard: 4 supplier-facing steps with strict forward gating for NEW options.
  *
- * Scenes: Setup → Meeting & Pickups → Pricing → Availability → Booking settings.
- * Option Pricing owns the charge method only.
+ * Scenes: Setup → Meeting & Pickups → Schedules → Booking settings.
+ * Setup owns identity, start time style, and the option pricing model.
  * Schedules own dates, days, departure, booking size, departure capacity, and prices.
  * Cutoff (option) and listing timezone live on Booking settings.
  *
@@ -24,19 +24,18 @@ import {
   bookingOptionMeetingStartIssues,
   bookingOptionPickupTimingIssues,
   bookingOptionPricingIssues,
-  bookingOptionPricingSceneIssues,
   bookingOptionSetupIssues,
   bookingOptionStartModeIssues,
   type OptionEndingDateState,
 } from './listing-option-validation';
 
-/** Internal Setup screens. Both stay on the Setup sidebar item. */
-export type TourOptionSetupPart = 0 | 1;
+/** Internal Setup screens. All stay on the Setup sidebar item. */
+export type TourOptionSetupPart = 0 | 1 | 2;
 
 /** Internal Meeting & Pickups screens. Pickup adds a timing screen. */
 export type TourOptionMeetingPart = 0 | 1 | 2 | 3;
 
-/** Option Pricing is one charge-method screen. Kept for session restore of older drafts. */
+/** Kept so older drafts that stored a pricing sub-step still restore. */
 export type TourOptionPricingPart = 0 | 1 | 2;
 
 export function lastTourOptionMeetingPart(option: ListingBookingOption): TourOptionMeetingPart {
@@ -50,22 +49,39 @@ export function tourOptionMeetingPartCount(option: ListingBookingOption): number
 export const TOUR_OPTION_SCENES = [
   { id: 'setup', label: 'Setup', question: 'What are you offering?' },
   { id: 'meeting', label: 'Meeting & Pickups', question: 'Where will guests start and finish?' },
-  { id: 'pricing', label: 'Pricing', question: 'How will guests be charged?' },
-  { id: 'availability', label: 'Availability', question: 'When can guests book?' },
+  { id: 'schedules', label: 'Schedules', question: 'When can guests book?' },
   { id: 'booking_settings', label: 'Booking settings', question: 'Booking settings' },
 ] as const;
 
 export type TourOptionSceneId = (typeof TOUR_OPTION_SCENES)[number]['id'];
 export const TOUR_OPTION_SCENE_COUNT = TOUR_OPTION_SCENES.length;
 
-/** Scene index for schedule management (Availability). */
-export const TOUR_OPTION_AVAILABILITY_SCENE_INDEX = TOUR_OPTION_SCENES.findIndex(
-  (s) => s.id === 'availability'
+/** Scene index for schedule management. */
+export const TOUR_OPTION_SCHEDULES_SCENE_INDEX = TOUR_OPTION_SCENES.findIndex(
+  (s) => s.id === 'schedules'
 );
 
-export function clampTourOptionSceneIndex(index: number): number {
+/** @deprecated Use TOUR_OPTION_SCHEDULES_SCENE_INDEX. Kept for older imports. */
+export const TOUR_OPTION_AVAILABILITY_SCENE_INDEX = TOUR_OPTION_SCHEDULES_SCENE_INDEX;
+
+/**
+ * Map stored scene indexes onto the four-section editor.
+ * Legacy five-step URLs used 2 Pricing, 3 Availability, 4 Booking settings.
+ */
+export function remapTourOptionSceneIndex(index: number, legacyFiveStep = false): number {
   if (!Number.isFinite(index)) return 0;
-  return Math.max(0, Math.min(TOUR_OPTION_SCENE_COUNT - 1, Math.trunc(index)));
+  const raw = Math.trunc(index);
+  if (legacyFiveStep || raw >= 4) {
+    if (raw <= 1) return Math.max(0, raw);
+    if (raw === 2) return 0;
+    if (raw === 3) return TOUR_OPTION_SCHEDULES_SCENE_INDEX;
+    return TOUR_OPTION_SCENE_COUNT - 1;
+  }
+  return Math.max(0, Math.min(TOUR_OPTION_SCENE_COUNT - 1, raw));
+}
+
+export function clampTourOptionSceneIndex(index: number): number {
+  return remapTourOptionSceneIndex(index, false);
 }
 
 export function nextTourOptionScene(index: number): number {
@@ -84,12 +100,12 @@ export function isTourOptionBookingSettingsSatisfied(
   return bookingOptionBookingSettingsIssues(option, listingCutoffHours).length === 0;
 }
 
-/** Finish is allowed only when Setup, Meeting, Pricing, and Availability are ready. */
+/** Finish is allowed only when Setup, Meeting, and Schedules are ready. */
 export function isTourOptionReadyToFinish(
   option: ListingBookingOption,
   ending?: OptionEndingDateState
 ): boolean {
-  return [0, 1, 2, 3].every((index) => isTourOptionSceneSatisfied(index, option, ending));
+  return [0, 1, 2].every((index) => isTourOptionSceneSatisfied(index, option, ending));
 }
 
 export function isTourOptionSceneSatisfied(
@@ -101,8 +117,7 @@ export function isTourOptionSceneSatisfied(
   if (!scene) return false;
   if (scene.id === 'setup') return bookingOptionSetupIssues(option).length === 0;
   if (scene.id === 'meeting') return bookingOptionMeetingIssues(option).length === 0;
-  if (scene.id === 'pricing') return bookingOptionPricingSceneIssues(option).length === 0;
-  if (scene.id === 'availability') {
+  if (scene.id === 'schedules') {
     return bookingOptionAvailabilitySceneIssues(option, ending).length === 0;
   }
   if (scene.id === 'booking_settings') {
@@ -141,16 +156,15 @@ export function canContinueTourOptionScene(input: {
   if (scene?.id === 'setup' && input.setupPart === 1) {
     return bookingOptionStartModeIssues(input.option).length === 0;
   }
+  if (scene?.id === 'setup' && input.setupPart === 2) {
+    return bookingOptionChargeModelIssues(input.option).length === 0;
+  }
   if (scene?.id === 'meeting' && input.meetingPart != null) {
     if (input.meetingPart === 0) return bookingOptionMeetingStartIssues(input.option).length === 0;
     if (input.meetingPart === 1) return bookingOptionMeetingLocationIssues(input.option).length === 0;
     if (input.meetingPart === 2 && input.option.fulfillment === 'pickup') {
       return bookingOptionPickupTimingIssues(input.option).length === 0;
     }
-  }
-  if (scene?.id === 'pricing') {
-    return bookingOptionChargeModelIssues(input.option).length === 0 &&
-      (Array.isArray(input.option.schedules) || bookingOptionPricingSceneIssues(input.option).length === 0);
   }
   if (scene?.id === 'booking_settings') {
     return (
@@ -178,6 +192,9 @@ export function tourOptionSceneContinueHint(input: {
   if (scene?.id === 'setup' && input.setupPart === 1) {
     return bookingOptionStartModeIssues(input.option)[0] ?? 'Choose a start time style to continue.';
   }
+  if (scene?.id === 'setup' && input.setupPart === 2) {
+    return bookingOptionChargeModelIssues(input.option)[0] ?? 'Choose how guests will be charged.';
+  }
   if (scene?.id === 'setup') return bookingOptionSetupIssues(input.option)[0] ?? 'Finish Setup to continue.';
   if (scene?.id === 'meeting' && input.meetingPart === 0) {
     return bookingOptionMeetingStartIssues(input.option)[0] ?? 'Choose how travelers meet you.';
@@ -191,14 +208,7 @@ export function tourOptionSceneContinueHint(input: {
   if (scene?.id === 'meeting') {
     return bookingOptionMeetingIssues(input.option)[0] ?? 'Finish Meeting & Pickups to continue.';
   }
-  if (scene?.id === 'pricing') {
-    return (
-      bookingOptionChargeModelIssues(input.option)[0] ??
-      bookingOptionPricingSceneIssues(input.option)[0] ??
-      'Choose how guests will be charged.'
-    );
-  }
-  if (scene?.id === 'availability') {
+  if (scene?.id === 'schedules') {
     return (
       bookingOptionAvailabilitySceneIssues(input.option, input.ending)[0] ??
       'Add a ready schedule to continue.'
@@ -210,7 +220,7 @@ export function tourOptionSceneContinueHint(input: {
       input.ending?.listingCutoffHours ?? 0
     )[0];
     if (settingsIssue) return settingsIssue;
-    const firstIncomplete = [0, 1, 2, 3].find(
+    const firstIncomplete = [0, 1, 2].find(
       (index) => !isTourOptionSceneSatisfied(index, input.option, input.ending)
     );
     if (firstIncomplete == null) return null;
@@ -311,5 +321,5 @@ export function optionAvailabilityPricingReady(
   option: ListingBookingOption,
   ending?: OptionEndingDateState
 ): boolean {
-  return isTourOptionSceneSatisfied(TOUR_OPTION_AVAILABILITY_SCENE_INDEX, option, ending);
+  return isTourOptionSceneSatisfied(TOUR_OPTION_SCHEDULES_SCENE_INDEX, option, ending);
 }

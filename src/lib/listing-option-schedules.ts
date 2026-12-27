@@ -158,22 +158,24 @@ export function scheduleCapacityValid(
   s: Pick<ListingOptionSchedule, 'minPersons' | 'maxPersons' | 'maxSpotsPerSlot' | 'maxGroupsPerSlot'>,
   opts?: { requireGroups?: boolean }
 ): boolean {
-  const base =
-    s.minPersons >= 1 &&
-    s.maxPersons >= s.minPersons &&
-    s.maxPersons <= LISTING_CAPACITY_MAX &&
-    s.maxSpotsPerSlot >= 1 &&
-    s.maxSpotsPerSlot <= LISTING_CAPACITY_MAX &&
-    // Party/group size cannot exceed the departure slot (inventory is guest-based).
-    s.maxPersons <= s.maxSpotsPerSlot;
-  if (!base) return false;
-  if (!opts?.requireGroups) return true;
   const groups =
     typeof s.maxGroupsPerSlot === 'number' && Number.isFinite(s.maxGroupsPerSlot)
       ? Math.floor(s.maxGroupsPerSlot)
       : 0;
-  if (groups < 1 || groups > LISTING_CAPACITY_MAX) return false;
-  return groups * s.maxPersons <= s.maxSpotsPerSlot;
+  const derivedGroupSpots =
+    groups >= 1 && s.maxPersons >= 1 ? Math.min(LISTING_CAPACITY_MAX, groups * s.maxPersons) : 0;
+  const spots = s.maxSpotsPerSlot >= 1 ? s.maxSpotsPerSlot : derivedGroupSpots;
+  const base =
+    s.minPersons >= 1 &&
+    s.maxPersons >= s.minPersons &&
+    s.maxPersons <= LISTING_CAPACITY_MAX &&
+    spots >= 1 &&
+    spots <= LISTING_CAPACITY_MAX &&
+    s.maxPersons <= spots;
+  if (!base) return false;
+  if (!opts?.requireGroups && groups < 1) return true;
+  if (opts?.requireGroups && (groups < 1 || groups > LISTING_CAPACITY_MAX)) return false;
+  return groups < 1 || groups * s.maxPersons <= LISTING_CAPACITY_MAX;
 }
 
 /**
@@ -192,7 +194,7 @@ export function scheduleIsBookable(
   s: ListingOptionSchedule,
   opts?: { startMode?: ListingBookingOption['startMode'] }
 ): boolean {
-  if (s.status === 'draft') return false;
+  if (s.status === 'draft' || s.needsConfiguration === true) return false;
   if (!listingShapeHasBookablePrice(s)) return false;
   if (!s.weekdays.some(Boolean)) return false;
   const from = listingLocalDateKey(s.availabilityDateFrom);

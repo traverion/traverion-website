@@ -46,7 +46,11 @@ export function bookingOptionStartModeIssues(option: ListingBookingOption): stri
 }
 
 export function bookingOptionSetupIssues(option: ListingBookingOption): string[] {
-  return [...bookingOptionIdentityIssues(option), ...bookingOptionStartModeIssues(option)];
+  return [
+    ...bookingOptionIdentityIssues(option),
+    ...bookingOptionStartModeIssues(option),
+    ...bookingOptionChargeModelIssues(option),
+  ];
 }
 
 export function bookingOptionChargeModelIssues(option: ListingBookingOption): string[] {
@@ -191,14 +195,14 @@ export function bookingOptionPricingSceneIssues(option: ListingBookingOption): s
   return [...bookingOptionChargeModelIssues(option), ...bookingOptionPricingCapacityIssues(option)];
 }
 
-/** Schedules need charge model (Pricing) + start mode (Setup) first. */
+/** Schedules need start mode and charge model from Setup first. */
 export function bookingOptionSchedulePrereqIssues(option: ListingBookingOption): string[] {
   const msg: string[] = [];
-  if (option.chargeModel !== 'per_person' && option.chargeModel !== 'flat_group') {
-    msg.push('Choose pricing (per person or per group) in Pricing before adding a schedule.');
-  }
   if (option.startMode !== 'fixed' && option.startMode !== 'flexible') {
     msg.push('Choose fixed start time or flexible hours in Setup before adding a schedule.');
+  }
+  if (option.chargeModel !== 'per_person' && option.chargeModel !== 'flat_group') {
+    msg.push('Choose per person or per group in Setup before adding a schedule.');
   }
   return msg;
 }
@@ -421,10 +425,10 @@ export function firstBookingOptionIssueFocusId(
   }
   if (bookingOptionIdentityIssues(option).length > 0) return 'supplier-listing-field-pickup';
   if (bookingOptionStartModeIssues(option).length > 0) return 'supplier-listing-field-option-start-mode';
-  if (bookingOptionMeetingIssues(option).length > 0) return 'supplier-listing-field-meeting';
   if (bookingOptionChargeModelIssues(option).length > 0) {
     return 'supplier-listing-field-option-charge-model';
   }
+  if (bookingOptionMeetingIssues(option).length > 0) return 'supplier-listing-field-meeting';
   if (!Array.isArray(option.schedules) && bookingOptionBookingSizeIssues(option).length > 0) {
     return option.minPersons < 1 ? 'booking-option-min-guests' : 'booking-option-max-guests';
   }

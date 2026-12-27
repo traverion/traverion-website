@@ -109,6 +109,7 @@ import {
   formatMixSummaryCompact,
   formatParticipantQuantityLabel,
   optionUsesAgePricing,
+  optionUsesFlatGroupPrice,
   participantCategoryQuantityMax,
   totalGuestsFromMix,
   validateParticipantMix,
@@ -777,7 +778,11 @@ export default function BookingPage({
       setPageMetaWithOg('Tour', 'Book this tour from an independent operator.');
       return;
     }
-    const fromLabel = optionUsesAgePricing(appliedOption) ? 'per adult' : 'per person';
+    const fromLabel = optionUsesFlatGroupPrice(appliedOption)
+      ? 'per group'
+      : optionUsesAgePricing(appliedOption)
+        ? 'per adult'
+        : 'per person';
     setPageMetaWithOg(
       `Book: ${tour.title}`,
       `Reserve ${tour.title}. From ${formatMoney(fallbackBasePrice, currency)} ${fromLabel}.`,
@@ -1537,7 +1542,11 @@ export default function BookingPage({
       : quoted?.guestBreakdown?.length
         ? quoted.guestBreakdown.map((r) => formatParticipantQuantityLabel(r.quantity, r.label)).join(' · ')
         : `${guests} ${guests === 1 ? 'guest' : 'guests'}`;
-  const priceFromQualifier = usesAgePricingOnVariant ? 'per adult' : 'per person';
+  const priceFromQualifier = optionUsesFlatGroupPrice(appliedOption)
+    ? 'per group'
+    : usesAgePricingOnVariant
+      ? 'per adult'
+      : 'per person';
   const departureLabel = departureTime || null;
   const quotedOriginalTotal =
     quoted?.originalTotalAmount ??

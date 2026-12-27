@@ -104,7 +104,13 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
   const extras = parseListingExtras(tour.listingExtras);
   const stay = isStay ? extras.stay : undefined;
   const stayNightly = stay?.nightlyPriceUsd && stay.nightlyPriceUsd > 0 ? stay.nightlyPriceUsd : fromAmount;
-  const unitLabel = isStay ? 'night' : qualifier ? `per ${qualifier}` : 'per person';
+  const bookingOptsForUnit = isStay ? [] : materializedBookingOptions(extras.bookingOptions);
+  const groupHeadline =
+    bookingOptsForUnit.length > 0 &&
+    bookingOptsForUnit.every(
+      (option) => option.chargeModel === 'flat_group' || (option.isPrivate && option.privatePricing === 'flat_group')
+    );
+  const unitLabel = isStay ? 'night' : groupHeadline ? 'per group' : qualifier ? `per ${qualifier}` : 'per person';
   const locationLine =
     [tour.city, tour.country].filter(Boolean).join(', ') || tour.destination || 'Various locations';
   const bookingOpts = isStay ? [] : materializedBookingOptions(extras.bookingOptions);
