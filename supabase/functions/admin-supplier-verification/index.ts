@@ -244,6 +244,10 @@ type Body = {
     | 'support_case_resolve'
     | 'commercial_terms_get'
     | 'commercial_terms_set'
+    | 'traveler_checkout_get'
+    | 'traveler_checkout_set'
+    | 'traveler_checkout_allowlist_add'
+    | 'traveler_checkout_allowlist_remove'
     | 'payout_periods_list'
     | 'prepare_due_payouts'
     | 'pilot_payout_preview'
@@ -323,6 +327,11 @@ type Body = {
   commercialEffectiveFrom?: string;
   commercialNote?: string;
   commercialConfirm?: boolean;
+  checkoutMode?: string;
+  checkoutConfirm?: string;
+  checkoutEmail?: string;
+  checkoutUserId?: string;
+  checkoutNote?: string;
   payoutPeriodId?: string;
   /** P8.3 pilot isolation */
   pilotLabel?: string;
@@ -1399,6 +1408,94 @@ serve(async (req) => {
       .eq('id', reviewId);
     if (error) return json({ error: error.message }, 500);
     return json({ ok: true, skipped: false });
+  }
+
+  if (body.action === 'traveler_checkout_get') {
+    const { data: modeRow, error: modeError } = await admin
+      .from('commercial_runtime_config')
+      .select('value_int')
+      .eq('key', 'traveler_checkout_mode')
+      .maybeSingle();
+    if (modeError) return json({ error: modeError.message }, 500);
+    const modeInt = Number(modeRow?.value_int ?? 0);
+    const mode = modeInt === 2 ? 'public' : modeInt === 1 ? 'restricted' : 'closed';
+    const { data: allowlist, error: allowError } = await admin
+      .from('traveler_checkout_allowlist')
+      .select('user_id, email, note, created_at')
+      .order('created_at', { ascending: false })
+      .limit(200);
+    if (allowError) return json({ error: allowError.message }, 500);
+    return json({ mode, allowlist: allowlist ?? [] });
+  }
+
+  if (body.action === 'traveler_checkout_set') {
+    const requested = String(body.checkoutMode ?? '').trim().toLowerCase();
+    const modeInt = requested === 'public' ? 2 : requested === 'restricted' ? 1 : requested === 'closed' ? 0 : null;
+    if (modeInt == null) return json({ error: 'checkoutMode must be closed, restricted, or public' }, 400);
+    const confirm = String(body.checkoutConfirm ?? '').trim().toUpperCase();
+    const expected = modeInt === 2 ? 'OPEN PUBLIC CHECKOUT' : 'CONFIRM';
+    if (confirm !== expected) return json({ error: `Type ${expected} to change checkout access.` }, 400);
+    const { data: before } = await admin
+      .from('commercial_runtime_config')
+      .select('value_int')
+      .eq('key', 'traveler_checkout_mode')
+      .maybeSingle();
+    const { error } = await admin.from('commercial_runtime_config').upsert({
+      key: 'traveler_checkout_mode',
+      value_int: modeInt,
+      note: '7A.14: 0=closed, 1=restricted authorized travelers, 2=public. Independent of listing publication.',
+      updated_at: new Date().toISOString(),
+    });
+    if (error) return json({ error: error.message }, 500);
+    await admin.from('financial_audit_log').insert({
+      actor_id: adminUserId,
+      action: 'traveler_checkout_set',
+      reason: `Admin set traveler checkout to ${requested}`,
+      before_state: { mode: before?.value_int ?? 0 },
+      after_state: { mode: modeInt },
+    });
+    return json({ ok: true, mode: requested });
+  }
+
+  if (body.action === 'traveler_checkout_allowlist_add') {
+    const email = String(body.checkoutEmail ?? '').trim().toLowerCase();
+    if (!email || !email.includes('@')) return json({ error: 'checkoutEmail required' }, 400);
+    let matchedId: string | null = null;
+    for (let page = 1; page <= 10 && !matchedId; page += 1) {
+      const { data, error } = await admin.auth.admin.listUsers({ page, perPage: 200 });
+      if (error) return json({ error: error.message }, 500);
+      const found = (data.users ?? []).find((user) => String(user.email ?? '').trim().toLowerCase() === email);
+      if (found?.id) matchedId = found.id;
+      if ((data.users ?? []).length < 200) break;
+    }
+    if (!matchedId) return json({ error: 'No traveler account exists for that email.' }, 404);
+    const { error } = await admin.from('traveler_checkout_allowlist').upsert({
+      user_id: matchedId,
+      email,
+      note: String(body.checkoutNote ?? '').trim() || null,
+    });
+    if (error) return json({ error: error.message }, 500);
+    await admin.from('financial_audit_log').insert({
+      actor_id: adminUserId,
+      action: 'traveler_checkout_allowlist_add',
+      reason: 'Admin authorized a traveler for restricted checkout',
+      after_state: { user_id: matchedId },
+    });
+    return json({ ok: true, userId: matchedId });
+  }
+
+  if (body.action === 'traveler_checkout_allowlist_remove') {
+    const userId = String(body.checkoutUserId ?? '').trim();
+    if (!userId) return json({ error: 'checkoutUserId required' }, 400);
+    const { error } = await admin.from('traveler_checkout_allowlist').delete().eq('user_id', userId);
+    if (error) return json({ error: error.message }, 500);
+    await admin.from('financial_audit_log').insert({
+      actor_id: adminUserId,
+      action: 'traveler_checkout_allowlist_remove',
+      reason: 'Admin removed a traveler from restricted checkout',
+      after_state: { user_id: userId },
+    });
+    return json({ ok: true });
   }
 
   if (body.action === 'commercial_terms_get') {

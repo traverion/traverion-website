@@ -8,6 +8,7 @@ import NoticeCallout from '../NoticeCallout';
 import EmptyState from '../EmptyState';
 import ConfirmDialog from '../feedback/ConfirmDialog';
 import AdminStripeDiscrepancySection from './AdminStripeDiscrepancySection';
+import AdminCheckoutAccessPanel from './AdminCheckoutAccessPanel';
 
 type TermsRow = {
   id: string;
@@ -386,6 +387,7 @@ export default function AdminCommercialPanel() {
 
   return (
     <div className="space-y-4">
+      <AdminCheckoutAccessPanel />
       <div className="tv-card p-4 sm:p-5">
         <div className="flex items-start gap-3 mb-3">
           <div className="w-9 h-9 rounded-lg bg-finland/10 flex items-center justify-center shrink-0">
