@@ -61,6 +61,10 @@ import {
 } from '../_shared/rental-server-window.ts';
 import { fromMinorUnits } from '../_shared/commercial-money.ts';
 import { tourCheckoutStripeCreateFailureShouldFailPending } from '../_shared/stripe-charge-refund.ts';
+import {
+  travelerCheckoutModeFromInt,
+  travelerCheckoutRefusalMessage,
+} from '../_shared/traveler-checkout-access.ts';
 
 type RequestBody = {
   bookingId?: string;
@@ -157,6 +161,39 @@ serve(async (req) => {
     const rentalCheckoutEnabled = (Deno.env.get('RENTAL_CHECKOUT_ENABLED') ?? '').trim() === '1';
     return json({ success: true, rentalCheckoutEnabled });
   }
+  if (preBody.intent === 'traveler_checkout_capability') {
+    const supabaseUrl = Deno.env.get('SUPABASE_URL');
+    const supabaseAnonKey = Deno.env.get('SUPABASE_ANON_KEY');
+    const supabaseServiceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
+    if (!supabaseUrl || !supabaseAnonKey || !supabaseServiceRoleKey) {
+      return json({ success: true, travelerCheckoutMode: 'closed', travelerCheckoutAllowed: false });
+    }
+    const admin = createClient(supabaseUrl, supabaseServiceRoleKey);
+    const { data: modeInt, error: modeError } = await admin.rpc('traveler_checkout_mode');
+    const mode = modeError ? 'closed' : travelerCheckoutModeFromInt(modeInt);
+    let allowed = mode === 'public';
+    const authHeader = req.headers.get('Authorization') ?? '';
+    if (mode === 'restricted' && authHeader) {
+      const authedClient = createClient(supabaseUrl, supabaseAnonKey, {
+        global: { headers: { Authorization: authHeader } },
+      });
+      const { data: authData } = await authedClient.auth.getUser();
+      const user = authData?.user;
+      if (user?.id) {
+        const email = authUserVerifiedEmail(user);
+        const { data: allowedRow, error: allowedError } = await admin.rpc('traveler_checkout_allowed', {
+          p_user_id: user.id,
+          p_email: email,
+        });
+        allowed = !allowedError && allowedRow === true;
+      }
+    }
+    return json({
+      success: true,
+      travelerCheckoutMode: mode,
+      travelerCheckoutAllowed: allowed,
+    });
+  }
 
   try {
     const timing = createCheckoutTiming();
@@ -206,6 +243,22 @@ serve(async (req) => {
         {
           success: false,
           error: 'Confirm your email before checkout. Check your inbox for a confirmation link.',
+          timings: timing.snapshot(),
+        },
+        403
+      );
+    }
+    const accessClient = createClient(supabaseUrl, supabaseServiceRoleKey);
+    const { data: checkoutAllowed, error: checkoutAccessError } = await accessClient.rpc(
+      'traveler_checkout_allowed',
+      { p_user_id: user.id, p_email: email }
+    );
+    if (checkoutAccessError || checkoutAllowed !== true) {
+      const { data: modeInt } = await accessClient.rpc('traveler_checkout_mode');
+      return json(
+        {
+          success: false,
+          error: travelerCheckoutRefusalMessage(travelerCheckoutModeFromInt(modeInt)),
           timings: timing.snapshot(),
         },
         403

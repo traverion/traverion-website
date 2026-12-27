@@ -10,6 +10,8 @@ import {
   fetchPublishedStayBlockedNights,
   fetchPublishedStayOccupiedRanges,
 } from '../data/supabase-bookings';
+import { fetchTravelerCheckoutCapability } from '../data/traveler-checkout-capability';
+import { travelerCheckoutRefusalMessage } from '../lib/traveler-checkout-access';
 import { stayDateRangesOverlap, occupiedNightsFromStayRanges, nightsOccupiedByStay } from '../lib/stayOccupancy';
 import { formatMoney, normalizeCurrency } from '../lib/money';
 import PriceBreakdown from '../components/PriceBreakdown';
@@ -316,6 +318,11 @@ export default function StayBookingConfirm({ stay, initial, onBackToListing }: P
           })();
         },
       });
+      return;
+    }
+    const travelerCheckout = await fetchTravelerCheckoutCapability();
+    if (!travelerCheckout.allowed) {
+      setPayError(travelerCheckoutRefusalMessage(travelerCheckout.mode));
       return;
     }
     if (checkoutLockRef.current || paying) return;

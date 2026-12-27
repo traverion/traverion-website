@@ -17,6 +17,8 @@ import { TourPackage } from '../types/tour';
 import { useAuth } from '../contexts/AuthContext';
 import { isSupabaseConfigured, supabase } from '../lib/supabase';
 import { createBookingCheckoutSession } from '../data/supabase-bookings';
+import { fetchTravelerCheckoutCapability, type TravelerCheckoutCapability } from '../data/traveler-checkout-capability';
+import { travelerCheckoutRefusalMessage } from '../lib/traveler-checkout-access';
 import { LISTING_SELF_BOOK_BLOCKED, LISTING_SELF_BOOK_CHECK_FAILED, viewerIsListingSupplierSide } from '../lib/listing-self-book';
 import { tourDepartureSlotCapacity } from '../../supabase/functions/_shared/booking-quote.ts';
 import type { ListingDiscount } from '../data/supabase-discounts';
@@ -283,6 +285,7 @@ export default function BookingPage({
   const payInFlightRef = useRef(false);
   const [checkoutConsentAccepted, setCheckoutConsentAccepted] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [travelerCheckout, setTravelerCheckout] = useState<TravelerCheckoutCapability>({ mode: 'closed', allowed: false });
   /** Server total after a price change. The next pay attempt is the customer's acceptance. */
   const [acceptedQuoteTotal, setAcceptedQuoteTotal] = useState<number | null>(null);
   const [summaryOpen, setSummaryOpen] = useState(false);
@@ -307,6 +310,10 @@ export default function BookingPage({
   const dayCapacityReloadGenRef = useRef(0);
 
   const partyBounds = useMemo(() => getPartySizeBounds(tour), [tour]);
+
+  useEffect(() => {
+    void fetchTravelerCheckoutCapability().then(setTravelerCheckout);
+  }, []);
 
   const hydratedRef = useRef(false);
   const profileHydratedRef = useRef(false);
@@ -1350,6 +1357,10 @@ export default function BookingPage({
         setError(LISTING_SELF_BOOK_CHECK_FAILED);
         return;
       }
+    }
+    if (!travelerCheckout.allowed) {
+      setError(travelerCheckoutRefusalMessage(travelerCheckout.mode));
+      return;
     }
     payInFlightRef.current = true;
     setSubmitting(true);

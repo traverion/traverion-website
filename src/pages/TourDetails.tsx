@@ -52,6 +52,8 @@ import { listingShowsFreeCancellation, publicReviewLabel } from '../lib/listingT
 import { listingHeroImageSrc, orderedPhotoUrls, photoSlotsFromTourPackage } from '../lib/listingPhotoGrid';
 import ListingPdpPhotoGallery from '../components/ListingPdpPhotoGallery';
 import { LISTING_SELF_BOOK_BLOCKED, LISTING_SELF_BOOK_CHECK_FAILED, viewerIsListingSupplierSide } from '../lib/listing-self-book';
+import { fetchTravelerCheckoutCapability, type TravelerCheckoutCapability } from '../data/traveler-checkout-capability';
+import { travelerCheckoutRefusalMessage } from '../lib/traveler-checkout-access';
 import { listingTourCapacityFromOptions, capacitySpotsFromBookingOptions } from '../lib/availability-ops';
 import { departureSlotSpotsLeft, maxSpotsLeftAcrossDepartures, partyMaxCappedByRemainingSpots } from '../lib/departure-slot-remaining';
 import {
@@ -230,6 +232,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     };
   }, [participantsOpen]);
   const [bookingCardError, setBookingCardError] = useState<string | null>(null);
+  const [travelerCheckout, setTravelerCheckout] = useState<TravelerCheckoutCapability>({ mode: 'closed', allowed: false });
   const [selfBookBlocked, setSelfBookBlocked] = useState(false);
   const [selfBookCheckFailed, setSelfBookCheckFailed] = useState(false);
   const [bookingVariantsOpen, setBookingVariantsOpen] = useState(false);
@@ -1536,9 +1539,16 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     }
   }, [tour?.id, tour?.city, reviewOnlyAccess]);
 
+  useEffect(() => {
+    void fetchTravelerCheckoutCapability().then(setTravelerCheckout);
+  }, []);
   const handleContinueToCheckout = async () => {
     if (!tour || !selectedBookingVariant) return;
     trackListingTraffic(tour.id, 'book_start');
+    if (!travelerCheckout.allowed) {
+      setBookingCardError(travelerCheckoutRefusalMessage(travelerCheckout.mode));
+      return;
+    }
     if (selfBookBlocked) {
       setBookingCardError(LISTING_SELF_BOOK_BLOCKED);
       return;

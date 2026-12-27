@@ -32,6 +32,8 @@ import {
 } from '../lib/traveler-checkout-autofill';
 import { fetchConsumerProfileRow } from '../data/supabase-consumer-profile';
 import { createBookingCheckoutSession } from '../data/supabase-bookings';
+import { fetchTravelerCheckoutCapability } from '../data/traveler-checkout-capability';
+import { travelerCheckoutRefusalMessage } from '../lib/traveler-checkout-access';
 import { evaluateRentalAvailabilityRpc } from '../data/supabase-rental-availability';
 import { fetchRentalCheckoutCapability } from '../data/rental-checkout-capability';
 import { isRentalDevPreviewId } from '../lib/rental-dev-preview';
@@ -354,6 +356,11 @@ export default function RentalBookingConfirm({ listing, rental, initial, onBackT
           })();
         },
       });
+      return;
+    }
+    const travelerCheckout = await fetchTravelerCheckoutCapability();
+    if (!travelerCheckout.allowed) {
+      setPayError(travelerCheckoutRefusalMessage(travelerCheckout.mode));
       return;
     }
     if (checkoutLockRef.current || paying) return;
