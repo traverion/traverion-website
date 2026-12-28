@@ -52,6 +52,7 @@ type AdminCaseRow = {
   customer_resolution_message?: string | null;
   resolved_at?: string | null;
   financial_hold_id: string | null;
+  hold_active?: boolean;
   currency: string | null;
   amount_paid: number | null;
   customer_email: string | null;
@@ -299,7 +300,7 @@ export default function AdminSupportCasesPanel() {
                       Priority {c.priority}
                       {c.booking_reference ? ` · ${c.booking_reference}` : ''}
                       {c.response_due_at ? ` · Due ${new Date(c.response_due_at).toLocaleString()}` : ''}
-                      {c.financial_hold_id ? ' · Internal hold active' : ''}
+                      {c.hold_active ? ' · Internal hold active' : ''}
                     </p>
                   </div>
                   <div className="text-right text-sm text-ink-muted">

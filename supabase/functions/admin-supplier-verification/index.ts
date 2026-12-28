@@ -1271,7 +1271,7 @@ serve(async (req) => {
     const caseIds = items.map((row: { id?: string }) => String(row.id ?? '')).filter(Boolean);
     const bookingIds = [...new Set(items.map((row: { booking_id?: string }) => String(row.booking_id ?? '')).filter(Boolean))];
 
-    const [{ data: events }, { data: emails }, { data: bookings }, { data: statusRows }] = await Promise.all([
+    const [{ data: events }, { data: emails }, { data: bookings }, { data: statusRows }, { data: holds }] = await Promise.all([
       caseIds.length
         ? admin
             .from('booking_support_case_events')
@@ -1290,6 +1290,17 @@ serve(async (req) => {
         ? admin.from('bookings').select('id, public_reference, payment_status').in('id', bookingIds)
         : Promise.resolve({ data: [] }),
       admin.from('booking_support_cases').select('status'),
+      caseIds.length
+        ? admin
+            .from('booking_financial_holds')
+            .select('id, active')
+            .in(
+              'id',
+              items
+                .map((row: { financial_hold_id?: string | null }) => String(row.financial_hold_id ?? ''))
+                .filter(Boolean)
+            )
+        : Promise.resolve({ data: [] }),
     ]);
 
     const eventsByCase = new Map<string, unknown[]>();
@@ -1312,6 +1323,9 @@ serve(async (req) => {
         row,
       ])
     );
+    const holdActiveById = new Map(
+      (holds ?? []).map((row: { id: string; active?: boolean | null }) => [row.id, row.active === true])
+    );
     const counts = { open: 0, resolved: 0, all: 0 };
     for (const row of statusRows ?? []) {
       const status = String((row as { status?: string }).status ?? '');
@@ -1329,6 +1343,7 @@ serve(async (req) => {
           ...row,
           booking_reference: booking?.public_reference ?? null,
           payment_status: booking?.payment_status ?? null,
+          hold_active: row.financial_hold_id ? holdActiveById.get(String(row.financial_hold_id)) === true : false,
           events: eventsByCase.get(String(row.id ?? '')) ?? [],
           emails: emailsByCase.get(String(row.id ?? '')) ?? [],
         };
