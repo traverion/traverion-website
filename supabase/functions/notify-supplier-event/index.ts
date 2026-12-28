@@ -681,8 +681,17 @@ function eventHtml(payload: Payload): string {
       || payload.arrivalPlace
       || payload.fieldDiffs?.[0]?.after
       || '';
-    rows.push(emailDetailRow('Previous pickup location', previous));
-    rows.push(emailDetailRow('New pickup location', [nextName, nextAddress].filter(Boolean).join('\n')));
+    const next = [nextName, nextAddress].filter(Boolean).join('\n') || 'Not provided';
+    rows.push(`<tr><td colspan="2" style="padding:16px 0 0;">
+      <div style="margin:0 0 10px;padding:12px 14px;border:1px solid ${EMAIL_THEME.divider};border-radius:10px;">
+        <p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${EMAIL_THEME.faint};">Previous pickup location</p>
+        <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.45;color:${EMAIL_THEME.muted};white-space:pre-wrap;">${escapeHtml(previous)}</p>
+      </div>
+      <div style="margin:0;padding:12px 14px;border:1px solid ${EMAIL_THEME.accent};border-radius:10px;">
+        <p style="margin:0 0 6px;font-family:Arial,Helvetica,sans-serif;font-size:11px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${EMAIL_THEME.accent};">New pickup location</p>
+        <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.45;font-weight:700;color:${EMAIL_THEME.text};white-space:pre-wrap;">${escapeHtml(next)}</p>
+      </div>
+    </td></tr>`);
   } else if (payload.eventType !== 'new_booking') {
     const productKind =
       payload.listingKind === 'stay' ? 'Stay' : payload.listingKind === 'rental' ? 'Rental' : 'Experience';

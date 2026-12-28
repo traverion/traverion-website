@@ -17,6 +17,9 @@ export type ResolvedPlace = {
   formattedAddress: string;
   lat: number;
   lng: number;
+  types?: string[];
+  primaryType?: string | null;
+  addressComponents?: Array<{ longText?: string; shortText?: string; types?: string[] }>;
 };
 
 export function googleMapsBrowserKey(): string {
@@ -99,7 +102,7 @@ export async function resolvePlace(placeId: string): Promise<ResolvedPlace | nul
   const res = await fetch(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}`, {
     headers: {
       'X-Goog-Api-Key': googleMapsBrowserKey(),
-      'X-Goog-FieldMask': 'id,displayName,formattedAddress,location',
+      'X-Goog-FieldMask': 'id,displayName,formattedAddress,location,types,primaryType,addressComponents',
     },
   });
   if (!res.ok) throw new Error('That place could not be loaded.');
@@ -108,17 +111,26 @@ export async function resolvePlace(placeId: string): Promise<ResolvedPlace | nul
     displayName?: { text?: string };
     formattedAddress?: string;
     location?: { latitude?: number; longitude?: number };
+    types?: string[];
+    primaryType?: string;
+    addressComponents?: Array<{ longText?: string; shortText?: string; types?: string[] }>;
   };
   const lat = Number(data.location?.latitude);
   const lng = Number(data.location?.longitude);
   const formattedAddress = (data.formattedAddress ?? '').trim();
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || formattedAddress.length < 3) return null;
+  const types = (data.types ?? []).filter((item) => typeof item === 'string' && item.trim());
+  const primaryType = (data.primaryType ?? '').trim();
+  const addressComponents = data.addressComponents ?? [];
   return {
     placeId: (data.id ?? id).trim(),
     name: data.displayName?.text?.trim() || formattedAddress,
     formattedAddress,
     lat,
     lng,
+    ...(types.length ? { types } : {}),
+    ...(primaryType ? { primaryType } : {}),
+    ...(addressComponents.length ? { addressComponents } : {}),
   };
 }
 

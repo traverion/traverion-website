@@ -1958,7 +1958,7 @@ export default function BookingPage({
               <>
                 <h2 className="text-xl font-bold text-ink mb-1">Choose your pickup location</h2>
                 <p className="text-sm text-ink-muted mb-5">
-                  Enter your hotel or address within the available pickup area.
+                  Enter your hotel or a street address with a number, within the available pickup area.
                 </p>
                 {pickupArea ? (
                   <div className="mb-4 space-y-3">
@@ -1974,6 +1974,7 @@ export default function BookingPage({
                           ? { lat: selectedPickup.lat, lng: selectedPickup.lng }
                           : null
                       }
+                      className="h-72 w-full overflow-hidden rounded-lg border border-[#e5e7eb] bg-white"
                       fallback={`Pickup area ${pickupArea.label || 'set by the operator'}, ${pickupArea.radiusKm} km radius. The map could not be loaded. Choose a place inside that area.`}
                     />
                   </div>

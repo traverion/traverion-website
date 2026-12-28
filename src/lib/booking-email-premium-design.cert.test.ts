@@ -50,4 +50,16 @@ describe('Premium booking email & receipt design (cert)', () => {
     expect(supplier).toContain("? 'Quantity'");
     expect(supplier).toContain("emailDetailRow('Pickup'");
   });
+
+  it('simplifies traveler pickup confirmation mail and distinguishes supplier previous vs new', () => {
+    expect(customer).toContain("kind === 'pickup_location_updated'");
+    expect(customer).toContain('Your pickup location has been updated.');
+    expect(customer).toContain('New pickup location');
+    expect(customer).not.toContain('Your pickup location has been successfully updated.');
+    expect(customer).not.toContain('Your tour operator has been notified.');
+    expect(customer).not.toContain('Updated pickup details are also on your booking.');
+    expect(supplier).toContain('Previous pickup location');
+    expect(supplier).toContain('New pickup location');
+    expect(supplier).toContain('A traveler has updated their pickup location.');
+  });
 });

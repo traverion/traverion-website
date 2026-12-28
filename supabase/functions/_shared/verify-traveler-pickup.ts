@@ -3,12 +3,17 @@
  * Client coordinates and address text are not accepted as proof.
  */
 
+import { pickupPlaceIsPrecise, PICKUP_PRECISE_LOCATION_MESSAGE } from './pickup-area.ts';
+
 export type VerifiedPickupPlace = {
   placeId: string;
   formattedAddress: string;
   name: string;
   lat: number;
   lng: number;
+  types?: string[];
+  primaryType?: string | null;
+  addressComponents?: Array<{ longText?: string; shortText?: string; types?: string[] }>;
 };
 
 export type PickupVerificationResult =
@@ -61,7 +66,7 @@ export async function verifyPickupPlace(
     response = await fetchImpl(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}?languageCode=en`, {
       headers: {
         'X-Goog-Api-Key': apiKey,
-        'X-Goog-FieldMask': 'id,formattedAddress,displayName,location',
+        'X-Goog-FieldMask': 'id,formattedAddress,displayName,location,types,primaryType,addressComponents',
         Referer: referer,
       },
     });
@@ -79,6 +84,9 @@ export async function verifyPickupPlace(
     formattedAddress?: string;
     displayName?: { text?: string };
     location?: { latitude?: number; longitude?: number };
+    types?: string[];
+    primaryType?: string;
+    addressComponents?: Array<{ longText?: string; shortText?: string; types?: string[] }>;
   };
   const lat = Number(data.location?.latitude);
   const lng = Number(data.location?.longitude);
@@ -86,13 +94,22 @@ export async function verifyPickupPlace(
   if (!Number.isFinite(lat) || !Number.isFinite(lng) || formattedAddress.length < 3) {
     return { ok: false, error: 'Choose a pickup location from the suggestions.', unavailable: false };
   }
+  const types = (data.types ?? []).filter((item) => typeof item === 'string' && item.trim());
+  const primaryType = (data.primaryType ?? '').trim();
+  const addressComponents = data.addressComponents ?? [];
   const place: VerifiedPickupPlace = {
     placeId: (data.id ?? id).trim(),
     formattedAddress,
     name: (data.displayName?.text ?? formattedAddress).trim() || formattedAddress,
     lat,
     lng,
+    ...(types.length ? { types } : {}),
+    ...(primaryType ? { primaryType } : {}),
+    ...(addressComponents.length ? { addressComponents } : {}),
   };
+  if (!pickupPlaceIsPrecise(place)) {
+    return { ok: false, error: PICKUP_PRECISE_LOCATION_MESSAGE, unavailable: false };
+  }
   cache.set(id, { at: now, place });
   if (place.placeId !== id) cache.set(place.placeId, { at: now, place });
   return { ok: true, place };

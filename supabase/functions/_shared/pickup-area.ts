@@ -9,10 +9,19 @@ export type PickupArea = GeoPoint & {
   placeId: string | null;
 };
 
+export type PickupAddressComponent = {
+  longText?: string;
+  shortText?: string;
+  types?: string[];
+};
+
 export type TravelerPickupPoint = GeoPoint & {
   placeId: string;
   formattedAddress: string;
   name: string;
+  types?: string[];
+  primaryType?: string | null;
+  addressComponents?: PickupAddressComponent[];
 };
 
 export const PICKUP_OUTSIDE_AREA_MESSAGE =
@@ -22,6 +31,9 @@ export const PICKUP_AREA_MISSING_MESSAGE =
   'This option does not have a pickup area yet. The operator needs to set a pickup center and radius.';
 
 export const PICKUP_CHOOSE_SUGGESTION_MESSAGE = 'Choose a pickup location from the suggestions.';
+
+export const PICKUP_PRECISE_LOCATION_MESSAGE =
+  'Choose a hotel or a street address with a street number. Cities, postal codes and streets without a number cannot be used.';
 
 export const PICKUP_LOCATION_TO_BE_CONFIRMED = 'Pickup location to be confirmed.';
 
@@ -85,7 +97,151 @@ export function parseTravelerPickupPoint(raw: unknown): TravelerPickupPoint | nu
   const formattedAddress = typeof row.formattedAddress === 'string' ? row.formattedAddress.trim() : '';
   const name = typeof row.name === 'string' ? row.name.trim() : '';
   if (!placeId || formattedAddress.length < 3 || !finiteCoord(lat, lng)) return null;
-  return { lat, lng, placeId, formattedAddress, name: name || formattedAddress };
+  const types = Array.isArray(row.types)
+    ? row.types.filter((item): item is string => typeof item === 'string' && item.trim().length > 0)
+    : undefined;
+  const primaryType = typeof row.primaryType === 'string' ? row.primaryType.trim() : '';
+  const addressComponents = Array.isArray(row.addressComponents)
+    ? (row.addressComponents as PickupAddressComponent[])
+    : undefined;
+  return {
+    lat,
+    lng,
+    placeId,
+    formattedAddress,
+    name: name || formattedAddress,
+    ...(types?.length ? { types } : {}),
+    ...(primaryType ? { primaryType } : {}),
+    ...(addressComponents?.length ? { addressComponents } : {}),
+  };
+}
+
+const GENERIC_PLACE_TYPES = new Set([
+  'locality',
+  'postal_code',
+  'postal_code_prefix',
+  'postal_code_suffix',
+  'postal_town',
+  'route',
+  'country',
+  'political',
+  'administrative_area_level_1',
+  'administrative_area_level_2',
+  'administrative_area_level_3',
+  'administrative_area_level_4',
+  'administrative_area_level_5',
+  'administrative_area_level_6',
+  'administrative_area_level_7',
+  'neighborhood',
+  'sublocality',
+  'sublocality_level_1',
+  'sublocality_level_2',
+  'colloquial_area',
+  'plus_code',
+  'geocode',
+  'continent',
+  'archipelago',
+]);
+
+const LODGING_PLACE_TYPES = new Set([
+  'lodging',
+  'hotel',
+  'motel',
+  'hostel',
+  'guest_house',
+  'bed_and_breakfast',
+  'resort_hotel',
+  'inn',
+  'campground',
+  'extended_stay_hotel',
+  'farmstay',
+  'japanese_inn',
+  'budget_japanese_inn',
+  'cottage',
+  'camping_cabin',
+]);
+
+const ESTABLISHMENT_PLACE_TYPES = new Set([
+  ...LODGING_PLACE_TYPES,
+  'establishment',
+  'point_of_interest',
+  'premise',
+  'subpremise',
+  'tourist_attraction',
+  'airport',
+  'international_airport',
+  'train_station',
+  'bus_station',
+  'transit_station',
+  'subway_station',
+  'light_rail_station',
+  'shopping_mall',
+  'museum',
+  'stadium',
+  'park',
+  'university',
+  'hospital',
+]);
+
+function componentText(components: PickupAddressComponent[] | undefined, type: string): string {
+  const row = (components ?? []).find((item) => item.types?.includes(type));
+  return (row?.longText ?? row?.shortText ?? '').trim();
+}
+
+function placeTypes(input: {
+  types?: string[] | null;
+  primaryType?: string | null;
+}): string[] {
+  const out: string[] = [];
+  if (input.primaryType) out.push(input.primaryType);
+  for (const type of input.types ?? []) out.push(type);
+  return [...new Set(out.map((type) => type.trim().toLowerCase()).filter(Boolean))];
+}
+
+/** House numbers such as 1, 12A or 12-14. Five-digit postal codes do not count. */
+export function addressLooksLikeStreetNumber(address: string): boolean {
+  const first = address.split(',')[0]?.trim() ?? '';
+  if (!first) return false;
+  const withoutPostal = first.replace(/\b\d{5}\b/g, ' ');
+  return /(?:^|\s)\d{1,4}[A-Za-z]?(?:\s*[-/]\s*\d{1,4}[A-Za-z]?)?(?=\s|$)/.test(withoutPostal);
+}
+
+function nameLooksLikeLodging(value: string): boolean {
+  return /\b(hotel|hostel|resort|lodge|inn|motel|guest\s*house|b\s*&\s*b)\b/i.test(value);
+}
+
+/** Street number, or a verified hotel / named establishment. */
+export function pickupPlaceIsPrecise(input: {
+  name?: string | null;
+  formattedAddress?: string | null;
+  types?: string[] | null;
+  primaryType?: string | null;
+  addressComponents?: PickupAddressComponent[] | null;
+}): boolean {
+  const components = input.addressComponents ?? undefined;
+  if (componentText(components, 'street_number')) return true;
+  const types = placeTypes(input);
+  if (types.some((type) => LODGING_PLACE_TYPES.has(type))) return true;
+
+  const name = (input.name ?? '').trim();
+  const address = (input.formattedAddress ?? '').trim();
+  const city = componentText(components, 'locality') || componentText(components, 'postal_town');
+  const postal = componentText(components, 'postal_code');
+  if (city && name.toLowerCase() === city.toLowerCase()) return false;
+  if (postal && (name === postal || address === postal)) return false;
+
+  if (types.length > 0) {
+    const hasEstablishment = types.some((type) => ESTABLISHMENT_PLACE_TYPES.has(type));
+    if (!hasEstablishment) {
+      return addressLooksLikeStreetNumber(address) || addressLooksLikeStreetNumber(name);
+    }
+    if (types.every((type) => GENERIC_PLACE_TYPES.has(type))) return false;
+    return name.length >= 2;
+  }
+
+  if (addressLooksLikeStreetNumber(address) || addressLooksLikeStreetNumber(name)) return true;
+  if (nameLooksLikeLodging(name) || nameLooksLikeLodging(address)) return true;
+  return false;
 }
 
 /** Replace any client place-of-stay line with the address the server accepted. */
@@ -181,6 +337,7 @@ export function travelerPickupAllowed(input: {
   if (!point || !point.placeId.trim() || point.formattedAddress.trim().length < 3 || !finiteCoord(point.lat, point.lng)) {
     return { ok: false, error: PICKUP_CHOOSE_SUGGESTION_MESSAGE };
   }
+  if (!pickupPlaceIsPrecise(point)) return { ok: false, error: PICKUP_PRECISE_LOCATION_MESSAGE };
   const distance = haversineKm(input.area, point);
   if (distance > input.area.radiusKm + 0.05) return { ok: false, error: PICKUP_OUTSIDE_AREA_MESSAGE };
   return { ok: true, address: point.formattedAddress.trim() };

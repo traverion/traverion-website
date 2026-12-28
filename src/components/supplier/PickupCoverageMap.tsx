@@ -1,12 +1,14 @@
 import { useEffect, useRef, useState } from 'react';
 import { googleMapsBrowserKey } from '../../lib/places-client';
+import { haversineKm } from '../../lib/pickup-area';
 
 type GoogleLatLng = { lat: number; lng: number };
 type GoogleMapClick = { latLng?: { lat: () => number; lng: () => number } | null };
 type GoogleMap = {
-  fitBounds: (bounds: GoogleBounds) => void;
+  fitBounds: (bounds: GoogleBounds, padding?: number) => void;
   setCenter: (center: GoogleLatLng) => void;
   setZoom: (zoom: number) => void;
+  getZoom: () => number | undefined;
   addListener: (event: string, handler: (event?: GoogleMapClick) => void) => void;
 };
 type GoogleBounds = { extend: (point: GoogleLatLng) => void };
@@ -28,6 +30,7 @@ type GoogleMapsNamespace = {
   Circle: new (opts: Record<string, unknown>) => GoogleCircle;
   Marker: new (opts: Record<string, unknown>) => GoogleMarker;
   LatLngBounds: new () => GoogleBounds;
+  event?: { trigger: (instance: GoogleMap, eventName: string) => void };
 };
 
 declare global {
@@ -40,6 +43,21 @@ declare global {
 let mapsLoader: Promise<void> | null = null;
 let mapsAuthFailed = false;
 const MAPS_AUTH_FAILURE = 'traverion-maps-auth-failure';
+
+/** Zoom that fits a coverage circle in the shorter map side, with padding. */
+export function zoomToFitPickupRadiusKm(
+  radiusKm: number,
+  lat: number,
+  widthPx: number,
+  heightPx: number,
+  paddingPx = 28
+): number {
+  const usable = Math.max(48, Math.min(widthPx, heightPx) - paddingPx * 2);
+  const diameterM = Math.max(1000, radiusKm * 2 * 1000);
+  const metersPerPixel = diameterM / usable;
+  const zoom = Math.log2((156543.03392 * Math.max(0.01, Math.cos((lat * Math.PI) / 180))) / metersPerPixel);
+  return Math.round(Math.max(3, Math.min(16, zoom)) * 100) / 100;
+}
 
 function loadGoogleMaps(key: string): Promise<void> {
   if (mapsAuthFailed) return Promise.reject(new Error('map'));
@@ -165,13 +183,27 @@ export default function PickupCoverageMap({
             circleRef.current.setRadius(radiusKm * 1000);
           }
           if (pinZoom == null) {
-            const bounds = circleRef.current.getBounds();
-            if (bounds) {
+            const fitPickupArea = () => {
+              if (!mapRef.current || !nodeRef.current || radiusKm == null) return;
+              const width = nodeRef.current.clientWidth;
+              const height = nodeRef.current.clientHeight;
+              if (width < 40 || height < 40) return;
+              maps.event?.trigger(mapRef.current, 'resize');
+              let fitKm = radiusKm;
               if (markerLat != null && markerLng != null && Number.isFinite(markerLat) && Number.isFinite(markerLng)) {
-                bounds.extend({ lat: markerLat, lng: markerLng });
+                const distance = haversineKm({ lat, lng }, { lat: markerLat, lng: markerLng });
+                if (Number.isFinite(distance)) fitKm = Math.max(fitKm, distance + 0.4);
               }
-              mapRef.current.fitBounds(bounds);
-            }
+              const zoom = zoomToFitPickupRadiusKm(fitKm, lat, width, height, 28);
+              mapRef.current.setCenter({ lat, lng });
+              mapRef.current.setZoom(zoom);
+              const applied = mapRef.current.getZoom();
+              nodeRef.current.dataset.pickupMapZoom = String(typeof applied === 'number' ? applied : zoom);
+            };
+            fitPickupArea();
+            window.requestAnimationFrame(fitPickupArea);
+            window.setTimeout(fitPickupArea, 120);
+            window.setTimeout(fitPickupArea, 400);
           }
         } else if (circleRef.current) {
           circleRef.current.setMap(null);

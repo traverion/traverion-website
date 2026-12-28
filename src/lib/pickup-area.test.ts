@@ -6,7 +6,9 @@ import {
   pickupAreaFromOption,
   restoredPickupForOption,
   travelerPickupAllowed,
+  pickupPlaceIsPrecise,
   PICKUP_OUTSIDE_AREA_MESSAGE,
+  PICKUP_PRECISE_LOCATION_MESSAGE,
 } from './pickup-area';
 
 const rovaniemi = { lat: 66.5039, lng: 25.7294 };
@@ -40,7 +42,7 @@ describe('pickup area', () => {
     const point = (km: number, id: string) => ({
       ...northOf(km),
       placeId: id,
-      formattedAddress: `Point ${km} km north`,
+      formattedAddress: `Koskikatu 1, 96200 Rovaniemi`,
       name: id,
     });
     const insideKm = haversineKm(rovaniemi, northOf(18.9));
@@ -69,8 +71,8 @@ describe('pickup area', () => {
         lat: rovaniemi.lat,
         lng: rovaniemi.lng,
         placeId: 'fake-place',
-        formattedAddress: 'Helsinki Central, far outside the area',
-        name: 'Helsinki',
+        formattedAddress: 'Mannerheimintie 1, Helsinki',
+        name: 'Helsinki Central',
       },
     });
     expect(manipulated.ok).toBe(true);
@@ -104,8 +106,8 @@ describe('pickup area', () => {
         lat: 60.17,
         lng: 24.94,
         placeId: 'helsinki',
-        formattedAddress: 'Helsinki',
-        name: 'Helsinki',
+        formattedAddress: 'Mannerheimintie 1, 00100 Helsinki, Finland',
+        name: 'Helsinki Central Railway Station',
       },
     });
     expect(outside.ok).toBe(false);
@@ -116,6 +118,98 @@ describe('pickup area', () => {
     expect(notesWithVerifiedPickup('Place of stay: Arctic city\n\nWindow seat', 'Apukka Resort, Rovaniemi')).toBe(
       'Place of stay: Apukka Resort, Rovaniemi\n\nWindow seat'
     );
+  });
+
+  it('accepts a street number or a hotel and rejects cities, postal codes and streets without a number', () => {
+    const area = pickupAreaFromOption({
+      fulfillment: 'pickup',
+      pickupPlace: 'Rovaniemi',
+      pickupCenterLat: rovaniemi.lat,
+      pickupCenterLng: rovaniemi.lng,
+      pickupRadiusKm: 15,
+      pickupPlaceId: 'center',
+    });
+    const street = travelerPickupAllowed({
+      fulfillment: 'pickup',
+      area,
+      point: {
+        ...rovaniemi,
+        placeId: 'street-1',
+        formattedAddress: 'Koskikatu 1, 96200 Rovaniemi, Finland',
+        name: 'Koskikatu 1',
+        types: ['street_address'],
+        addressComponents: [
+          { longText: '1', types: ['street_number'] },
+          { longText: 'Koskikatu', types: ['route'] },
+        ],
+      },
+    });
+    expect(street.ok).toBe(true);
+    const hotel = travelerPickupAllowed({
+      fulfillment: 'pickup',
+      area,
+      point: {
+        ...rovaniemi,
+        placeId: 'hotel-2',
+        formattedAddress: 'Koskikatu 4, 96200 Rovaniemi, Finland',
+        name: 'Santa Claus Hotel',
+        types: ['lodging', 'establishment', 'point_of_interest'],
+        primaryType: 'lodging',
+      },
+    });
+    expect(hotel.ok).toBe(true);
+    expect(pickupPlaceIsPrecise({ name: 'Rovaniemi', formattedAddress: 'Rovaniemi, Finland', types: ['locality', 'political'] })).toBe(false);
+    expect(pickupPlaceIsPrecise({ name: '96200', formattedAddress: '96200 Rovaniemi, Finland', types: ['postal_code'] })).toBe(false);
+    expect(
+      pickupPlaceIsPrecise({
+        name: 'Koskikatu',
+        formattedAddress: 'Koskikatu, Rovaniemi, Finland',
+        types: ['route'],
+        addressComponents: [{ longText: 'Koskikatu', types: ['route'] }],
+      })
+    ).toBe(false);
+    const city = travelerPickupAllowed({
+      fulfillment: 'pickup',
+      area,
+      point: {
+        ...rovaniemi,
+        placeId: 'city-1',
+        formattedAddress: 'Rovaniemi, Finland',
+        name: 'Rovaniemi',
+        types: ['locality', 'political'],
+        primaryType: 'locality',
+      },
+    });
+    expect(city.ok).toBe(false);
+    if (!city.ok) expect(city.error).toBe(PICKUP_PRECISE_LOCATION_MESSAGE);
+    const postal = travelerPickupAllowed({
+      fulfillment: 'pickup',
+      area,
+      point: {
+        ...rovaniemi,
+        placeId: 'postal-1',
+        formattedAddress: '96200 Rovaniemi, Finland',
+        name: '96200',
+        types: ['postal_code'],
+        primaryType: 'postal_code',
+      },
+    });
+    expect(postal.ok).toBe(false);
+    if (!postal.ok) expect(postal.error).toBe(PICKUP_PRECISE_LOCATION_MESSAGE);
+    const streetOnly = travelerPickupAllowed({
+      fulfillment: 'pickup',
+      area,
+      point: {
+        ...rovaniemi,
+        placeId: 'route-1',
+        formattedAddress: 'Koskikatu, Rovaniemi, Finland',
+        name: 'Koskikatu',
+        types: ['route'],
+        primaryType: 'route',
+      },
+    });
+    expect(streetOnly.ok).toBe(false);
+    if (!streetOnly.ok) expect(streetOnly.error).toBe(PICKUP_PRECISE_LOCATION_MESSAGE);
   });
 
   it('does not accept free text without a place id', () => {

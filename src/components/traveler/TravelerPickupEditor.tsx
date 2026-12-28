@@ -3,6 +3,7 @@ import PickupLocationSearch from '../checkout/PickupLocationSearch';
 import PickupCoverageMap from '../supplier/PickupCoverageMap';
 import {
   PICKUP_AREA_MISSING_MESSAGE,
+  PICKUP_PRECISE_LOCATION_MESSAGE,
   travelerPickupAllowed,
   type PickupArea,
   type TravelerPickupPoint,
@@ -31,6 +32,12 @@ export default function TravelerPickupEditor({
     area,
     point: selected,
   });
+  const unchanged = Boolean(
+    selected &&
+      initial &&
+      selected.placeId === initial.placeId &&
+      selected.formattedAddress.trim() === initial.formattedAddress.trim()
+  );
 
   return (
     <div className="mt-3 rounded-2xl border border-black/10 bg-white p-4">
@@ -44,6 +51,7 @@ export default function TravelerPickupEditor({
             lng={area.lng}
             radiusKm={area.radiusKm}
             marker={selected ? { lat: selected.lat, lng: selected.lng } : null}
+            className="h-72 w-full overflow-hidden rounded-lg border border-[#e5e7eb] bg-white"
             fallback={`Pickup area ${area.label || 'set by the operator'}, ${area.radiusKm} km radius. The map could not be loaded. Choose a place inside that area.`}
           />
         </div>
@@ -59,17 +67,16 @@ export default function TravelerPickupEditor({
         area={area}
         selected={selected}
         onSelect={setSelected}
-        placeholder="Hotel or address"
+        placeholder="Hotel or street address"
       />
-      {selected ? (
-        <div className="mt-3 rounded-xl border border-black/10 bg-[#f8fafc] px-3 py-2">
-          <p className="text-sm font-semibold text-ink">{selected.name}</p>
-          <p className="text-sm text-ink-muted">{selected.formattedAddress}</p>
-        </div>
-      ) : null}
-      {!decision.ok && selected ? (
+      {!decision.ok && selected && decision.error !== PICKUP_PRECISE_LOCATION_MESSAGE ? (
         <p className="mt-3 text-sm text-red-800" role="status">
           {decision.error}
+        </p>
+      ) : null}
+      {unchanged ? (
+        <p className="mt-3 text-sm text-ink-muted" role="status">
+          Choose a different location to save a change.
         </p>
       ) : null}
       {error ? (
@@ -84,9 +91,9 @@ export default function TravelerPickupEditor({
         <button
           type="button"
           className="tv-btn-primary"
-          disabled={saving || !decision.ok || !selected}
+          disabled={saving || !decision.ok || !selected || unchanged}
           onClick={() => {
-            if (selected && decision.ok) onSave(selected);
+            if (selected && decision.ok && !unchanged) onSave(selected);
           }}
         >
           {saving ? 'Saving…' : 'Save pickup location'}

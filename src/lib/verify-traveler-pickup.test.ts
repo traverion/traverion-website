@@ -70,14 +70,65 @@ describe('authoritative pickup verification', () => {
       fetchImpl: async () =>
         googleResponse({
           id: 'ChIJhelsinkiFar1',
-          formattedAddress: 'Helsinki Central Railway Station',
+          formattedAddress: 'Kaivokatu 1, 00100 Helsinki, Finland',
+          displayName: { text: 'Helsinki Central Railway Station' },
           location: { latitude: 60.171, longitude: 24.941 },
+          types: ['train_station', 'transit_station', 'establishment', 'point_of_interest'],
+          primaryType: 'train_station',
         }),
     });
     expect(verified.ok).toBe(true);
     if (!verified.ok) return;
     const decision = travelerPickupAllowed({ fulfillment: 'pickup', area, point: verified.place });
     expect(decision.ok).toBe(false);
+  });
+
+  it('rejects a city, a postal code and a street without a number', async () => {
+    const city = await verifyPickupPlace('ChIJrovaniemiCity1', {
+      apiKey: 'server-key',
+      now: 7_000,
+      fetchImpl: async () =>
+        googleResponse({
+          id: 'ChIJrovaniemiCity1',
+          formattedAddress: 'Rovaniemi, Finland',
+          displayName: { text: 'Rovaniemi' },
+          location: { latitude: 66.5039, longitude: 25.7294 },
+          types: ['locality', 'political'],
+          primaryType: 'locality',
+        }),
+    });
+    expect(city).toMatchObject({ ok: false, unavailable: false });
+
+    const postal = await verifyPickupPlace('ChIJrovaniemiPost1', {
+      apiKey: 'server-key',
+      now: 8_000,
+      fetchImpl: async () =>
+        googleResponse({
+          id: 'ChIJrovaniemiPost1',
+          formattedAddress: '96200 Rovaniemi, Finland',
+          displayName: { text: '96200' },
+          location: { latitude: 66.5039, longitude: 25.7294 },
+          types: ['postal_code'],
+          primaryType: 'postal_code',
+        }),
+    });
+    expect(postal).toMatchObject({ ok: false, unavailable: false });
+
+    const street = await verifyPickupPlace('ChIJkoskikatuRoute1', {
+      apiKey: 'server-key',
+      now: 9_000,
+      fetchImpl: async () =>
+        googleResponse({
+          id: 'ChIJkoskikatuRoute1',
+          formattedAddress: 'Koskikatu, Rovaniemi, Finland',
+          displayName: { text: 'Koskikatu' },
+          location: { latitude: 66.5039, longitude: 25.7294 },
+          types: ['route'],
+          primaryType: 'route',
+          addressComponents: [{ longText: 'Koskikatu', types: ['route'] }],
+        }),
+    });
+    expect(street).toMatchObject({ ok: false, unavailable: false });
   });
 
   it('rejects an unknown place and fails closed when Google or the server key is unavailable', async () => {

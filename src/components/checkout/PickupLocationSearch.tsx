@@ -9,6 +9,7 @@ import {
 import {
   haversineKm,
   PICKUP_AREA_MISSING_MESSAGE,
+  PICKUP_OUTSIDE_AREA_MESSAGE,
   travelerPickupAllowed,
   type PickupArea,
   type TravelerPickupPoint,
@@ -36,7 +37,7 @@ export default function PickupLocationSearch({
   area = null,
   selected,
   onSelect,
-  placeholder = 'Hotel or address',
+  placeholder = 'Hotel or street address',
   purpose = 'traveler',
 }: Props) {
   const configured = placesSearchConfigured();
@@ -119,17 +120,24 @@ export default function PickupLocationSearch({
         formattedAddress: place.formattedAddress,
         lat: place.lat,
         lng: place.lng,
+        types: place.types,
+        primaryType: place.primaryType,
+        addressComponents: place.addressComponents,
       };
       if (purpose === 'traveler' && area) {
         const decision = travelerPickupAllowed({ fulfillment: 'pickup', area, point });
         if (!decision.ok) {
-          const distance = haversineKm(area, point);
-          const km = Number.isFinite(distance) ? Math.max(1, Math.round(distance)) : null;
-          setSearchError(
-            km != null
-              ? `This location is about ${km} km from ${area.label || 'the pickup center'}, outside the ${area.radiusKm} km area.`
-              : decision.error
-          );
+          if (decision.error === PICKUP_OUTSIDE_AREA_MESSAGE) {
+            const distance = haversineKm(area, point);
+            const km = Number.isFinite(distance) ? Math.max(1, Math.round(distance)) : null;
+            setSearchError(
+              km != null
+                ? `This location is about ${km} km from ${area.label || 'the pickup center'}, outside the ${area.radiusKm} km area.`
+                : decision.error
+            );
+          } else {
+            setSearchError(decision.error);
+          }
           onSelect(null);
           return;
         }
@@ -146,6 +154,10 @@ export default function PickupLocationSearch({
   };
 
   if (selected) {
+    const selectedDecision =
+      purpose === 'traveler'
+        ? travelerPickupAllowed({ fulfillment: 'pickup', area, point: selected })
+        : { ok: true as const };
     return (
       <div className="rounded-xl border border-black/10 bg-white px-3 py-3">
         <p className="text-[11px] font-semibold uppercase tracking-[0.14em] text-ink-faint">{label}</p>
@@ -153,8 +165,13 @@ export default function PickupLocationSearch({
         {selected.name && selected.formattedAddress && selected.name !== selected.formattedAddress ? (
           <p className="mt-0.5 text-sm text-ink-muted break-words">{selected.formattedAddress}</p>
         ) : null}
-        {purpose === 'traveler' ? (
+        {purpose === 'traveler' && selectedDecision.ok ? (
           <p className="mt-1 text-xs font-medium text-emerald-800">Inside the pickup area.</p>
+        ) : null}
+        {purpose === 'traveler' && !selectedDecision.ok ? (
+          <p className="mt-1 text-xs font-medium text-red-700" role="alert">
+            {selectedDecision.error}
+          </p>
         ) : null}
         <button
           type="button"

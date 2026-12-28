@@ -172,7 +172,11 @@ function wrapCustomerDocument(params: {
   return transactionalEmailDocument({
     headline: params.headline,
     introHtml: params.intro,
-    bodyHtml: `${params.productHtml ?? ''}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid ${EMAIL_THEME.divider};">${params.detailRowsHtml}</table>${params.extraHtml}`,
+    bodyHtml: `${params.productHtml ?? ''}${
+      params.detailRowsHtml.trim()
+        ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid ${EMAIL_THEME.divider};">${params.detailRowsHtml}</table>`
+        : ''
+    }${params.extraHtml}`,
     ctaUrl,
     ctaLabel,
     preheader: params.headline,
@@ -1078,7 +1082,7 @@ const handler = async (req: Request): Promise<Response> => {
       intro = `<p style="margin:0 0 8px;">${escapeHtml(greeting)}</p><p style="margin:0;">Your tour <strong>${escapeHtml(title)}</strong> still needs a pickup location. Open My bookings and add where we should collect you before departure.</p>`;
       footerNote = 'We stop reminding you once a valid pickup location is saved, or after departure.';
     } else if (kind === 'pickup_location_updated') {
-      headline = 'Pickup details updated';
+      headline = 'Pickup location updated';
       const snap =
         bookingRow?.purchase_snapshot && typeof bookingRow.purchase_snapshot === 'object'
           ? (bookingRow.purchase_snapshot as Record<string, unknown>)
@@ -1089,28 +1093,13 @@ const handler = async (req: Request): Promise<Response> => {
           : '';
       const pickupAddress =
         typeof snap?.travelerPickupAddress === 'string' ? snap.travelerPickupAddress.trim() : '';
-      const startHm = typeof snap?.startTimeHm === 'string' ? snap.startTimeHm.trim() : '';
-      const tz = typeof snap?.departureTimezone === 'string' ? snap.departureTimezone.trim() : '';
-      const dateLabel = bookingDate
-        ? new Date(`${bookingDate}T12:00:00`).toLocaleDateString('en-GB', {
-            day: 'numeric',
-            month: 'long',
-            year: 'numeric',
-          })
-        : '';
-      const when = [dateLabel, startHm ? travelerTimeLabel(startHm, tz) : ''].filter(Boolean).join(' · ');
-      const party =
-        confirmedPaidExtra?.lines.find((line) => line.startsWith('Participants: '))?.slice('Participants: '.length) ||
-        (typeof guests === 'number' && guests > 0 ? `${guests} participants` : '');
-      intro = `<p style="margin:0 0 8px;">${escapeHtml(greeting)}</p><p style="margin:0;">Your pickup location has been successfully updated.</p>`;
-      extraHtml = `<p style="margin:16px 0 4px;font-size:16px;font-weight:700;color:${EMAIL_THEME.text};">${escapeHtml(title)}</p>`;
-      if (when) extraHtml += `<p style="margin:0;font-size:14px;color:${EMAIL_THEME.muted};">${escapeHtml(when)}</p>`;
-      if (party) extraHtml += `<p style="margin:0 0 12px;font-size:14px;color:${EMAIL_THEME.muted};">${escapeHtml(party)}</p>`;
-      extraHtml += `<p style="margin:12px 0 4px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${EMAIL_THEME.faint};">New pickup location</p>`;
+      intro = `<p style="margin:0 0 8px;">${escapeHtml(greeting)}</p><p style="margin:0;">Your pickup location has been updated.</p>`;
+      extraHtml = `<p style="margin:16px 0 4px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${EMAIL_THEME.faint};">New pickup location</p>`;
       if (pickupName) extraHtml += `<p style="margin:0;font-size:15px;font-weight:700;color:${EMAIL_THEME.text};">${escapeHtml(pickupName)}</p>`;
-      if (pickupAddress) extraHtml += `<p style="margin:0;font-size:14px;color:${EMAIL_THEME.muted};">${escapeHtml(pickupAddress)}</p>`;
-      extraHtml += `<p style="margin:12px 0 0;font-size:14px;color:${EMAIL_THEME.text};">Your tour operator has been notified.</p>`;
-      footerNote = 'Updated pickup details are also on your booking.';
+      if (pickupAddress && pickupAddress !== pickupName) {
+        extraHtml += `<p style="margin:0;font-size:14px;color:${EMAIL_THEME.muted};">${escapeHtml(pickupAddress)}</p>`;
+      }
+      footerNote = '';
     } else if (kind === 'pickup_confirmed') {
       headline = 'Pickup time confirmed';
       intro = `<p style="margin:0 0 8px;">${escapeHtml(greeting)}</p><p style="margin:0;">Your host confirmed the pickup time for this booking. Details below — also visible in My bookings.</p>`;
@@ -1275,9 +1264,12 @@ const handler = async (req: Request): Promise<Response> => {
       kind === 'booking_confirmed_paid'
         ? emailProductBlock({ title, option: optionLine, imageUrl: listingImageUrl })
         : '';
-    const detailRows = `${buildDetailRows(detailPayload, {
-      omitTitle: kind === 'booking_confirmed_paid',
-    })}${confirmedPaidExtra?.html ?? ''}`;
+    const detailRows =
+      kind === 'pickup_location_updated'
+        ? ''
+        : `${buildDetailRows(detailPayload, {
+            omitTitle: kind === 'booking_confirmed_paid',
+          })}${confirmedPaidExtra?.html ?? ''}`;
     const messageBody = bookingMessageBodyFromDiffs(
       diffs,
       allowCallerFieldDiffs ? body.messagePreview : undefined,
@@ -1319,7 +1311,24 @@ const handler = async (req: Request): Promise<Response> => {
       subjectForKind(kind, title, publicReference || undefined, listingKind, operatorName),
       '',
     ];
-    if (publicReference) textParts.push(`Booking reference: ${publicReference}`);
+    if (kind === 'pickup_location_updated') {
+      const snap =
+        bookingRow?.purchase_snapshot && typeof bookingRow.purchase_snapshot === 'object'
+          ? (bookingRow.purchase_snapshot as Record<string, unknown>)
+          : null;
+      const pickupName =
+        typeof snap?.travelerPickupName === 'string' && snap.travelerPickupName.trim()
+          ? snap.travelerPickupName.trim()
+          : '';
+      const pickupAddress =
+        typeof snap?.travelerPickupAddress === 'string' ? snap.travelerPickupAddress.trim() : '';
+      textParts.length = 0;
+      textParts.push(greeting, '', 'Your pickup location has been updated.', '');
+      if (pickupName) textParts.push(pickupName);
+      if (pickupAddress && pickupAddress !== pickupName) textParts.push(pickupAddress);
+      textParts.push('', `${ctaLabel}: ${bookingCta}`, '', '— Traverion');
+    } else if (publicReference) textParts.push(`Booking reference: ${publicReference}`);
+    if (kind !== 'pickup_location_updated') {
     // Phase 1576: stay text mirrors HTML Check-in / Check-out (not Date alone).
     // Rentals: Pickup / Return with exact times when available.
     {
@@ -1351,6 +1360,7 @@ const handler = async (req: Request): Promise<Response> => {
     if (kind === 'booking_confirmed_paid' && (refDigits || publicReference)) {
       textParts.push('', 'A PDF receipt is attached to this email.');
     }
+    }
     if (kind === 'new_booking_message') {
       textParts.length = 0;
       textParts.push(
@@ -1361,7 +1371,7 @@ const handler = async (req: Request): Promise<Response> => {
           ctaUrl: bookingCta,
         }),
       );
-    } else {
+    } else if (kind !== 'pickup_location_updated') {
       if (diffs.length) {
         textParts.push('', fieldDiffPlainText(diffs));
       }
