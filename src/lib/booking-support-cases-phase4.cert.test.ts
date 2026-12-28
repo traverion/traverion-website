@@ -53,6 +53,8 @@ describe('Phase 4: booking support cases & customer protection', () => {
     expect(panel).toContain('Report a booking problem');
     expect(panel).toContain('Contact operator');
     expect(panel).toContain('Contact Traverion Support');
+    expect(panel).toContain('SUPPORT_CASE_DESCRIPTION_MIN');
+    expect(panel).toContain('more character');
     expect(trips).toContain('BookingSupportCasePanel');
     expect(admin).toContain('Approve full refund');
     expect(admin).toContain('Internal payout holds');
