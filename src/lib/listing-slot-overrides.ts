@@ -80,6 +80,19 @@ export function resolveSlotCapacity(params: {
   return Math.max(0, Math.min(SLOT_OVERRIDE_CAPACITY_MAX, Math.floor(params.override.capacity)));
 }
 
+/** Schedule capacity after the date+time override, including a 0 close. */
+export function applySlotOverrideCapacity(
+  scheduleCapacity: number,
+  date: string,
+  startTimeHm: string,
+  slotOverrides?: ListingSlotOverride[] | null
+): number {
+  return resolveSlotCapacity({
+    scheduleCapacity,
+    override: findSlotOverride(slotOverrides ?? undefined, date, startTimeHm),
+  });
+}
+
 export function resolveSlotCutoffHours(params: {
   baselineCutoffHours: number;
   override?: ListingSlotOverride | null;

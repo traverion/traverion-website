@@ -1,4 +1,5 @@
 import { listingShapeHasBookablePrice, optionHeadlineUnitPrice } from './price-categories';
+import { applySlotOverrideCapacity, type ListingSlotOverride } from './listing-slot-overrides';
 import type { ListingBookingOption, ListingOptionSchedule } from '../types/listingExtras';
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/;
@@ -516,7 +517,8 @@ export type TourSellingDeparture = {
 /** Partner Calendar: what travelers can still book on this date (ready schedules only). */
 export function tourSellingDeparturesOnDate(
   options: ListingBookingOption[] | null | undefined,
-  localDateIso: string
+  localDateIso: string,
+  slotOverrides?: ListingSlotOverride[] | null
 ): TourSellingDeparture[] {
   const out: TourSellingDeparture[] = [];
   for (const option of options ?? []) {
@@ -532,7 +534,12 @@ export function tourSellingDeparturesOnDate(
             scheduleId: s.id,
             scheduleName: scheduleHeadlineName(s, 0),
             startTime,
-            maxSpotsPerSlot: s.maxSpotsPerSlot,
+            maxSpotsPerSlot: applySlotOverrideCapacity(
+              s.maxSpotsPerSlot,
+              localDateIso,
+              startTime,
+              slotOverrides
+            ),
           });
         }
       }
@@ -563,7 +570,12 @@ export function tourSellingDeparturesOnDate(
       scheduleId: option.id,
       scheduleName: optionName,
       startTime: start,
-      maxSpotsPerSlot: Math.min(99, spots),
+      maxSpotsPerSlot: applySlotOverrideCapacity(
+        Math.min(99, spots),
+        localDateIso,
+        start,
+        slotOverrides
+      ),
     });
   }
   return out.sort((a, b) => {
@@ -655,7 +667,8 @@ export function applyScheduleToOption(
 export function optionCapacityForDepartureTime(
   option: ListingBookingOption,
   localDateIso: string,
-  startTimeHm: string
+  startTimeHm: string,
+  slotOverrides?: ListingSlotOverride[] | null
 ): { maxSpotsPerSlot: number; maxPersons: number } | null {
   if (listingOptionHasSchedules(option)) {
     const resolved = resolveScheduleForDate(option, localDateIso, startTimeHm);
@@ -671,7 +684,12 @@ export function optionCapacityForDepartureTime(
     const resolvedMax =
       resolved.maxPersons >= 1 ? resolved.maxPersons : option.maxPersons;
     return {
-      maxSpotsPerSlot: Math.min(99, Math.floor(inheritedSpots)),
+      maxSpotsPerSlot: applySlotOverrideCapacity(
+        Math.min(99, Math.floor(inheritedSpots)),
+        localDateIso,
+        startTimeHm,
+        slotOverrides
+      ),
       maxPersons: resolvedMax,
     };
   }
@@ -679,7 +697,12 @@ export function optionCapacityForDepartureTime(
   const spots = option.maxSpotsPerSlot;
   if (typeof spots !== 'number' || !Number.isFinite(spots) || spots < 1) return null;
   return {
-    maxSpotsPerSlot: Math.min(99, Math.floor(spots)),
+    maxSpotsPerSlot: applySlotOverrideCapacity(
+      Math.min(99, Math.floor(spots)),
+      localDateIso,
+      startTimeHm,
+      slotOverrides
+    ),
     maxPersons: option.maxPersons,
   };
 }

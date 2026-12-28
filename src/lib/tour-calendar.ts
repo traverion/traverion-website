@@ -137,7 +137,7 @@ export function tourDayAvailabilityReason(params: {
     return 'unavailable_departure';
   }
 
-  const selling = tourSellingDeparturesOnDate(params.options, params.iso);
+  const selling = tourSellingDeparturesOnDate(params.options, params.iso, params.slotOverrides);
   if (selling.length < 1) return 'unavailable_departure';
 
   const listingCutoff = normalizeBookingCutoffHours(params.cutoffHoursBeforeStart);

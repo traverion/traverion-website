@@ -79,6 +79,22 @@ describe('tourPublicAvailabilityRemaining', () => {
     expect(r.available).toBe(true);
   });
 
+  it('treats a closed departure capacity of 0 as unavailable', () => {
+    const r = tourPublicAvailabilityRemaining({
+      date: '2026-10-01',
+      guests: 1,
+      dayCapacityOverride: null,
+      paidGuestsDay: 0,
+      fallbackDayCapacity: 8,
+      startTimeHm: '20:00',
+      slotMaxSpots: 0,
+      paidGuestsSlot: 0,
+    });
+    expect(r.scope).toBe('departure');
+    expect(r.remaining).toBe(0);
+    expect(r.available).toBe(false);
+  });
+
   it('fails closed when listing-wide fallback is unknown (Phase 1163)', () => {
     const r = tourPublicAvailabilityRemaining({
       date: '2026-10-01',

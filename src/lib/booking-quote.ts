@@ -196,8 +196,13 @@ export function tourBookableSellingDeparturesOnDate(
     cutoffHoursBeforeStart?: number | null;
     timeZone?: string | null;
     nowMs?: number;
-    /** Date-specific cutoff overrides from listing_extras.slotOverrides */
-    slotOverrides?: Array<{ date: string; startTimeHm: string; cutoffHours?: number }> | null;
+    /** Date-specific capacity and cutoff overrides from listing_extras.slotOverrides */
+    slotOverrides?: Array<{
+      date: string;
+      startTimeHm: string;
+      capacity?: number;
+      cutoffHours?: number;
+    }> | null;
     /** `YYYY-MM-DD|HH:MM|optionId` for departures that already have a confirmed paid booking. */
     confirmedDepartureKeys?: ReadonlySet<string>;
   } = {}
@@ -206,7 +211,7 @@ export function tourBookableSellingDeparturesOnDate(
   const timeZone = resolveDepartureTimezone(params.timeZone);
   const byId = new Map((options ?? []).map((o) => [o.id, o]));
   const overrides = params.slotOverrides ?? [];
-  return tourSellingDeparturesOnDate(options, isoDate).filter((d) => {
+  return tourSellingDeparturesOnDate(options, isoDate, params.slotOverrides).filter((d) => {
     const hm = d.startTime.trim();
     const baseline = effectiveBookingCutoffHours(
       byId.get(d.optionId)?.bookingCutoffHoursBeforeStart,
@@ -256,7 +261,9 @@ export function listingHasBookableDepartureOnDate(
     nowMs,
     slotOverrides: extras.slotOverrides,
   });
-  const selling = tourSellingDeparturesOnDate(opts, isoDate).filter((d) => d.startTime.trim());
+  const selling = tourSellingDeparturesOnDate(opts, isoDate, extras.slotOverrides).filter((d) =>
+    d.startTime.trim()
+  );
   if (selling.length === 0) {
     // Weekday/window open but no concrete start times — cutoff cannot be evaluated.
     return cutoff <= 0;

@@ -19,7 +19,8 @@ export function departureSlotSpotsLeft(params: {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !time) return null;
   const spots = params.maxSpotsPerSlot;
   // Phase 1203: parity with tourPublicAvailabilityRemaining — unknown slot cap is null, not invent.
-  if (typeof spots !== 'number' || !Number.isFinite(spots) || spots < 1) return null;
+  if (typeof spots !== 'number' || !Number.isFinite(spots) || spots < 0) return null;
+  if (spots === 0) return 0;
   const slotCap = Math.min(99, Math.floor(spots));
   // Phase 1113: slot remaining ∩ day remaining when a day override exists.
   return tourDepartureRemainingSeats({

@@ -170,4 +170,32 @@ describe('tourDepartureSlotCapacity', () => {
       })
     ).toBeNull();
   });
+
+  it('closes a departure when a slot override sets capacity to 0', () => {
+    const extras = {
+      bookingOptions: [
+        {
+          id: 'opt-1',
+          name: 'Standard',
+          priceUsd: 100,
+          minPersons: 1,
+          maxPersons: 12,
+          maxSpotsPerSlot: 8,
+          weekdays: weekdaysAll,
+          availabilityDateFrom: '2026-09-01',
+          availabilityDateTo: '2026-12-31',
+          startTime: '18:30',
+        },
+      ],
+      slotOverrides: [{ date: '2026-12-29', startTimeHm: '18:30', capacity: 0 }],
+    };
+    expect(
+      tourDepartureSlotCapacity({
+        listing_extras: extras,
+        bookingDate: '2026-12-29',
+        bookingOptionId: 'opt-1',
+        startTime: '18:30',
+      })
+    ).toBe(0);
+  });
 });

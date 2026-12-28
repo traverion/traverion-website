@@ -647,7 +647,12 @@ export default function BookingPage({
     if (slotSelected && departureTime && appliedOption) {
       // Phase 1170: schedule-resolved cap (parity with multi-departure path / 1162).
       const baseOpt = selectedVariant?.listingOption ?? appliedOption;
-      const cap = optionCapacityForDepartureTime(baseOpt, day, departureTime);
+      const cap = optionCapacityForDepartureTime(
+        baseOpt,
+        day,
+        departureTime,
+        tour.listingExtras?.slotOverrides
+      );
       if (!cap) return null;
       return departureSlotSpotsLeft({
         dayIso: day,
@@ -666,7 +671,12 @@ export default function BookingPage({
         dayIso: day,
         departures: bookableDepartureTimes
           .map((time) => {
-            const cap = optionCapacityForDepartureTime(baseOpt, day, time);
+            const cap = optionCapacityForDepartureTime(
+              baseOpt,
+              day,
+              time,
+              tour.listingExtras?.slotOverrides
+            );
             if (!cap) return null;
             return {
               startTimeHm: time,
@@ -684,7 +694,16 @@ export default function BookingPage({
     // Never show raw day-cap seats for expired / unbookable departures.
     if (appliedOption) return 0;
     return null;
-  }, [date, dayCapacitySnap, soldOutDates, departureTime, appliedOption, bookableDepartureTimes, selectedVariant]);
+  }, [
+    date,
+    dayCapacitySnap,
+    soldOutDates,
+    departureTime,
+    appliedOption,
+    bookableDepartureTimes,
+    selectedVariant,
+    tour.listingExtras?.slotOverrides,
+  ]);
 
   const spotsLeftIsDepartureCapacity = Boolean(departureTime) && Boolean(appliedOption);
 

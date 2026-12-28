@@ -337,7 +337,7 @@ export async function checkAvailability(
       Boolean(startHm) &&
       typeof opts?.slotMaxSpots === 'number' &&
       Number.isFinite(opts.slotMaxSpots) &&
-      opts.slotMaxSpots >= 1;
+      opts.slotMaxSpots >= 0;
     const capacityUnknown =
       dayOverride == null &&
       !slotResolved &&

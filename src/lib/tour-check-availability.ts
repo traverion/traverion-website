@@ -21,7 +21,7 @@ export function tourPublicAvailabilityRemaining(params: {
       : null;
   const start = (params.startTimeHm ?? '').trim();
   const slotCap =
-    typeof params.slotMaxSpots === 'number' && Number.isFinite(params.slotMaxSpots) && params.slotMaxSpots >= 1
+    typeof params.slotMaxSpots === 'number' && Number.isFinite(params.slotMaxSpots) && params.slotMaxSpots >= 0
       ? Math.floor(params.slotMaxSpots)
       : null;
   // Phase 1113: slot remaining ∩ day remaining when a day override exists.

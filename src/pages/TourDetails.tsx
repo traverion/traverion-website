@@ -684,7 +684,12 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
     if (slotSelected && selectedOptionApplied && effectiveStart) {
       // Phase 1170: schedule-resolved cap (parity with departure chips / 1162) — not option headline.
       const baseOpt = selectedOption ?? selectedOptionApplied;
-      const cap = optionCapacityForDepartureTime(baseOpt, day, effectiveStart);
+      const cap = optionCapacityForDepartureTime(
+        baseOpt,
+        day,
+        effectiveStart,
+        tour?.listingExtras?.slotOverrides
+      );
       if (!cap) return null;
       return departureSlotSpotsLeft({
         dayIso: day,
@@ -703,7 +708,12 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
         dayIso: day,
         departures: departureTimes
           .map((time) => {
-            const cap = optionCapacityForDepartureTime(selectedOption, day, time);
+            const cap = optionCapacityForDepartureTime(
+              selectedOption,
+              day,
+              time,
+              tour?.listingExtras?.slotOverrides
+            );
             if (!cap) return null;
             return {
               startTimeHm: time,
@@ -777,7 +787,12 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
       : undefined;
     if (dayCap != null && dayCap < 1) return true;
     return departureTimes.every((time) => {
-      const cap = optionCapacityForDepartureTime(selectedOption, day, time);
+      const cap = optionCapacityForDepartureTime(
+        selectedOption,
+        day,
+        time,
+        tour?.listingExtras?.slotOverrides
+      );
       if (!cap) return true; // unresolved = not bookable
       const left = departureSlotSpotsLeft({
         dayIso: day,
@@ -791,7 +806,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
       });
       return left != null && left < 1;
     });
-  }, [bookingDate, dayCapacitySnap, selectedOption, departureTimes]);
+  }, [bookingDate, dayCapacitySnap, selectedOption, departureTimes, tour?.listingExtras?.slotOverrides]);
 
   // Phase 1167: mirror BookingPage 1103 — unknown remaining must not open checkout.
   // Phase 1230: unknown party bounds (1229) also block Continue.
@@ -2319,7 +2334,12 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
                                     const dayCap = dayCapacitySnap.capByDay.has(day)
                                       ? dayCapacitySnap.capByDay.get(day)
                                       : undefined;
-                                    const cap = optionCapacityForDepartureTime(selectedOption, day, time);
+                                    const cap = optionCapacityForDepartureTime(
+                                      selectedOption,
+                                      day,
+                                      time,
+                                      tour?.listingExtras?.slotOverrides
+                                    );
                                     if (!cap) return 0;
                                     return departureSlotSpotsLeft({
                                       dayIso: day,

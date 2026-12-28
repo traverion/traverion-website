@@ -947,6 +947,7 @@ export function tourDepartureSlotCapacity(input: {
     return null;
   }
   const date = (input.bookingDate ?? '').trim();
+  let scheduled: number | null = null;
   if (option.schedules && option.schedules.length > 0) {
     const resolved = resolveScheduleForDate(option, date, input.startTime);
     if (!resolved) return null;
@@ -955,13 +956,44 @@ export function tourDepartureSlotCapacity(input: {
         ? resolved.maxSpotsPerSlot
         : option.maxSpotsPerSlot;
     if (typeof spots !== 'number' || !Number.isFinite(spots) || spots < 1) return null;
-    return Math.min(99, Math.floor(spots));
-  }
-  const spots = option.maxSpotsPerSlot;
-  if (typeof spots === 'number' && Number.isFinite(spots) && spots >= 1) {
-    return Math.min(99, Math.floor(spots));
+    scheduled = Math.min(99, Math.floor(spots));
+  } else {
+    const spots = option.maxSpotsPerSlot;
+    if (typeof spots === 'number' && Number.isFinite(spots) && spots >= 1) {
+      scheduled = Math.min(99, Math.floor(spots));
+    }
   }
   // Phase 1205: unknown legacy slot cap → null (no invent from maxPersons).
+  if (scheduled == null) return null;
+  const override = slotOverrideCapacity(input.listing_extras, date, input.startTime);
+  if (override == null) return scheduled;
+  return override;
+}
+
+/** Date-specific slot capacity, including 0 when a supplier closed that departure. */
+function slotOverrideCapacity(
+  listingExtras: unknown,
+  date: string,
+  startTime?: string | null
+): number | null {
+  const extras =
+    listingExtras != null && typeof listingExtras === 'object' && !Array.isArray(listingExtras)
+      ? (listingExtras as { slotOverrides?: unknown })
+      : null;
+  const hmRaw = String(startTime ?? '').trim();
+  const hmMatch = hmRaw.match(/^(\d{1,2}):(\d{2})/);
+  const hm = hmMatch ? `${hmMatch[1].padStart(2, '0')}:${hmMatch[2]}` : '';
+  if (!date || !hm || !Array.isArray(extras?.slotOverrides)) return null;
+  for (const row of extras.slotOverrides) {
+    if (!row || typeof row !== 'object') continue;
+    const item = row as { date?: unknown; startTimeHm?: unknown; capacity?: unknown };
+    const rowDate = String(item.date ?? '').slice(0, 10);
+    const rowHm = String(item.startTimeHm ?? '').trim().slice(0, 5);
+    if (rowDate !== date || rowHm !== hm || item.capacity == null || item.capacity === '') continue;
+    const capacity = Math.floor(Number(item.capacity));
+    if (!Number.isFinite(capacity) || capacity < 0) continue;
+    return Math.min(99, capacity);
+  }
   return null;
 }
 

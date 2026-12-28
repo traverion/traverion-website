@@ -287,7 +287,7 @@ export function listingBrowseAmountForFilters(
   const qualifying = opts.filter((o) => {
     if (input.privateOnly && !o.isPrivate) return false;
     if (!dateOk) return true;
-    const selling = tourSellingDeparturesOnDate([o], date);
+    const selling = tourSellingDeparturesOnDate([o], date, extras.slotOverrides);
     // Empty = this option does not operate that civil day (do not fall through on cutoff).
     if (selling.length === 0) return false;
     const withTimes = selling.filter((d) => d.startTime.trim());
