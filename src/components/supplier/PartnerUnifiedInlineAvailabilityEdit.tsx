@@ -24,6 +24,7 @@ import {
   partnerUnifiedDayBoundsUtc,
   partnerUnifiedListingFamily,
   partnerUnifiedRentalDayVariants,
+  partnerUnifiedReopenTourDeparture,
   partnerUnifiedSaveTourDepartureWithListing,
   partnerUnifiedSetTourDayClosed,
   partnerUnifiedStayNightSummary,
@@ -219,9 +220,11 @@ export default function PartnerUnifiedInlineAvailabilityEdit({
         ? 'Past cutoff'
         : dayClosed
           ? 'Blocked'
-          : event?.departureStatus === 'limited'
-            ? 'Limited'
-            : 'Open';
+          : event?.departureStatus === 'closed' || (focusedDep != null && focusedDep.capacity < 1)
+            ? 'Closed'
+            : event?.departureStatus === 'limited'
+              ? 'Limited'
+              : 'Open';
 
   return (
     <div className="puc-inline">
@@ -292,7 +295,7 @@ export default function PartnerUnifiedInlineAvailabilityEdit({
               <input
                 type="number"
                 className="tv-input"
-                min={Math.max(1, focusedDep.occupying)}
+                min={Math.max(0, focusedDep.occupying)}
                 max={99}
                 disabled={!canEdit || saving || dayClosed}
                 value={spots}
@@ -333,6 +336,28 @@ export default function PartnerUnifiedInlineAvailabilityEdit({
           </div>
           {dayClosed ? (
             <p className="puc-inline__muted">Capacity and cutoff locked while blocked.</p>
+          ) : null}
+          {canEdit && focusedDep && focusedDep.capacity < 1 && !dayClosed ? (
+            <button
+              type="button"
+              className="tv-btn-primary puc-inline__btn"
+              disabled={saving}
+              onClick={() =>
+                void run(() =>
+                  partnerUnifiedReopenTourDeparture({
+                    listing,
+                    iso,
+                    startTimeHm: focusedDep.startTimeHm,
+                    occupying: focusedDep.occupying,
+                    scheduleCapacity: focusedDep.scheduleCapacity,
+                    cutoffHours: Number(cutoffHours),
+                    baselineCutoffHours: focusedDep.baselineCutoffHours,
+                  })
+                )
+              }
+            >
+              Reopen departure
+            </button>
           ) : null}
         </div>
       ) : null}

@@ -65,4 +65,26 @@ describe('supplier cancellation batch', () => {
     expect(outcomeSql).toContain('revoke all on function public.request_supplier_cancellation_batch(uuid[], text, text, text, text, jsonb) from anon');
     expect(outcomeSql).toContain('grant execute on function public.request_supplier_cancellation_batch(uuid[], text, text, text, text, jsonb) to authenticated');
   });
+
+  it('closes emptied departures in the same cancel transaction and keeps the six-argument RPC', () => {
+    const closeSql = readFileSync(
+      resolve(root, 'supabase/migrations/20261228210000_supplier_cancellation_close_departures.sql'),
+      'utf8'
+    );
+    expect(closeSql).toContain('p_close_full_departures boolean default false');
+    expect(closeSql).toContain('close_fully_cancelled_supplier_inventory');
+    expect(closeSql).toContain("'capacity', 0");
+    expect(closeSql).toContain('lock_supplier_cancellation_inventory');
+    expect(closeSql).toContain('schedule_offers_departure_hm');
+    expect(closeSql).toContain('p_close_full_departures boolean default false');
+    expect(closeSql).toContain('drop function if exists public.request_supplier_cancellation_batch(uuid[], text, text, text, text, jsonb);');
+    expect(closeSql).toContain('Old clients that omit p_close_full_departures keep working');
+    expect(client).toContain('p_close_full_departures');
+    expect(client).toContain('cancellationRpcMissingCloseArg');
+    expect(page).toContain('closeFullDepartures');
+    expect(screen).toContain('Cancel selected bookings');
+    expect(screen).toContain('Cancel entire departure');
+    expect(screen).toContain('closeFullDepartures,');
+    expect(screen).not.toContain('closeFullDepartures: false');
+  });
 });

@@ -25,6 +25,7 @@ import {
   partnerUnifiedDayBoundsUtc,
   partnerUnifiedListingFamily,
   partnerUnifiedRentalDayVariants,
+  partnerUnifiedReopenTourDeparture,
   partnerUnifiedSaveTourDepartureWithListing,
   partnerUnifiedSetTourDayClosed,
   partnerUnifiedStayNightSummary,
@@ -371,7 +372,7 @@ export default function PartnerUnifiedDayAvailabilityPanel({
                             <input
                               type="number"
                               className="tv-input"
-                              min={Math.max(1, d.occupying)}
+                              min={Math.max(0, d.occupying)}
                               max={99}
                               disabled={!canEdit || saving || dayClosed}
                               value={draft.spots}
@@ -415,6 +416,28 @@ export default function PartnerUnifiedDayAvailabilityPanel({
                               }
                             >
                               Save
+                            </button>
+                          ) : null}
+                          {canEdit && d.capacity < 1 && !dayClosed ? (
+                            <button
+                              type="button"
+                              className="tv-btn-primary inline-flex min-h-9 items-center px-3 text-sm font-semibold"
+                              disabled={saving}
+                              onClick={() =>
+                                void run(() =>
+                                  partnerUnifiedReopenTourDeparture({
+                                    listing,
+                                    iso,
+                                    startTimeHm: d.startTimeHm,
+                                    occupying: d.occupying,
+                                    scheduleCapacity: d.scheduleCapacity,
+                                    cutoffHours: Number(draft.cutoffHours),
+                                    baselineCutoffHours: d.baselineCutoffHours,
+                                  })
+                                )
+                              }
+                            >
+                              Reopen departure
                             </button>
                           ) : null}
                         </div>

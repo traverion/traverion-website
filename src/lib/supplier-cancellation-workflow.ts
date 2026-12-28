@@ -159,8 +159,7 @@ export function cancellationShouldCloseAvailability(input: {
     return ids.length > 0 && ids.every((id) => selected.has(id));
   });
   if (covered.length === 0) return false;
-  if (input.scope === 'departure' || input.scope === 'period') return true;
-  return selectedRows.length > 1 || covered.some((group) => group.ids.length > 1);
+  return input.scope === 'departure' || input.scope === 'period';
 }
 
 export function cancellationBlockReason(row: {

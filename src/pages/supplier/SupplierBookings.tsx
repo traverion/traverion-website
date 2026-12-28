@@ -69,6 +69,7 @@ import TourOpsBookingDetail from '../../components/supplier/TourOpsBookingDetail
 import { isStayRequestAwaitingHost } from '../../lib/stay-request-approval';
 import { insertSupplierExportRun } from '../../data/supabase-supplier-campaigns-exports';
 import { decrementAvailabilityBooked } from '../../data/supabase-availability';
+import { cancellationClosedInventoryNote } from '../../lib/supplier-cancellation-inventory';
 import { fetchListingSupplierMetaForParty, fetchMyListings, pgTimeToHm } from '../../data/supabase-listings';
 import { notifySupplierEvent } from '../../data/supabase-supplier-messaging';
 import { supplierPortalPublicBaseUrl } from '../../lib/partnerHost';
@@ -1090,6 +1091,15 @@ export default function SupplierBookings({
       family: (family === 'stay' || family === 'rental' ? family : 'tour') as CancellationFamily,
       date: booking.booking_date,
       startHm,
+      endDate: booking.check_out,
+      rentalStartsAt:
+        booking.purchase_snapshot && typeof booking.purchase_snapshot === 'object'
+          ? String((booking.purchase_snapshot as { pickupAt?: unknown }).pickupAt ?? '')
+          : '',
+      rentalEndsAt:
+        booking.purchase_snapshot && typeof booking.purchase_snapshot === 'object'
+          ? String((booking.purchase_snapshot as { returnAt?: unknown }).returnAt ?? '')
+          : '',
       bookingNumber: booking.booking_number,
     });
   }, [listingMeta]);
@@ -1108,13 +1118,22 @@ export default function SupplierBookings({
     reasonText: string;
     evidenceNote: string;
     idempotencyKey: string;
-  }): Promise<{ ok: boolean; error?: string; rows: CancellationWorkflowResultRow[] }> => {
+    closeFullDepartures?: boolean;
+  }): Promise<{
+    ok: boolean;
+    error?: string;
+    rows: CancellationWorkflowResultRow[];
+    inventoryNote?: string;
+    queueNotifications?: () => Promise<{ notice: 'queued' | 'failed' | 'none'; rows: CancellationWorkflowResultRow[] }>;
+  }> => {
+    const closeFullDepartures = input.closeFullDepartures === true;
     const batch = await requestSupplierCancellationBatch({
       bookingIds: input.bookings.map((row) => row.id),
       reasonCode: input.reasonCode,
       reasonText: input.reasonText,
       evidenceNote: input.evidenceNote || undefined,
       idempotencyKey: input.idempotencyKey,
+      closeFullDepartures,
     });
     const byId = new Map(input.bookings.map((row) => [row.id, row]));
     const sourceRows: CancellationBatchRow[] = batch.results.length
@@ -1181,10 +1200,19 @@ export default function SupplierBookings({
       };
     }));
     if (rows.some((row) => row.ok)) await load();
+    const inventoryNote = rows.some((row) => row.ok)
+      ? closeFullDepartures && batch.closeApplied === false
+        ? 'Bookings were cancelled. The departure stayed open because this environment still uses the previous cancellation function. Close it in Calendar if you want to stop new sales.'
+        : cancellationClosedInventoryNote({
+            closeFullDepartures,
+            closed: batch.closed,
+          })
+      : undefined;
     return {
       ok: batch.ok,
       error: batch.ok ? undefined : batch.error || PARTNER_CANCEL_REQUEST_SUBMIT_ERROR,
       rows,
+      inventoryNote,
       queueNotifications: async () => {
         const next = await Promise.all(rows.map(async (row) => {
           if (!row.ok || row.notification === 'unconfirmed') return row;

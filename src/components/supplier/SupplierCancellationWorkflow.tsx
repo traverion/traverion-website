@@ -193,9 +193,10 @@ export default function SupplierCancellationWorkflow({
   const inventoryPlan = planCancellationInventoryBlocks({
     pool,
     succeededIds: (reviewRows.length ? reviewRows : selectedRows).map((row) => row.id),
-    closeFullDepartures: false,
+    closeFullDepartures,
   });
-  const availabilitySummary = cancellationInventorySummary(inventoryPlan, false);
+  const availabilitySummary = cancellationInventorySummary(inventoryPlan, closeFullDepartures);
+  const cancellationModeLabel = closeFullDepartures ? 'Cancel entire departure' : 'Cancel selected bookings';
   const footerRows = step === 0 ? selectedRows : reviewRows.length ? reviewRows : selectedRows;
   const footerTotals = cancellationTotals(footerRows, reasonCode);
 
@@ -650,6 +651,7 @@ export default function SupplierCancellationWorkflow({
               ) : null}
               {inventoryNote ? <p className="text-sm text-ink">{inventoryNote}</p> : null}
 
+              <p className="text-sm font-semibold text-ink">{cancellationModeLabel}</p>
               <div className="grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
                 <SummaryStat label="Bookings" value={String(resultRows.length ? resultCounts.total : reviewRows.length)} />
                 <SummaryStat label="Guests" value={String(previewTotals.guests)} />
@@ -705,7 +707,7 @@ export default function SupplierCancellationWorkflow({
                   <li>A booking added later is not included.</li>
                   <li>{previewTotals.guests} {previewTotals.guests === 1 ? 'guest is' : 'guests are'} released from these bookings. Other bookings on the same departure stay unless you selected them.</li>
                   <li>Before the start, each guest can choose a refund or another date. At or after the start, the refund is submitted automatically.</li>
-                  <li>{availabilitySummary}</li>
+                  <li>{cancellationModeLabel}. {availabilitySummary}</li>
                 </ul>
               </section>
 
@@ -784,7 +786,7 @@ export default function SupplierCancellationWorkflow({
           guests={previewTotals.guests}
           refundLabel={formatMoney(previewTotals.refunds, previewTotals.currency)}
           feeLabel={formatMoney(previewTotals.fees, previewTotals.currency)}
-          availabilitySummary={availabilitySummary}
+          availabilitySummary={`${cancellationModeLabel}. ${availabilitySummary}`}
           succeeded={resultCounts.cancelled}
           failed={resultCounts.notCancelled}
           failedReferences={reviewRows.filter((row) => resultById.get(row.id)?.ok === false).map((row) => row.reference || row.id)}

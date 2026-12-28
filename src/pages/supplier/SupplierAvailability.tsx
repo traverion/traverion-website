@@ -610,7 +610,7 @@ export default function SupplierAvailability() {
           const baselineCutoff = resolveOptionCutoffHours(listing, d.optionId);
           const nextSpots = Math.min(
             SLOT_OVERRIDE_CAPACITY_MAX,
-            Math.max(1, Math.floor(Number(draft.spots) || 0))
+            Math.max(0, Math.floor(Number(draft.spots) || 0))
           );
           const nextCutoff = Math.max(0, Math.min(168, Math.floor(Number(draft.cutoffHours) || 0)));
           const occupying = tourCheckoutOccupiedGuests(
@@ -732,8 +732,8 @@ export default function SupplierAvailability() {
 
     if (bulkAction === 'change_capacity') {
       const capacity = Math.floor(Number(bulkCapacity));
-      if (!Number.isFinite(capacity) || capacity < 1) {
-        setBulkError('Enter a capacity between 1 and 99.');
+      if (!Number.isFinite(capacity) || capacity < (stayCalendar ? 1 : 0)) {
+        setBulkError(stayCalendar ? 'Enter a capacity between 1 and 99.' : 'Enter a capacity between 0 and 99.');
         return;
       }
       if (capacity > SLOT_OVERRIDE_CAPACITY_MAX) {
@@ -779,7 +779,7 @@ export default function SupplierAvailability() {
       } else if (bulkAction === 'change_capacity') {
         const capacity = Math.min(
           SLOT_OVERRIDE_CAPACITY_MAX,
-          Math.max(1, Math.floor(Number(bulkCapacity) || 0))
+          Math.max(stayCalendar ? 1 : 0, Math.floor(Number(bulkCapacity) || 0))
         );
         if (stayCalendar) {
           const res = await upsertAvailability(
@@ -2381,7 +2381,7 @@ export default function SupplierAvailability() {
                                           <span>Capacity</span>
                                           <input
                                             type="number"
-                                            min={Math.max(1, occupying)}
+                                            min={Math.max(0, occupying)}
                                             max={SLOT_OVERRIDE_CAPACITY_MAX}
                                             value={draft.spots}
                                             disabled={scheduleSaving || dayClosedDraft}
@@ -2696,7 +2696,7 @@ export default function SupplierAvailability() {
                   <input
                     id="bulk-capacity"
                     type="number"
-                    min={1}
+                    min={stayCalendar ? 1 : 0}
                     max={SLOT_OVERRIDE_CAPACITY_MAX}
                     value={bulkCapacity}
                     placeholder={bulkCapacityMixed ? 'Enter capacity' : undefined}

@@ -76,6 +76,11 @@ describe('supplier cancellation workflow', () => {
       selectedIds: ['solo'],
       scope: 'departure',
     })).toBe(true);
+    expect(cancellationShouldCloseAvailability({
+      pool: [row({ id: 'a' }), row({ id: 'b' })],
+      selectedIds: ['a', 'b'],
+      scope: 'individual',
+    })).toBe(false);
   });
 
   it('freezes the confirmed ids and ignores a booking that appears later', () => {

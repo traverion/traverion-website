@@ -354,30 +354,50 @@ export async function requestSupplierCancellation(params: {
  * The database does not add bookings. `ok` is true only when at least one
  * booking was cancelled. Complete failure is `ok: false` with per-booking errors.
  */
+function cancellationRpcMissingCloseArg(message: string | undefined): boolean {
+  const text = String(message ?? '').toLowerCase();
+  return text.includes('p_close_full_departures')
+    || text.includes('could not find the function')
+    || (text.includes('request_supplier_cancellation_batch') && text.includes('without'));
+}
+
 export async function requestSupplierCancellationBatch(params: {
   bookingIds: string[];
   reasonCode: string;
   reasonText: string;
   evidenceNote?: string;
   idempotencyKey: string;
+  closeFullDepartures?: boolean;
 }): Promise<{
   ok: boolean;
   error?: string;
   partial?: boolean;
   results: CancellationBatchRow[];
+  closeApplied?: boolean;
+  closed?: { tourSlots: number; stayNights: number; rentalBlocks: number };
 }> {
   if (!supabase) {
     return { ok: false, error: PARTNER_CANCEL_REQUEST_SUBMIT_ERROR, results: [] };
   }
   const snap = snapshotSupplierCancellationPolicy(params.reasonCode);
-  const { data, error } = await supabase.rpc('request_supplier_cancellation_batch', {
+  const sixArg = {
     p_booking_ids: params.bookingIds,
     p_reason_code: params.reasonCode,
     p_reason_text: params.reasonText,
     p_evidence_note: params.evidenceNote ?? null,
     p_idempotency_key: params.idempotencyKey,
     p_policy_snapshot: snap,
+  };
+  const closeFullDepartures = params.closeFullDepartures === true;
+  let { data, error } = await supabase.rpc('request_supplier_cancellation_batch', {
+    ...sixArg,
+    p_close_full_departures: closeFullDepartures,
   });
+  let closeApplied = closeFullDepartures;
+  if (error && cancellationRpcMissingCloseArg(error.message)) {
+    ({ data, error } = await supabase.rpc('request_supplier_cancellation_batch', sixArg));
+    closeApplied = false;
+  }
   if (error) {
     return {
       ok: false,
@@ -400,7 +420,20 @@ export async function requestSupplierCancellationBatch(params: {
     };
   }
   await invalidatePartnerBookingViews();
-  return { ok: true, partial: classified.partial, results: classified.results };
+  const closed = rpc.closed && typeof rpc.closed === 'object'
+    ? rpc.closed as Record<string, unknown>
+    : {};
+  return {
+    ok: true,
+    partial: classified.partial,
+    results: classified.results,
+    closeApplied: closeApplied && rpc.close_full_departures !== false,
+    closed: {
+      tourSlots: Array.isArray(closed.tour_slots) ? closed.tour_slots.length : 0,
+      stayNights: Array.isArray(closed.stay_nights) ? closed.stay_nights.length : 0,
+      rentalBlocks: Array.isArray(closed.rental_blocks) ? closed.rental_blocks.length : 0,
+    },
+  };
 }
 
 /** Phase 3: traveler claims pending_customer_choice → full refund + Stripe execute. */

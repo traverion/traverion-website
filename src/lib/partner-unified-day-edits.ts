@@ -161,9 +161,10 @@ export async function partnerUnifiedSaveTourDepartureWithListing(params: {
   scheduleCapacity: number;
   baselineCutoffHours: number;
 }): Promise<DayEditResult & { listing?: TourPackage }> {
+  const parsedCapacity = Math.floor(Number(params.capacity));
   const nextSpots = Math.min(
     SLOT_OVERRIDE_CAPACITY_MAX,
-    Math.max(1, Math.floor(Number(params.capacity) || 0))
+    Math.max(0, Number.isFinite(parsedCapacity) ? parsedCapacity : 0)
   );
   if (nextSpots < params.occupying) {
     return {
@@ -171,6 +172,12 @@ export async function partnerUnifiedSaveTourDepartureWithListing(params: {
       error: `Cannot set capacity below ${params.occupying} confirmed guest${
         params.occupying === 1 ? '' : 's'
       }.`,
+    };
+  }
+  if (nextSpots === 0 && params.occupying > 0) {
+    return {
+      ok: false,
+      error: 'Cannot close a departure while confirmed guests still occupy it.',
     };
   }
   const nextCutoff = Math.max(0, Math.min(168, Math.floor(Number(params.cutoffHours) || 0)));
@@ -195,6 +202,34 @@ export async function partnerUnifiedSaveTourDepartureWithListing(params: {
   });
   if (!res.ok) return { ok: false, error: res.error ?? 'Could not save departure.' };
   return { ok: true, message: 'Departure updated.', listing: res.tour ?? undefined };
+}
+
+/** Restore schedule capacity for a departure closed at 0. */
+export async function partnerUnifiedReopenTourDeparture(params: {
+  listing: TourPackage;
+  iso: string;
+  startTimeHm: string;
+  occupying: number;
+  scheduleCapacity: number;
+  cutoffHours: number;
+  baselineCutoffHours: number;
+}): Promise<DayEditResult & { listing?: TourPackage }> {
+  const restored = Math.floor(Number(params.scheduleCapacity));
+  if (!Number.isFinite(restored) || restored < 1) {
+    return { ok: false, error: 'Set a capacity of at least 1 to reopen this departure.' };
+  }
+  const res = await partnerUnifiedSaveTourDepartureWithListing({
+    listing: params.listing,
+    iso: params.iso,
+    startTimeHm: params.startTimeHm,
+    capacity: restored,
+    cutoffHours: params.cutoffHours,
+    occupying: params.occupying,
+    scheduleCapacity: params.scheduleCapacity,
+    baselineCutoffHours: params.baselineCutoffHours,
+  });
+  if (!res.ok) return res;
+  return { ...res, message: 'Departure reopened for new bookings.' };
 }
 
 export function partnerUnifiedStayNightSummary(params: {

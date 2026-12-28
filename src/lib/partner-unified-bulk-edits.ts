@@ -212,9 +212,9 @@ export function previewPartnerUnifiedBulk(params: {
       }
       if (params.action === 'change_capacity') {
         const capacity = Math.floor(Number(params.capacity));
-        if (!Number.isFinite(capacity) || capacity < 1 || capacity > SLOT_OVERRIDE_CAPACITY_MAX) {
+        if (!Number.isFinite(capacity) || capacity < 0 || capacity > SLOT_OVERRIDE_CAPACITY_MAX) {
           canApply = false;
-          blockReason = `Enter capacity between 1 and ${SLOT_OVERRIDE_CAPACITY_MAX}.`;
+          blockReason = `Enter capacity between 0 and ${SLOT_OVERRIDE_CAPACITY_MAX}.`;
         }
       }
       if (params.action === 'change_cutoff') {
@@ -470,7 +470,7 @@ export async function applyPartnerUnifiedBulk(params: {
     if (params.action === 'change_capacity') {
       const capacity = Math.min(
         SLOT_OVERRIDE_CAPACITY_MAX,
-        Math.max(1, Math.floor(Number(params.capacity) || 0))
+        Math.max(0, Math.floor(Number(params.capacity) || 0))
       );
       for (const iso of preview.dates) {
         const deps = tourSellingDeparturesOnDate(opts, iso).filter(

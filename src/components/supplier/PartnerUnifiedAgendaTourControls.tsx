@@ -287,7 +287,7 @@ function PartnerUnifiedAgendaTourControls({
             <input
               type="number"
               className="tv-input puc-tour-ops__input"
-              min={Math.max(1, booked)}
+              min={Math.max(0, booked)}
               max={99}
               disabled={fieldsLocked}
               value={spotsDraft}

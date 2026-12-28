@@ -10,6 +10,7 @@ import { departureSlotSpotsLeft, partyMaxCappedByRemainingSpots } from './depart
 import { optionCapacityForDepartureTime, tourSellingDeparturesOnDate } from './listing-option-schedules';
 import { applySlotOverrideCapacity } from './listing-slot-overrides';
 import {
+  partnerUnifiedReopenTourDeparture,
   partnerUnifiedSaveTourDepartureWithListing,
   partnerUnifiedSetTourDayClosed,
   partnerUnifiedTourDeparturesForDay,
@@ -368,6 +369,63 @@ describe('authoritative tour departure capacity', () => {
     expect(updateListing).not.toHaveBeenCalled();
     expect(extras?.slotOverrides).toEqual([{ date: DATE, startTimeHm: TIME, capacity: 14 }]);
     expect(optionCapacityForDepartureTime(option(), DATE, TIME, extras?.slotOverrides)?.maxSpotsPerSlot).toBe(14);
+  });
+
+  it('persists a zero-capacity closed departure and does not clamp it back to 1', async () => {
+    updateListing.mockImplementation(async (_id: string, next: TourPackage) => ({ ok: true, tour: next }));
+    const result = await partnerUnifiedSaveTourDepartureWithListing({
+      listing: listing(),
+      iso: DATE,
+      startTimeHm: TIME,
+      capacity: 0,
+      cutoffHours: 0,
+      occupying: 0,
+      scheduleCapacity: 16,
+      baselineCutoffHours: 0,
+    });
+    expect(result.ok).toBe(true);
+    expect(updateListing).toHaveBeenCalled();
+    const saved = updateListing.mock.calls[0]?.[1] as TourPackage;
+    expect(saved.listingExtras?.slotOverrides).toEqual([
+      { date: DATE, startTimeHm: TIME, capacity: 0 },
+    ]);
+    expect(remainingFor(0, 0)).toBe(0);
+  });
+
+  it('does not silently reopen a cancelled departure when only cutoff is saved', async () => {
+    updateListing.mockImplementation(async (_id: string, next: TourPackage) => ({ ok: true, tour: next }));
+    const result = await partnerUnifiedSaveTourDepartureWithListing({
+      listing: listing(0),
+      iso: DATE,
+      startTimeHm: TIME,
+      capacity: 0,
+      cutoffHours: 4,
+      occupying: 0,
+      scheduleCapacity: 16,
+      baselineCutoffHours: 0,
+    });
+    expect(result.ok).toBe(true);
+    const saved = updateListing.mock.calls[0]?.[1] as TourPackage;
+    expect(saved.listingExtras?.slotOverrides).toEqual([
+      { date: DATE, startTimeHm: TIME, capacity: 0, cutoffHours: 4 },
+    ]);
+  });
+
+  it('reopens a closed departure only with valid schedule capacity', async () => {
+    updateListing.mockImplementation(async (_id: string, next: TourPackage) => ({ ok: true, tour: next }));
+    const result = await partnerUnifiedReopenTourDeparture({
+      listing: listing(0),
+      iso: DATE,
+      startTimeHm: TIME,
+      occupying: 0,
+      scheduleCapacity: 16,
+      cutoffHours: 0,
+      baselineCutoffHours: 0,
+    });
+    expect(result.ok).toBe(true);
+    const saved = updateListing.mock.calls[0]?.[1] as TourPackage;
+    expect(saved.listingExtras?.slotOverrides ?? []).toEqual([]);
+    expect(remainingFor(16, 0)).toBe(16);
   });
 
   it('keeps checkout reservation on the shared slot-capacity helper', () => {

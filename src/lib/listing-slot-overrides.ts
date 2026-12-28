@@ -6,7 +6,7 @@ export const SLOT_OVERRIDE_CAPACITY_MAX = 99;
 export type ListingSlotOverride = {
   date: string;
   startTimeHm: string;
-  /** 1–99 when set; omit to inherit schedule capacity. */
+  /** 0–99 when set; 0 closes the departure. Omit to inherit schedule capacity. */
   capacity?: number;
   /** 0–168 when set; omit to inherit option/listing cutoff. */
   cutoffHours?: number;

@@ -418,7 +418,7 @@ export default function PartnerUnifiedBulkEditPanel({
                 id="bulk-capacity"
                 type="number"
                 className="tv-input"
-                min={1}
+                min={0}
                 max={99}
                 value={capacity}
                 onChange={(e) => setCapacity(e.target.value)}

@@ -19,4 +19,13 @@ describe('Partner cancellation center', () => {
     expect(src).not.toContain('w-[300%]');
     expect(src).not.toContain('translateX');
   });
+
+  it('distinguishes selected-booking cancels from entire-departure cancels', () => {
+    expect(src).toContain('Cancel selected bookings');
+    expect(src).toContain('Cancel entire departure');
+    expect(src).toContain('Select entire departure');
+    expect(src).toContain('cancellationInventorySummary(inventoryPlan, closeFullDepartures)');
+    expect(src).toContain('Affected bookings');
+    expect(src).toContain('Customer refunds');
+  });
 });
