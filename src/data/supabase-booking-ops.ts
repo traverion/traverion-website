@@ -731,7 +731,7 @@ export async function notifyNewBookingMessage(params: {
         bookingId: params.bookingId,
         bookingDate: params.bookingDate ?? undefined,
         guestName: params.customerName ?? undefined,
-        messagePreview: params.preview.slice(0, 280),
+        messagePreview: params.preview.slice(0, 4000),
         portalBaseUrl: supplierPortalPublicBaseUrl(),
         bookingNumber: params.bookingNumber,
         // Phase 1710: do not share permanent supplier:guest_message:{bookingId} with Trips note updates.
@@ -750,7 +750,8 @@ export async function notifyNewBookingMessage(params: {
       bookingNumber: params.bookingNumber,
       bookingDate: params.bookingDate ?? undefined,
       emailKind: 'new_booking_message',
-      fieldDiffs: [{ label: 'Message', before: '—', after: params.preview.slice(0, 280) }],
+      messagePreview: params.preview.slice(0, 4000),
+      fieldDiffs: [{ label: 'Message', before: '—', after: params.preview.slice(0, 4000) }],
       publicSiteUrl: publicSiteBaseUrl(),
       // Phase 1710: each host Inbox message must email the traveler (not one-shot per booking).
       idempotencyKey: `customer:new_booking_message:${params.bookingId}:${params.preview.slice(0, 80)}`,

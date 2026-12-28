@@ -11,6 +11,8 @@ import {
   fieldDiffTableHtml,
   transactionalEmailDocument,
   travelerTimeLabel,
+  bookingMessageEmailDocument,
+  bookingMessageEmailText,
   type FieldDiff,
 } from '../_shared/transactional-html.ts';
 import {
@@ -246,6 +248,24 @@ function eventSubject(payload: Payload): string {
 }
 
 function eventBody(payload: Payload): string {
+  if (payload.eventType === 'guest_message' && !(payload.fieldDiffs?.length)) {
+    const base = siteBase(payload);
+    const productKind =
+      payload.listingKind === 'stay' ? 'Stay' : payload.listingKind === 'rental' ? 'Rental' : 'Experience';
+    const ctaUrl = payload.bookingId
+      ? `${base}/partner/inbox/${encodeURIComponent(payload.bookingId)}`
+      : `${base}/partner/inbox`;
+    return bookingMessageEmailText({
+      heading: 'Message from a guest',
+      rows: [
+        { label: productKind, value: payload.listingTitle ?? 'Your listing' },
+        { label: 'Date', value: payload.bookingDate ?? '' },
+        { label: 'Booking reference', value: payload.publicReference ?? '' },
+      ],
+      message: payload.messagePreview ?? '',
+      ctaUrl,
+    });
+  }
   if (payload.eventType === 'supplier_welcome') {
     const base = siteBase(payload);
     return [
@@ -473,6 +493,8 @@ function eventHtml(payload: Payload): string {
   const bookingsUrl =
     payload.eventType === 'new_review' && payload.reviewId
       ? `${base}/partner/reviews?highlight=${encodeURIComponent(payload.reviewId)}`
+      : payload.eventType === 'guest_message' && !(payload.fieldDiffs?.length) && payload.bookingId
+        ? `${base}/partner/inbox/${encodeURIComponent(payload.bookingId)}`
       : payload.bookingId
         ? `${base}${deskPath}?booking=${encodeURIComponent(payload.bookingId)}`
         : `${base}${deskPath}`;
@@ -528,6 +550,22 @@ function eventHtml(payload: Payload): string {
       bodyHtml: '',
       ctaUrl: settingsUrl,
       ctaLabel: 'Open Settings',
+      siteUrl: 'https://www.traverion.com',
+    });
+  }
+
+  if (payload.eventType === 'guest_message' && !(payload.fieldDiffs?.length)) {
+    const productKind =
+      payload.listingKind === 'stay' ? 'Stay' : payload.listingKind === 'rental' ? 'Rental' : 'Experience';
+    return bookingMessageEmailDocument({
+      heading: 'Message from a guest',
+      rows: [
+        { label: productKind, value: payload.listingTitle ?? 'Your listing' },
+        { label: 'Date', value: payload.bookingDate ?? '' },
+        { label: 'Booking reference', value: payload.publicReference ?? '' },
+      ],
+      message: payload.messagePreview ?? '',
+      ctaUrl: bookingsUrl,
       siteUrl: 'https://www.traverion.com',
     });
   }
@@ -1230,6 +1268,15 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     const effectivePayload: Payload = { ...payload, ...resolved.overrides };
+    if (
+      bookingRow &&
+      effectivePayload.eventType === 'guest_message' &&
+      !(effectivePayload.fieldDiffs?.length) &&
+      typeof bookingRow.public_reference === 'string' &&
+      bookingRow.public_reference.trim()
+    ) {
+      effectivePayload.publicReference = bookingRow.public_reference.trim();
+    }
     // new_review notifications must not carry guest email even if a caller sent one.
     if (effectivePayload.eventType === 'new_review') {
       delete (effectivePayload as { guestEmail?: string }).guestEmail;

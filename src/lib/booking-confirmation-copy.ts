@@ -679,8 +679,8 @@ export const BOOKING_REQUEST_EMAIL_FOLLOWUP_NOTE =
   'Watch My bookings for payment and confirmation status. Traverion does not treat email delivery as proof of a later confirmation.';
 
 /**
- * Host → traveler new_booking_message email footer — My bookings thread is durable.
- * Keep in sync with notify-customer-booking new_booking_message footerNote.
+ * Host → traveler new_booking_message mail uses the shared booking-message template
+ * with no extra footer. This note stays for older copy checks.
  */
 export const TRAVELER_NEW_BOOKING_MESSAGE_EMAIL_NOTE =
   'Open My bookings for the durable message thread. Traverion does not treat email delivery as proof you saw the message.';

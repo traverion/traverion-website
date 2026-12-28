@@ -558,9 +558,15 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const read = () => {
-      const id = new URLSearchParams(window.location.search).get('booking')?.trim() || null;
+      const params = new URLSearchParams(window.location.search);
+      const id = params.get('booking')?.trim() || null;
       setOpenTripId(id);
-      if (id) setTripDetailTab('overview');
+      if (id && params.get('tab') === 'messages') {
+        setTripDetailTab('messages');
+        setFocusMessageId(id);
+      } else if (id) {
+        setTripDetailTab('overview');
+      }
     };
     read();
     window.addEventListener('popstate', read);

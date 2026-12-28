@@ -11,6 +11,9 @@ import {
   fieldDiffTableHtml,
   transactionalEmailDocument,
   travelerTimeLabel,
+  bookingMessageEmailDocument,
+  bookingMessageEmailText,
+  bookingMessageBodyFromDiffs,
   type FieldDiff,
 } from '../_shared/transactional-html.ts';
 import { buildReceiptPdfBytes, uint8ToBase64 } from '../_shared/receipt-pdf.ts';
@@ -117,6 +120,8 @@ type Payload = {
   excludes?: string[];
   /** Supplier / operator display name when known. */
   supplierName?: string;
+  /** Host → traveler message body. Prefer this over fieldDiffs for new_booking_message. */
+  messagePreview?: string;
   /** booking_cancelled / refund: truthful refund line for body. */
   refundStatusNote?: string;
   /** Stay check-out (YYYY-MM-DD) when listingKind is stay. */
@@ -397,7 +402,8 @@ function subjectForKind(
   kind: EmailKind,
   title: string,
   publicReference?: string,
-  listingKind?: string
+  listingKind?: string,
+  operatorName?: string
 ): string {
   const t = title.trim() || 'Your booking';
   const ref = (publicReference ?? '').trim();
@@ -422,8 +428,10 @@ function subjectForKind(
       return withRef('Cancellation confirmed');
     case 'cancellation_declined':
       return withRef('Your booking stays confirmed');
-    case 'new_booking_message':
-      return withRef('New message about your booking');
+    case 'new_booking_message': {
+      const operator = (operatorName ?? '').trim();
+      return withRef(operator ? `Message from ${operator}` : 'Message from your operator');
+    }
     case 'pickup_action_required':
       return withRef('Pickup details still needed');
     case 'pickup_location_reminder':
@@ -673,6 +681,7 @@ const handler = async (req: Request): Promise<Response> => {
     let confirmedPaidExtra: { html: string; lines: string[] } | null = null;
     let publicReference = '';
     let listingImageUrl = '';
+    let operatorName = '';
     let bookingRow: Record<string, unknown> | null = null;
 
     // Phase 562/578/1052: recipient + static content re-derived from booking.
@@ -778,17 +787,27 @@ const handler = async (req: Request): Promise<Response> => {
         listing_extras?: unknown;
         experience_kind?: string | null;
         image?: string | null;
+        supplier_id?: string | null;
       } | null = null;
       const listingId = String(bookingRow?.listing_id ?? '').trim();
       if (listingId) {
         const { data: listing } = await admin
           .from('listings')
-          .select('id, title, listing_extras, experience_kind, image')
+          .select('id, title, listing_extras, experience_kind, image, supplier_id')
           .eq('id', listingId)
           .maybeSingle();
         listingRow = listing;
         if (typeof listing?.image === 'string' && listing.image.trim().startsWith('http')) {
           listingImageUrl = listing.image.trim();
+        }
+        const supplierId = String(listing?.supplier_id ?? '').trim();
+        if (supplierId) {
+          const { data: profile } = await admin
+            .from('supplier_profiles')
+            .select('display_name, company_legal_name')
+            .eq('id', supplierId)
+            .maybeSingle();
+          operatorName = String(profile?.display_name || profile?.company_legal_name || '').trim();
         }
       }
 
@@ -1045,12 +1064,9 @@ const handler = async (req: Request): Promise<Response> => {
         // Keep in sync with TRAVELER_CANCELLATION_DECLINED_EMAIL_NOTE in booking-confirmation-copy.ts
         'Your booking stays active.';
     } else if (kind === 'new_booking_message') {
-      headline = 'New message about your booking';
-      intro = `<p style="margin:0 0 8px;">${escapeHtml(greeting)}</p><p style="margin:0;">You have a new message about this booking. Open My bookings to read and reply.</p>`;
-      if (diffs.length) extraHtml = fieldDiffTableHtml(diffs);
-      footerNote =
-        // Keep in sync with TRAVELER_NEW_BOOKING_MESSAGE_EMAIL_NOTE in booking-confirmation-copy.ts
-        'Open the message to read and reply.';
+      headline = operatorName ? `Message from ${operatorName}` : 'Message from your operator';
+      intro = '';
+      footerNote = undefined;
     } else if (kind === 'pickup_action_required') {
       headline = 'Pickup details still needed';
       intro = `<p style="margin:0 0 8px;">${escapeHtml(greeting)}</p><p style="margin:0;">Your booking is confirmed. The host still needs to confirm pickup or meeting details — they will appear in My bookings when ready.</p>`;
@@ -1214,6 +1230,8 @@ const handler = async (req: Request): Promise<Response> => {
         ? `${publicSiteUrl}/`
         : kind === 'review_request' && body.bookingId
           ? `${publicSiteUrl}/bookings?booking=${encodeURIComponent(body.bookingId)}`
+          : kind === 'new_booking_message' && body.bookingId
+            ? `${publicSiteUrl}/bookings?booking=${encodeURIComponent(body.bookingId)}&tab=messages`
           : body.bookingId
             ? `${publicSiteUrl}/bookings?booking=${encodeURIComponent(body.bookingId)}`
             : `${publicSiteUrl}/bookings`;
@@ -1260,23 +1278,45 @@ const handler = async (req: Request): Promise<Response> => {
     const detailRows = `${buildDetailRows(detailPayload, {
       omitTitle: kind === 'booking_confirmed_paid',
     })}${confirmedPaidExtra?.html ?? ''}`;
-    const html = wrapCustomerDocument({
-      headline,
-      intro,
-      detailRowsHtml: detailRows,
-      extraHtml,
-      publicSiteUrl,
-      footerNote,
-      ctaUrl: bookingCta,
-      ctaLabel,
-      productHtml,
-      statusChip: kind === 'booking_confirmed_paid' ? 'Booking confirmed' : undefined,
-    });
+    const messageBody = bookingMessageBodyFromDiffs(
+      diffs,
+      allowCallerFieldDiffs ? body.messagePreview : undefined,
+    );
+    const messageRows = [
+      {
+        label: listingKindIsStay(listingKind) ? 'Stay' : listingKindIsRental(listingKind) ? 'Rental' : 'Experience',
+        value: title,
+      },
+      { label: 'Date', value: String(bookingDate ?? '').trim() },
+      { label: 'Booking reference', value: publicReference },
+      { label: 'Operator', value: operatorName || 'Your operator' },
+    ];
+    const html =
+      kind === 'new_booking_message'
+        ? bookingMessageEmailDocument({
+            heading: headline,
+            rows: messageRows,
+            message: messageBody,
+            ctaUrl: bookingCta,
+            siteUrl: publicSiteUrl,
+          })
+        : wrapCustomerDocument({
+            headline,
+            intro,
+            detailRowsHtml: detailRows,
+            extraHtml,
+            publicSiteUrl,
+            footerNote,
+            ctaUrl: bookingCta,
+            ctaLabel,
+            productHtml,
+            statusChip: kind === 'booking_confirmed_paid' ? 'Booking confirmed' : undefined,
+          });
 
     const textParts: string[] = [
       greeting,
       '',
-      subjectForKind(kind, title, publicReference || undefined, listingKind),
+      subjectForKind(kind, title, publicReference || undefined, listingKind, operatorName),
       '',
     ];
     if (publicReference) textParts.push(`Booking reference: ${publicReference}`);
@@ -1311,10 +1351,22 @@ const handler = async (req: Request): Promise<Response> => {
     if (kind === 'booking_confirmed_paid' && (refDigits || publicReference)) {
       textParts.push('', 'A PDF receipt is attached to this email.');
     }
-    if (diffs.length) {
-      textParts.push('', fieldDiffPlainText(diffs));
+    if (kind === 'new_booking_message') {
+      textParts.length = 0;
+      textParts.push(
+        bookingMessageEmailText({
+          heading: headline,
+          rows: messageRows,
+          message: messageBody,
+          ctaUrl: bookingCta,
+        }),
+      );
+    } else {
+      if (diffs.length) {
+        textParts.push('', fieldDiffPlainText(diffs));
+      }
+      textParts.push('', `${ctaLabel}: ${bookingCta}`, '', '— Traverion');
     }
-    textParts.push('', `${ctaLabel}: ${bookingCta}`, '', '— Traverion');
     const text = textParts.filter(Boolean).join('\n');
 
     const attachments: { filename: string; content: string }[] = [];
@@ -1354,7 +1406,7 @@ const handler = async (req: Request): Promise<Response> => {
       }
     }
 
-    const subject = subjectForKind(kind, title, publicReference || undefined, listingKind);
+    const subject = subjectForKind(kind, title, publicReference || undefined, listingKind, operatorName);
     if (cancellationEmailShouldQueue('customer', kind)) {
       if (!admin) return json({ success: false, queued: false, error: 'Notification could not be queued' }, 500);
       const queued = await enqueueTransactionalEmail(admin, {

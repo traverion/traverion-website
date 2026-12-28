@@ -98,6 +98,67 @@ export function fieldDiffPlainText(diffs: FieldDiff[]): string {
     .join('\n\n');
 }
 
+export type BookingMessageEmailRow = { label: string; value: string };
+
+/** Shared traveler/supplier booking-message mail. Message keeps original line breaks. */
+export function bookingMessageEmailDocument(params: {
+  heading: string;
+  rows: BookingMessageEmailRow[];
+  message: string;
+  ctaUrl: string;
+  siteUrl?: string;
+}): string {
+  const rows = params.rows
+    .filter((row) => row.label.trim() && row.value.trim())
+    .map((row) => emailDetailRow(row.label, row.value))
+    .join('');
+  const message = params.message.trim();
+  const messageHtml = message
+    ? `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="margin:16px 0 0;border-top:1px solid ${EMAIL_THEME.divider};">
+<tr><td style="padding:14px 0 6px;font-family:${FONT};font-size:12px;line-height:1.4;color:${EMAIL_THEME.muted};">Message</td></tr>
+<tr><td style="padding:12px 14px;border-radius:8px;background:#151a22;font-family:${FONT};font-size:15px;line-height:1.55;color:${EMAIL_THEME.text};white-space:pre-wrap;word-break:break-word;">${escapeHtml(message)}</td></tr>
+</table>`
+    : '';
+  return transactionalEmailDocument({
+    headline: params.heading,
+    introHtml: '',
+    bodyHtml: `<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid ${EMAIL_THEME.divider};">${rows}</table>${messageHtml}`,
+    ctaUrl: params.ctaUrl,
+    ctaLabel: 'View message',
+    preheader: params.heading,
+    siteUrl: params.siteUrl ?? 'https://www.traverion.com',
+  });
+}
+
+export function bookingMessageEmailText(params: {
+  heading: string;
+  rows: BookingMessageEmailRow[];
+  message: string;
+  ctaUrl: string;
+}): string {
+  const lines = [params.heading, ''];
+  for (const row of params.rows) {
+    if (row.label.trim() && row.value.trim()) lines.push(`${row.label}: ${row.value}`);
+  }
+  if (params.message.trim()) {
+    lines.push('', 'Message:', params.message.trim());
+  }
+  lines.push('', `View message: ${params.ctaUrl}`, '', '— Traverion');
+  return lines.join('\n');
+}
+
+export function bookingMessageBodyFromDiffs(
+  diffs: Array<{ label?: string; after?: string }> | null | undefined,
+  preview?: string | null,
+): string {
+  const fromPreview = (preview ?? '').trim();
+  if (fromPreview) return fromPreview;
+  const list = Array.isArray(diffs) ? diffs : [];
+  const messageDiff =
+    list.find((d) => String(d.label ?? '').trim().toLowerCase() === 'message') ?? list[0];
+  return String(messageDiff?.after ?? '').trim();
+}
+
 /** City label from an IANA zone. Calculations stay on the real zone. */
 export function travelerTimeLabel(startTimeHm: string, timezone: string): string {
   const hm = startTimeHm.trim();
@@ -167,7 +228,7 @@ export function transactionalEmailDocument(params: {
 </td></tr>
 <tr><td class="tv-email-text" style="padding:10px 24px 0;font-family:${FONT};font-size:22px;line-height:1.25;font-weight:700;color:${EMAIL_THEME.text};">${escapeHtml(params.headline)}</td></tr>
 ${chip ? `<tr><td style="padding:0 24px;">${chip}</td></tr>` : ''}
-<tr><td class="tv-email-muted" style="padding:10px 24px 0;font-family:${FONT};font-size:15px;line-height:1.55;color:${EMAIL_THEME.muted};">${params.introHtml}</td></tr>
+${params.introHtml.trim() ? `<tr><td class="tv-email-muted" style="padding:10px 24px 0;font-family:${FONT};font-size:15px;line-height:1.55;color:${EMAIL_THEME.muted};">${params.introHtml}</td></tr>` : ''}
 <tr><td style="padding:16px 24px 0;">${params.bodyHtml}</td></tr>
 <tr><td style="padding:8px 24px 24px;">
 ${note}
