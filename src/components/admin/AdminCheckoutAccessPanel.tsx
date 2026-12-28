@@ -154,9 +154,29 @@ export default function AdminCheckoutAccessPanel() {
       {error ? <NoticeCallout tone="danger" title="Checkout access">{error}</NoticeCallout> : null}
       {notice ? <NoticeCallout tone="info" title="Checkout access">{notice}</NoticeCallout> : null}
 
-      <p className="text-sm text-ink">
-        Current mode: <span className="font-medium">{modeLabel(mode)}</span>
-      </p>
+      <div>
+        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+          Current checkout status
+        </p>
+        <p className="mt-1 text-sm text-ink">
+          <span className="font-medium">{payload ? modeLabel(mode) : loading ? 'Loading…' : 'Unavailable'}</span>
+        </p>
+        <div className="mt-3 flex flex-wrap gap-2" role="list" aria-label="Checkout statuses">
+          {(['closed', 'restricted', 'public'] as CheckoutMode[]).map((next) => (
+            <span
+              key={next}
+              role="listitem"
+              className={`rounded-full border px-3 py-1 text-xs font-semibold ${
+                payload && mode === next
+                  ? 'border-finland bg-[#f0f4fa] text-finland'
+                  : 'border-black/10 bg-white text-ink-muted'
+              }`}
+            >
+              {modeLabel(next)}
+            </span>
+          ))}
+        </div>
+      </div>
 
       <div className="flex flex-wrap gap-2">
         {(['closed', 'restricted', 'public'] as CheckoutMode[]).map((next) => (
@@ -186,7 +206,7 @@ export default function AdminCheckoutAccessPanel() {
       </label>
 
       <div className="border-t border-black/5 pt-4 space-y-3">
-        <h3 className="text-sm font-medium text-ink">Restricted allowlist</h3>
+        <h3 className="text-sm font-medium text-ink">Traveler email allowlist</h3>
         <div className="flex flex-wrap gap-2 items-end">
           <label className="block min-w-[14rem] flex-1">
             <span className="text-xs font-medium text-ink-muted">Traveler email</span>
