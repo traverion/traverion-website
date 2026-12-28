@@ -14,6 +14,22 @@ export function guestFacingBookingNotes(raw: string | null | undefined): string 
     .trim();
 }
 
+const GENERATED_CHECKOUT_NOTE_LINE = /^(Guest phone|Participants|Place of stay)\s*:/i;
+
+/**
+ * Genuine traveler requests only. Checkout writes Guest phone, Participants,
+ * and Place of stay as structured lines; those belong in their own fields.
+ * Stored special_requests are left unchanged.
+ */
+export function customerRequestNotes(raw: string | null | undefined): string {
+  return guestFacingBookingNotes(raw)
+    .split(/\n+/)
+    .map((line) => line.trim())
+    .filter((line) => line.length > 0 && !GENERATED_CHECKOUT_NOTE_LINE.test(line))
+    .join('\n')
+    .trim();
+}
+
 /**
  * Phase 1522: client phone/notes must not plant machine keys (check_out:, meeting_point:, …)
  * that flip tour→stay cancel windows or partner Pickup copy. Only server may append those lines.

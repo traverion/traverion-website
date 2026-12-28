@@ -6,6 +6,7 @@ describe('partner pickup CSV', () => {
     expect(PARTNER_PICKUP_CSV_HEADER).toContain('payment_label');
     expect(PARTNER_PICKUP_CSV_HEADER).toContain('payment_status');
     expect(PARTNER_PICKUP_CSV_HEADER).toContain('participants');
+    expect(PARTNER_PICKUP_CSV_HEADER).toContain('guest_phone');
     const paid = partnerPickupCsvValues(
       {
         status: 'confirmed',
@@ -15,6 +16,7 @@ describe('partner pickup CSV', () => {
         booking_number: 5,
         guests: 3,
         guest_name: 'Guest',
+        special_requests: 'Guest phone: +358458803060\n\nParticipants: 2 Adults · 1 Child',
         guest_breakdown: [
           { label: 'Adult', quantity: 2 },
           { label: 'Child', quantity: 1 },
@@ -32,6 +34,7 @@ describe('partner pickup CSV', () => {
     expect(paid[labelIdx]).toBe('Paid');
     expect(paid[payIdx]).toBe('paid');
     expect(paid[paxIdx]).toBe('2 Adults · 1 Child');
+    expect(paid[PARTNER_PICKUP_CSV_HEADER.indexOf('guest_phone')]).toBe('+358458803060');
 
     const unpaid = partnerPickupCsvValues(
       {

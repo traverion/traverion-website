@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import {
   guestFacingBookingNotes,
+  customerRequestNotes,
+  guestPhoneFromBookingNotes,
   upsertBookingPickupNoteOverrides,
   parseBookingMeetingPointOverride,
   parseBookingPickupInstructionsOverride,
@@ -32,6 +34,32 @@ describe('guestFacingBookingNotes', () => {
         'Guest phone: +358\n\nmeeting_point: Lobby A\n\npickup_instructions: Blue van'
       )
     ).toBe('Guest phone: +358');
+  });
+});
+
+describe('customerRequestNotes', () => {
+  it('hides generated checkout contact lines and keeps genuine requests', () => {
+    expect(
+      customerRequestNotes(
+        'Place of stay: Siljotie, 96100 Rovaniemi, Finland\n\nGuest phone: +358458803060\n\nNeed a child seat\n\nParticipants: 1 Adult\n\nbooking_option_id: 8f6c92e2-f76f-490b-a391-a977374fe1de'
+      )
+    ).toBe('Need a child seat');
+    expect(
+      customerRequestNotes(
+        'Guest phone: +358401234567\n\nParticipants: 1 Adult\n\nbooking_option_id: 8f6c92e2-f76f-490b-a391-a977374fe1de'
+      )
+    ).toBe('');
+  });
+});
+
+describe('guestPhoneFromBookingNotes', () => {
+  it('reads the traveler phone from booking notes', () => {
+    expect(
+      guestPhoneFromBookingNotes(
+        'Place of stay: Siljotie\n\nGuest phone: +358458803060\n\nParticipants: 1 Adult'
+      )
+    ).toBe('+358458803060');
+    expect(guestPhoneFromBookingNotes('Need a child seat')).toBeNull();
   });
 });
 

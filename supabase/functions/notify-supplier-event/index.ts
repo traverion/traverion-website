@@ -31,6 +31,7 @@ import {
   supplierTeamRoleIsEditor,
 } from '../_shared/notify-supplier-event-auth.ts';
 import { isAuthorizedServiceRoleRequest } from '../_shared/notify-customer-booking-auth.ts';
+import { guestPhoneFromBookingNotes } from '../_shared/booking-notes.ts';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
 import { notifyUnpaidCheckoutFromPaymentStatus } from '../_shared/notify-unpaid-checkout.ts';
 import { travelerOwnsCheckoutBooking } from '../_shared/booking-traveler-ownership.ts';
@@ -1206,7 +1207,7 @@ const handler = async (req: Request): Promise<Response> => {
           const { data } = await admin
             .from('bookings')
             .select(
-              'id, listing_id, guest_name, guest_email, booking_date, check_out, nights, guests, booking_number, public_reference, payment_status, status, purchase_snapshot, refund_choice, amount_paid, currency'
+              'id, listing_id, guest_name, guest_email, booking_date, check_out, nights, guests, booking_number, public_reference, payment_status, status, purchase_snapshot, refund_choice, amount_paid, currency, special_requests'
             )
             .eq('id', bookingId)
             .maybeSingle();
@@ -1290,6 +1291,29 @@ const handler = async (req: Request): Promise<Response> => {
     if (effectivePayload.eventType === 'new_review') {
       delete (effectivePayload as { guestEmail?: string }).guestEmail;
     }
+    if (bookingRow && effectivePayload.eventType !== 'new_review') {
+      const snapForPhone = bookingRow.purchase_snapshot && typeof bookingRow.purchase_snapshot === 'object'
+        ? (bookingRow.purchase_snapshot as Record<string, unknown>)
+        : null;
+      const travelerPhone = guestPhoneFromBookingNotes(
+        typeof bookingRow.special_requests === 'string' ? bookingRow.special_requests : null
+      );
+      if (travelerPhone) {
+        effectivePayload.guestPhone = travelerPhone;
+      } else {
+        const operatorPhone =
+          typeof snapForPhone?.bookingContactPhoneE164 === 'string'
+            ? snapForPhone.bookingContactPhoneE164.trim()
+            : '';
+        if (
+          effectivePayload.guestPhone &&
+          operatorPhone &&
+          effectivePayload.guestPhone.trim() === operatorPhone
+        ) {
+          delete effectivePayload.guestPhone;
+        }
+      }
+    }
     if (bookingRow && effectivePayload.eventType === 'new_booking') {
       const snap = bookingRow.purchase_snapshot && typeof bookingRow.purchase_snapshot === 'object'
         ? (bookingRow.purchase_snapshot as Record<string, unknown>)
@@ -1365,8 +1389,6 @@ const handler = async (req: Request): Promise<Response> => {
             ? bookingRow.currency.trim().toUpperCase()
             : effectivePayload.currency;
       }
-      const phoneFromSnap = snapText('customerPhone') || snapText('guestPhone');
-      if (phoneFromSnap) effectivePayload.guestPhone = phoneFromSnap;
       const listingImage =
         typeof listingRow?.image === 'string' && listingRow.image.trim().startsWith('http')
           ? listingRow.image.trim()

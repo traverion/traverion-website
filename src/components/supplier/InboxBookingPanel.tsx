@@ -28,21 +28,12 @@ import {
   partnerOpsDepartureDisplay,
 } from '../../lib/purchase-snapshot';
 import { travelerPublicBookingReference } from '../../lib/public-booking-reference';
+import { guestPhoneFromBookingNotes } from '../../lib/booking-notes';
 import { formatStayNightHuman } from '../../lib/stay-calendar';
 import { stayRangeFromBooking } from '../../lib/stayOccupancy';
 import { isStayRequestAwaitingHost } from '../../lib/stay-request-approval';
 import { materializedBookingOptions, parseListingExtras } from '../../types/listingExtras';
 import type { TourPackage } from '../../types/tour';
-
-function guestPhoneFromNotes(raw: string | null | undefined): string | null {
-  if (!raw) return null;
-  for (const line of raw.split(/\n+/)) {
-    const match = line.trim().match(/^Guest phone\s*:\s*(.+)$/i);
-    const phone = match?.[1]?.trim();
-    if (phone) return phone;
-  }
-  return null;
-}
 
 function listingThumb(listing: TourPackage | undefined): string | null {
   if (!listing) return null;
@@ -104,7 +95,7 @@ export default function InboxBookingPanel({
       : booking.id.slice(0, 8));
   const statusLabel = partnerBookingLifecycleLabel(booking.status);
   const participants = formatBookingParticipantsLabel(booking);
-  const guestPhone = guestPhoneFromNotes(booking.special_requests);
+  const guestPhone = guestPhoneFromBookingNotes(booking.special_requests);
   const guestEmail = booking.guest_email?.trim() || null;
   const guestName = booking.guest_name?.trim() || 'Traveler';
   const imageUrl = listingThumb(listing);

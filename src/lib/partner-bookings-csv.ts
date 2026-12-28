@@ -3,6 +3,7 @@ import { bookingIsStayNight } from './pickup-completeness';
 import { nightsOccupiedByStay, stayRangeFromBooking } from './stayOccupancy';
 import { stayPaidAdjacentNightCount } from './booking-confirmation-copy';
 import type { PurchaseSnapshot } from './purchase-snapshot';
+import { customerRequestNotes, guestPhoneFromBookingNotes } from './booking-notes';
 
 export type PartnerBookingCsvRow = MoneyBookingRow & {
   id: string;
@@ -34,6 +35,7 @@ export const PARTNER_BOOKINGS_CSV_HEADER = [
   'inventory',
   'guest_name',
   'guest_email',
+  'guest_phone',
   'guests',
   'booking_date',
   'check_out',
@@ -114,6 +116,7 @@ export function partnerBookingCsvValues(
     inventory,
     b.guest_name ?? '',
     b.guest_email ?? '',
+    guestPhoneFromBookingNotes(b.special_requests) ?? '',
     b.guests != null ? String(b.guests) : '',
     b.booking_date ?? '',
     checkOut,
@@ -127,7 +130,7 @@ export function partnerBookingCsvValues(
     b.currency ?? '',
     b.acknowledged_at ?? '',
     b.created_at ?? '',
-    b.special_requests ?? '',
+    customerRequestNotes(b.special_requests),
     b.cancellation_reason ?? '',
     b.refund_choice ?? '',
   ];

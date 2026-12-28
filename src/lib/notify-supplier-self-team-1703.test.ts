@@ -17,4 +17,15 @@ describe('Phase 1703: verification_submitted allows supplier team JWT', () => {
     expect(block).toContain(".eq('supplier_id', String(payload.supplierId).trim())");
     expect(block).toContain(".eq('user_id', callerId)");
   });
+
+  it('reads customer phone from traveler booking notes, never the operator snapshot phone', () => {
+    const src = readFileSync(
+      resolve(__dirname, '../../supabase/functions/notify-supplier-event/index.ts'),
+      'utf8'
+    );
+    expect(src).toContain('guestPhoneFromBookingNotes');
+    expect(src).toContain('special_requests');
+    expect(src).not.toContain("snapText('customerPhone') || snapText('guestPhone')");
+    expect(src).toContain('bookingContactPhoneE164');
+  });
 });

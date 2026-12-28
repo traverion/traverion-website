@@ -249,4 +249,31 @@ describe('partner bookings CSV', () => {
     );
     expect(values[PARTNER_BOOKINGS_CSV_HEADER.indexOf('listing_title')]).toBe('Purchased Aurora Walk');
   });
+
+  it('exports traveler phone from booking notes and genuine requests only', () => {
+    expect(PARTNER_BOOKINGS_CSV_HEADER).toContain('guest_phone');
+    const values = partnerBookingCsvValues(
+      {
+        id: 'tv-phone',
+        listing_id: 'tour',
+        booking_number: 3,
+        status: 'confirmed',
+        payment_status: 'paid',
+        amount_paid: 1,
+        currency: 'EUR',
+        booking_date: '2026-12-29',
+        guests: 1,
+        guest_name: 'Traveler',
+        guest_email: 'guest@example.com',
+        special_requests:
+          'Place of stay: Siljotie\n\nGuest phone: +358458803060\n\nNeed a child seat\n\nParticipants: 1 Adult\n\nbooking_option_id: opt-1',
+      },
+      'Aurora Walk',
+      '18:30',
+      '18:00'
+    );
+    expect(values[PARTNER_BOOKINGS_CSV_HEADER.indexOf('guest_phone')]).toBe('+358458803060');
+    expect(values[PARTNER_BOOKINGS_CSV_HEADER.indexOf('special_requests')]).toBe('Need a child seat');
+    expect(values[PARTNER_BOOKINGS_CSV_HEADER.indexOf('guest_phone')]).not.toBe('+3584578345138');
+  });
 });

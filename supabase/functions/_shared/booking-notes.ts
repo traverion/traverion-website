@@ -14,6 +14,17 @@ export function guestFacingBookingNotes(raw: string | null | undefined): string 
     .trim();
 }
 
+/** Traveler phone stored as `Guest phone:` in special_requests. Never an operator contact. */
+export function guestPhoneFromBookingNotes(notes: string | null | undefined): string | null {
+  if (!notes) return null;
+  for (const raw of notes.split(/\n+/)) {
+    const match = raw.trim().match(/^Guest phone\s*:\s*(.+)$/i);
+    const phone = match?.[1]?.trim();
+    if (phone) return phone;
+  }
+  return null;
+}
+
 export function sanitizeCheckoutGuestPhone(raw: string | null | undefined): string {
   return guestFacingBookingNotes(raw)
     .replace(/\n+/g, ' ')

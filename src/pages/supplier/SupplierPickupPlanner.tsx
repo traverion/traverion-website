@@ -31,7 +31,7 @@ import { partnerBookingIsLiveTrip, partnerBookingIsOperatingTrip, partnerTourMat
 import { PARTNER_PICKUP_CSV_HEADER, partnerPickupCsvValues } from '../../lib/partner-pickup-csv';
 import PickupPlannerWorkspace from '../../components/supplier/PickupPlannerWorkspace';
 import { pickupAreaFromOption, travelerPickupAddressFromRecord } from '../../lib/pickup-area';
-import { parseBookingPickupInstructionsOverride, parsePickupDraft } from '../../lib/booking-notes';
+import { guestPhoneFromBookingNotes, parseBookingPickupInstructionsOverride, parsePickupDraft } from '../../lib/booking-notes';
 import { effectiveMeetingTimeHm, pickupDepartureKey } from '../../lib/pickup-planner';
 import { travelerPublicBookingReference } from '../../lib/public-booking-reference';
 import { csvSafeCell } from '../../lib/csv-export';
@@ -591,7 +591,7 @@ export default function SupplierPickupPlanner() {
     const body = rows
       .map((row) => {
         const copy = pickupCopyFor(row);
-        const phone = (row.special_requests ?? '').match(/^Guest phone:\s*(.+)$/im)?.[1]?.trim() || '';
+        const phone = guestPhoneFromBookingNotes(row.special_requests) || '';
         const ref = travelerPublicBookingReference(row.public_reference) || (typeof row.booking_number === 'number' ? `#${row.booking_number}` : row.id);
         const timeHm =
           displayFulfillmentFromPurchase(row.purchase_snapshot) === 'meeting_point'

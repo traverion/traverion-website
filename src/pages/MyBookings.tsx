@@ -132,7 +132,7 @@ import { TRAVERION_STANDARD_CANCELLATION_POLICY } from '../types/listingExtras';
 import { formatBookingContactForDisplay } from '../lib/listing-booking-contact-phone';
 import { decrementAvailabilityBooked } from '../data/supabase-availability';
 import { clearBookingsUnread } from '../lib/customerBookingNotifications';
-import { guestFacingBookingNotes } from '../lib/booking-notes';
+import { customerRequestNotes } from '../lib/booking-notes';
 import { bookingMatchesTripView, travelerTripIsLive, travelerBookingNeedsPayNow, travelerTripReferenceLabel, sortTravelerCancelledTrips, tripAllowsBrowseLiveListing, tripAllowsLeaveReview } from '../lib/trip-views';
 import { travelerPublicBookingReference } from '../lib/public-booking-reference';
 import { bookingEligibleForReview } from '../lib/review-eligibility';
@@ -1091,7 +1091,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     }
                   );
               const payLabel = travelerPaymentLabel(b);
-              const guestNotes = guestFacingBookingNotes(b.special_requests);
+              const guestNotes = customerRequestNotes(b.special_requests);
               const openCancelRaw = cancelRequests[b.id];
               const openCancel =
                 openCancelRaw &&

@@ -8,7 +8,6 @@ import { partnerPaymentLabel, isPaidPaymentStatus } from '../../lib/payment-stat
 import { travelerPublicBookingReference } from '../../lib/public-booking-reference';
 import { formatBookingParticipantsLabel } from '../../lib/participant-mix';
 import {
-  displayBookingContactPhoneFromPurchase,
   displayFulfillmentFromPurchase,
   displayListingTitleFromPurchase,
   displayMeetingPointFromPurchase,
@@ -19,6 +18,8 @@ import {
   displayDepartureTimezoneFromPurchase,
   isPurchaseSnapshot,
 } from '../../lib/purchase-snapshot';
+import { customerRequestNotes, guestPhoneFromBookingNotes } from '../../lib/booking-notes';
+import { formatBookingContactForDisplay } from '../../lib/listing-booking-contact-phone';
 import { adminBookingDateLine } from '../../lib/admin-bookings-date-line';
 import {
   adminBookingTotalMajor,
@@ -171,7 +172,9 @@ export default function AdminBookingDrawer({
     displayStartTimeFromPurchase(snapshot, booking?.start_time),
     displayDepartureTimezoneFromPurchase(snapshot)
   );
-  const phone = booking ? displayBookingContactPhoneFromPurchase(snapshot, booking.payment_status) : null;
+  const travelerPhone = booking ? guestPhoneFromBookingNotes(booking.special_requests) : null;
+  const phone = travelerPhone ? formatBookingContactForDisplay(travelerPhone) : null;
+  const customerRequests = customerRequestNotes(booking?.special_requests);
   const total = booking ? adminBookingTotalMajor(booking) : null;
   const currency = booking?.currency || (isPurchaseSnapshot(snapshot) ? snapshot.currency : null) || 'EUR';
   const lifecycle = booking
@@ -339,7 +342,7 @@ export default function AdminBookingDrawer({
                   <div className="flex flex-wrap items-center gap-2"><dt className="text-[#71717a]">Name</dt><dd>{booking.guest_name?.trim() || 'Not provided'}</dd></div>
                   <div className="flex flex-wrap items-center gap-2"><dt className="text-[#71717a]">Email</dt><dd className="break-all">{booking.guest_email || 'Not provided'}</dd>{booking.guest_email ? <button type="button" className="font-semibold text-[#073b83]" onClick={() => copyText(booking.guest_email || '')}>Copy</button> : null}</div>
                   <div><dt className="text-[#71717a]">Phone</dt><dd>{phone || 'Not on file'}</dd></div>
-                  <div><dt className="text-[#71717a]">Special requests</dt><dd className="whitespace-pre-wrap">{booking.special_requests?.trim() || 'None'}</dd></div>
+                  <div><dt className="text-[#71717a]">Special requests</dt><dd className="whitespace-pre-wrap">{customerRequests || 'None'}</dd></div>
                 </dl>
               </section>
 

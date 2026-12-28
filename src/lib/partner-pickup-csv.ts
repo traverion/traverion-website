@@ -2,6 +2,7 @@ import { partnerPaymentLabel, normalizePaymentStatus, type MoneyBookingRow } fro
 import { formatBookingParticipantsLabel } from './participant-mix';
 import { travelerPickupAddressFromRecord, travelerPickupStatus, travelerPickupStatusLabel } from './pickup-area';
 import { displayFulfillmentFromPurchase } from './purchase-snapshot';
+import { guestPhoneFromBookingNotes } from './booking-notes';
 
 export type PartnerPickupCsvRow = MoneyBookingRow & {
   booking_date?: string | null;
@@ -24,6 +25,7 @@ export const PARTNER_PICKUP_CSV_HEADER = [
   'payment_label',
   'listing_title',
   'guest',
+  'guest_phone',
   'participants',
   'guests',
   'start_time',
@@ -50,6 +52,7 @@ export function partnerPickupCsvValues(
     partnerPaymentLabel(b),
     listingTitle,
     b.guest_name ?? b.guest_email ?? '',
+    guestPhoneFromBookingNotes(b.special_requests) ?? '',
     formatBookingParticipantsLabel(b),
     b.guests != null ? String(b.guests) : '',
     startHm,
