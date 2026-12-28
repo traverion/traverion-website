@@ -2,7 +2,9 @@ import { describe, expect, it } from 'vitest';
 import {
   countTravelerUnreadByBooking,
   formatTravelerUnreadBadge,
+  totalTravelerUnreadMessages,
   travelerBookingMessageIsUnread,
+  travelerUnreadMessagesLabel,
 } from './traveler-booking-unread';
 
 describe('traveler unread booking messages', () => {
@@ -28,5 +30,13 @@ describe('traveler unread booking messages', () => {
     expect(formatTravelerUnreadBadge(0)).toBe('');
     expect(formatTravelerUnreadBadge(3)).toBe('3');
     expect(formatTravelerUnreadBadge(12)).toBe('9+');
+  });
+
+  it('aggregates unread messages across bookings', () => {
+    expect(totalTravelerUnreadMessages({ a: 2, b: 1, c: 0 })).toBe(3);
+    expect(totalTravelerUnreadMessages(new Map([['a', 2], ['b', 4]]))).toBe(6);
+    expect(travelerUnreadMessagesLabel(0)).toBe('');
+    expect(travelerUnreadMessagesLabel(1)).toBe('1 unread message');
+    expect(travelerUnreadMessagesLabel(3)).toBe('3 unread messages');
   });
 });

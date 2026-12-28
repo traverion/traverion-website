@@ -32,6 +32,9 @@ import { supplierPortalLandingHref } from '../lib/partnerHost';
 import { beginAuthTransition, failAuthTransition, succeedAuthTransition } from '../lib/auth-transition';
 import { travelerDisplayNameFromSources } from '../lib/traveler-display-name';
 import TravelerTestModeBanner from './TravelerTestModeBanner';
+import TravelerUnreadBadge from './TravelerUnreadBadge';
+import { useTravelerBookingUnread } from '../hooks/useTravelerBookingUnread';
+import { travelerUnreadMessagesLabel } from '../lib/traveler-booking-unread';
 import {
   clearBookingsUnread,
   getBookingNotificationEventName,
@@ -48,6 +51,21 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isUserMenuOpen, setIsUserMenuOpen] = useState(false);
   const [hasUnreadBookings, setHasUnreadBookings] = useState(false);
+  const { unreadTotal } = useTravelerBookingUnread(
+    user?.id,
+    Boolean(user?.id && isSupabaseConfigured())
+  );
+  const unreadMessagesLabel = travelerUnreadMessagesLabel(unreadTotal);
+  const bookingsAriaLabel = unreadMessagesLabel
+    ? `My bookings, ${unreadMessagesLabel}`
+    : hasUnreadBookings
+      ? 'My bookings, unread updates'
+      : 'My bookings';
+  const profileAriaLabel = unreadMessagesLabel
+    ? `Profile, ${unreadMessagesLabel}`
+    : hasUnreadBookings
+      ? 'Profile, unread trip updates'
+      : 'Profile';
   const userMenuRef = useRef<HTMLDivElement>(null);
   const userMenuPanelRef = useRef<HTMLDivElement>(null);
   const mobileMenuRef = useRef<HTMLDivElement>(null);
@@ -268,13 +286,15 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                 <button
                   type="button"
                   className="lux-flat relative hidden h-10 w-10 items-center justify-center rounded-full text-ink transition-colors duration-150 hover:bg-black/[0.04] focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-finland lg:inline-flex"
-                  aria-label={hasUnreadBookings ? 'My bookings, unread updates' : 'My bookings'}
+                  aria-label={bookingsAriaLabel}
                   aria-current={currentPage === 'bookings' ? 'page' : undefined}
                   onPointerEnter={prefetchMyBookingsPage}
                   onClick={openBookings}
                 >
                   <Calendar className="h-4 w-4" aria-hidden />
-                  {hasUnreadBookings ? (
+                  {unreadTotal > 0 ? (
+                    <TravelerUnreadBadge count={unreadTotal} overlay />
+                  ) : hasUnreadBookings ? (
                     <span className="absolute right-2 top-2 h-2 w-2 rounded-full bg-red-500" aria-hidden />
                   ) : null}
                 </button>
@@ -286,7 +306,7 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                 type="button"
                 onClick={() => setIsUserMenuOpen((o) => !o)}
                 className="lux-flat lux-tap-target tv-profile-trigger"
-                aria-label={hasUnreadBookings ? 'Profile, unread trip updates' : 'Profile'}
+                aria-label={profileAriaLabel}
                 aria-expanded={isUserMenuOpen}
                 aria-haspopup="dialog"
                 aria-controls="profile-menu"
@@ -300,7 +320,9 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                 {user ? (
                   <span className="tv-profile-trigger__avatar">
                     {travelerInitial}
-                    {hasUnreadBookings ? (
+                    {unreadTotal > 0 ? (
+                      <TravelerUnreadBadge count={unreadTotal} overlay />
+                    ) : hasUnreadBookings ? (
                       <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" aria-hidden />
                     ) : null}
                   </span>
@@ -378,7 +400,7 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                           type="button"
                           onClick={openBookings}
                           aria-current={currentPage === 'bookings' ? 'page' : undefined}
-                          aria-label={hasUnreadBookings ? 'My bookings, unread updates' : 'My bookings'}
+                          aria-label={bookingsAriaLabel}
                           className={`lux-flat tv-profile-menu__item justify-between${
                             currentPage === 'bookings' ? ' is-active' : ''
                           }`}
@@ -387,7 +409,9 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                             <Calendar className="tv-profile-menu__icon h-4 w-4" aria-hidden />
                             My bookings
                           </span>
-                          {hasUnreadBookings ? (
+                          {unreadTotal > 0 ? (
+                            <TravelerUnreadBadge count={unreadTotal} />
+                          ) : hasUnreadBookings ? (
                             <span className="h-2 w-2 rounded-full bg-red-500" aria-hidden />
                           ) : null}
                         </button>
@@ -502,12 +526,25 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                 prefetchAuthPage();
                 prefetchMyBookingsPage();
               }}
-              className="no-lux-interaction lux-tap-target lg:hidden inline-flex h-11 w-11 items-center justify-center text-ink-muted hover:text-finland rounded-lg"
-              aria-label={isMobileMenuOpen ? 'Close menu' : 'Menu'}
+              className="no-lux-interaction lux-tap-target relative lg:hidden inline-flex h-11 w-11 items-center justify-center text-ink-muted hover:text-finland rounded-lg"
+              aria-label={
+                isMobileMenuOpen
+                  ? 'Close menu'
+                  : unreadMessagesLabel
+                    ? `Menu, ${unreadMessagesLabel}`
+                    : hasUnreadBookings
+                      ? 'Menu, unread trip updates'
+                      : 'Menu'
+              }
               aria-expanded={isMobileMenuOpen}
               aria-controls="site-mobile-menu"
             >
               {isMobileMenuOpen ? <X className="w-6 h-6" /> : <Menu className="w-6 h-6" />}
+              {!isMobileMenuOpen && unreadTotal > 0 ? (
+                <TravelerUnreadBadge count={unreadTotal} overlay />
+              ) : !isMobileMenuOpen && hasUnreadBookings ? (
+                <span className="absolute right-1.5 top-1.5 h-2 w-2 rounded-full bg-red-500" aria-hidden />
+              ) : null}
             </button>
           </div>
         </div>
@@ -608,8 +645,13 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                 ) : null}
                 {isSupabaseConfigured() && !authLoading && user ? (
                   <div className="px-2 py-2 flex items-center gap-2 text-sm text-ink-muted min-w-0">
-                    <span className="w-8 h-8 rounded-full bg-finland/20 text-finland flex items-center justify-center text-sm font-medium flex-shrink-0">
+                    <span className="relative w-8 h-8 rounded-full bg-finland/20 text-finland flex items-center justify-center text-sm font-medium flex-shrink-0">
                       {(user.email ?? user.id).slice(0, 1).toUpperCase()}
+                      {unreadTotal > 0 ? (
+                        <TravelerUnreadBadge count={unreadTotal} overlay />
+                      ) : hasUnreadBookings ? (
+                        <span className="absolute -right-0.5 -top-0.5 h-2.5 w-2.5 rounded-full bg-red-500 ring-2 ring-white" aria-hidden />
+                      ) : null}
                     </span>
                     <span className="min-w-0 flex-1 truncate" title={user.email ?? undefined}>
                       {user.email}
@@ -650,7 +692,7 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                       type="button"
                       onClick={openBookings}
                       aria-current={currentPage === 'bookings' ? 'page' : undefined}
-                      aria-label={hasUnreadBookings ? 'My bookings, unread updates' : 'My bookings'}
+                      aria-label={bookingsAriaLabel}
                       className={`lux-flat tv-profile-menu__item w-full justify-between ${
                         currentPage === 'bookings' ? 'is-active' : ''
                       }`}
@@ -659,7 +701,9 @@ export default function UnifiedHeader({ currentPage, onNavigate }: UnifiedHeader
                         <Calendar className="tv-profile-menu__icon h-5 w-5" aria-hidden />
                         My bookings
                       </span>
-                      {hasUnreadBookings ? (
+                      {unreadTotal > 0 ? (
+                        <TravelerUnreadBadge count={unreadTotal} />
+                      ) : hasUnreadBookings ? (
                         <span className="h-2.5 w-2.5 rounded-full bg-red-500" aria-hidden />
                       ) : null}
                     </button>

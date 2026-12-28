@@ -1,5 +1,26 @@
 import { supabase } from '../lib/supabase';
+import { createInflightCache } from '../lib/inflight-dedupe';
 import { countTravelerUnreadByBooking } from '../lib/traveler-booking-unread';
+
+const travelerUnreadCache = createInflightCache<Map<string, number>>({ ttlMs: 4_000 });
+
+export function invalidateTravelerUnreadMessageCache(): void {
+  travelerUnreadCache.invalidate();
+}
+
+async function fetchTravelerBookingIds(): Promise<string[]> {
+  const client = supabase;
+  if (!client) return [];
+  const {
+    data: { session },
+  } = await client.auth.getSession();
+  if (!session?.user) {
+    throw new Error('Sign in to load unread messages.');
+  }
+  const { data, error } = await client.from('bookings').select('id');
+  if (error) throw new Error(error.message);
+  return [...new Set((data ?? []).map((row) => String(row.id ?? '').trim()).filter(Boolean))];
+}
 
 /** Unread inbound message counts for the signed-in traveler's bookings. */
 export async function fetchTravelerUnreadMessageCounts(
@@ -24,4 +45,16 @@ export async function fetchTravelerUnreadMessageCounts(
     for (const [bookingId, count] of chunkCounts) counts.set(bookingId, count);
   }
   return counts;
+}
+
+/** One shared unread scan for header chrome and My bookings. */
+export async function fetchTravelerAccountUnreadCounts(
+  userId: string
+): Promise<Map<string, number>> {
+  const uid = userId.trim();
+  if (!uid) return new Map();
+  return travelerUnreadCache.get(uid, async () => {
+    const ids = await fetchTravelerBookingIds();
+    return fetchTravelerUnreadMessageCounts(ids);
+  });
 }
