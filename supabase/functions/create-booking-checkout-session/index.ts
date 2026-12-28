@@ -2038,7 +2038,11 @@ serve(async (req) => {
       idempotencyKey: `tour_cs_${targetBookingId}`.slice(0, 255),
     });
       timing.mark('stripeCreateMs');
-    } catch {
+    } catch (stripeErr) {
+      console.error(
+        'tour checkout session create failed',
+        stripeErr instanceof Error ? stripeErr.message : 'unknown'
+      );
       if (appliedDiscountId) {
         await admin.from('bookings').update({ applied_discount_id: null }).eq('id', targetBookingId);
       }
