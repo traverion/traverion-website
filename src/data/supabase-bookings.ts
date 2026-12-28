@@ -1966,6 +1966,41 @@ export async function stayBookingRequestAction(params: {
   };
 }
 
+/** Fetch one signed-in traveler booking by id so vouchers use current pickup and status. */
+export async function fetchMyBookingById(bookingId: string): Promise<BookingRow | null> {
+  if (!supabase) return null;
+  const id = bookingId.trim();
+  if (!id) return null;
+  const {
+    data: { session },
+  } = await supabase.auth.getSession();
+  if (!session?.user) {
+    throw new Error('Sign in to load your trips.');
+  }
+  const columnTiers = [
+    BOOKING_PAYMENT_COLUMNS,
+    BOOKING_PAYMENT_COLUMNS_NO_APPROVAL,
+    BOOKING_PAYMENT_COLUMNS_NO_SNAPSHOT,
+    BOOKING_PAYMENT_COLUMNS_NO_HOLD,
+    BOOKING_PAYMENT_COLUMNS_NO_BREAKDOWN,
+    BOOKING_PAYMENT_COLUMNS_NO_HOLD_NO_BREAKDOWN,
+    BOOKING_PAYMENT_COLUMNS_LEGACY,
+    BOOKING_LIST_COLUMNS,
+    BOOKING_CORE_COLUMNS,
+  ];
+  let lastError: string | null = null;
+  for (const columns of columnTiers) {
+    const { data, error } = await supabase.from('bookings').select(columns).eq('id', id).maybeSingle();
+    if (!error) {
+      const row = (data ?? null) as BookingRow | null;
+      return row ? redactUnpaidStayCheckInAddress(row) : null;
+    }
+    lastError = error.message;
+    if (!isLikelyMissingColumnError(error.message)) break;
+  }
+  throw new Error(lastError ?? 'Could not load booking');
+}
+
 /**
  * Fetch the signed-in guest's booking by Stripe Checkout session id (RLS).
  * Used after redirect from Stripe to show the confirmation screen.

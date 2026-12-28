@@ -3,7 +3,7 @@
  * RLS ensures only rows where guest_email = auth user email are returned.
  */
 import { useState, useEffect, useLayoutEffect, useCallback, useMemo, useRef } from 'react';
-import { LogIn, RefreshCw, CalendarDays, MapPin, ChevronDown, X, Copy, Check, Printer, Star } from 'lucide-react';
+import { LogIn, RefreshCw, CalendarDays, MapPin, ChevronDown, X, Copy, Check, Star } from 'lucide-react';
 import TravelerReviewComposeDialog, {
   type TravelerReviewTarget,
 } from '../components/TravelerReviewComposeDialog';
@@ -84,6 +84,7 @@ import {
   type CancellationRequestRow,
 } from '../data/supabase-booking-ops';
 import BookingMessageThread from '../components/BookingMessageThread';
+import BookingVoucherActions from '../components/BookingVoucherActions';
 import StatusChip, { toneForPaymentLabel } from '../components/StatusChip';
 import NoticeCallout from '../components/NoticeCallout';
 import {
@@ -222,9 +223,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   const [copiedTripRefId, setCopiedTripRefId] = useState<string | null>(null);
   const loadGenRef = useRef(0);
   const tripsUserIdRef = useRef<string | null>(null);
-  const bookingIds = useMemo(() => bookings.map((row) => row.id), [bookings]);
   const { unreadByBooking, clearBookingUnread } = useTravelerBookingUnread(
-    bookingIds,
+    user?.id,
     Boolean(user?.id && isSupabaseConfigured)
   );
 
@@ -616,6 +616,15 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   }, [user?.id]);
 
   useEffect(() => {
+    if (!openTripId || bookings.length === 0) return;
+    const b = bookings.find((row) => row.id === openTripId);
+    if (!b) return;
+    if (bookingMatchesTripView(b, 'cancelled')) setTripView('cancelled');
+    else if (bookingMatchesTripView(b, 'past')) setTripView('past');
+    else setTripView('upcoming');
+  }, [openTripId, bookings]);
+
+  useEffect(() => {
     if (!messageScrollBookingId || loading) return;
     if (openTripId !== messageScrollBookingId || tripDetailTab !== 'messages') return;
     if (!bookings.some((row) => row.id === messageScrollBookingId)) return;
@@ -644,15 +653,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
       window.clearTimeout(timer);
     };
   }, [messageScrollBookingId, loading, openTripId, tripDetailTab, bookings]);
-
-  useEffect(() => {
-    if (!openTripId || bookings.length === 0) return;
-    const b = bookings.find((row) => row.id === openTripId);
-    if (!b) return;
-    if (bookingMatchesTripView(b, 'cancelled')) setTripView('cancelled');
-    else if (bookingMatchesTripView(b, 'past')) setTripView('past');
-    else setTripView('upcoming');
-  }, [openTripId, bookings]);
 
   useEffect(() => {
     if (!user?.id || loading || !openTripId) return;
@@ -838,11 +838,11 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
 
   return (
     <div className="min-h-screen bg-paper tv-page">
-      <div className="tv-shell px-4 sm:px-6 lg:px-8 py-6 pb-10 sm:py-7">
-        <header className="tv-trips-header mx-auto mb-4 max-w-[1080px]">
-          <div className="flex flex-wrap items-center justify-between gap-3">
+      <div className="tv-shell px-4 sm:px-6 lg:px-8 py-8 pb-14 sm:py-10">
+        <header className="tv-trips-header mx-auto mb-8 max-w-[920px]">
+          <div className="flex flex-wrap items-end justify-between gap-3">
             <div className="min-w-0">
-              <h1 id={TRIPS_HEADING_ID} className="tv-page-title !text-[1.5rem] sm:!text-[1.625rem]">
+              <h1 id={TRIPS_HEADING_ID} className="tv-display-title !text-[2rem] sm:!text-[2.35rem]">
                 My bookings
               </h1>
             </div>
@@ -859,7 +859,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
           </div>
         </header>
 
-        <section className="mx-auto max-w-[1080px]" aria-labelledby={TRIPS_HEADING_ID}>
+        <section className="mx-auto max-w-[920px]" aria-labelledby={TRIPS_HEADING_ID}>
         {loadError && (
           <ErrorState
             className="py-6"
@@ -976,7 +976,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
             }
           />
         ) : (
-          <div className="space-y-3">
+          <div className="space-y-6">
             <div className="tv-trips-toolbar">
               <div
                 className="tv-trips-toolbar__tabs"
@@ -1072,8 +1072,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
               />
               )
             ) : (
-          <div className="space-y-4">
-          <div className="space-y-3">
+          <div className="space-y-5 pt-2">
+          <div className="space-y-5">
             {visibleBookings.map((b) => {
               const open = openTripId === b.id;
               const lifecycle = bookingIsRental(b)
@@ -1306,6 +1306,12 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 travelerPublicBookingReference(b.public_reference) ??
                 travelerTripReferenceLabel(b.booking_number);
               const needsPay = travelerBookingNeedsPayNow(b);
+              const collapsedPlace = (() => {
+                if (pickupDeferred) return PICKUP_LOCATION_TO_BE_PROVIDED_LATER;
+                if (chosenPickup) return pickupName && pickupName !== chosenPickup ? pickupName : chosenPickup;
+                if (tripFulfillment === 'pickup' && tripPlaceValue) return tripPlaceValue;
+                return placeLine;
+              })();
               return (
               <article
                 key={b.id}
@@ -1342,8 +1348,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       src={thumb}
                       alt=""
                       className="tv-trip-card__thumb"
-                      width={88}
-                      height={88}
+                      width={120}
+                      height={120}
                       loading="lazy"
                       decoding="async"
                     />
@@ -1366,11 +1372,17 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                             </span>
                           ) : null}
                         </h3>
-                        <p className="tv-trip-card__when">
-                          {dateLine}
-                          {timeBit ? ` · ${timeBit}` : ''}
-                          {tripOption ? ` · ${tripOption}` : ''}
-                        </p>
+                        <p className="tv-trip-card__when">{dateLine}</p>
+                        {timeBit ? <p className="tv-trip-card__time">Departure {timeBit}</p> : null}
+                        {b.pickup_time && !tripHidesExactPickup ? (
+                          <p className="tv-trip-card__time">Pickup {pgTimeToHm(b.pickup_time)}</p>
+                        ) : null}
+                        {collapsedPlace ? (
+                          <p className="tv-trip-card__pickup">
+                            <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-ink-faint" aria-hidden />
+                            <span className="min-w-0 break-words [overflow-wrap:anywhere]">{collapsedPlace}</span>
+                          </p>
+                        ) : null}
                       </div>
                       <div className="tv-trip-card__aside">
                         {(() => {
@@ -1379,9 +1391,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                           if (money.showRefundBreakdown) {
                             return (
                               <p className="tv-trip-card__price">
+                                <span>{money.netMajor != null ? formatMoney(money.netMajor, b.currency) : '—'}</span>
                                 <span>Paid {money.originalMajor != null ? formatMoney(money.originalMajor, b.currency) : '—'}</span>
                                 <span>Refunded {formatMoney(money.refundedMajor, b.currency)}</span>
-                                <span>Net {money.netMajor != null ? formatMoney(money.netMajor, b.currency) : '—'}</span>
                                 {showStripeTestAmountBadge(b.checkout_session_id) ? (
                                   <span className="tv-trip-card__test">{STRIPE_TEST_AMOUNT_BADGE}</span>
                                 ) : null}
@@ -1401,9 +1413,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                           return null;
                         })()}
                         <span className="tv-trip-card__view" aria-hidden>
-                          {open ? 'Close' : 'View booking'}
                           <ChevronDown
-                            className={`h-3.5 w-3.5 shrink-0 transition-transform duration-180 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
+                            className={`h-4 w-4 shrink-0 transition-transform duration-180 motion-reduce:transition-none ${open ? 'rotate-180' : ''}`}
                             aria-hidden
                           />
                         </span>
@@ -1413,7 +1424,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       <span className="tv-trip-card__chips">
                         {openCancel ? <StatusChip tone="warn">Host cancellation</StatusChip> : null}
                         <StatusChip tone={toneForPaymentLabel(lifecycle)}>{lifecycle}</StatusChip>
-                        {payLabel !== lifecycle ? (
+                        {payLabel !== lifecycle && payLabel !== 'Paid' ? (
                           <StatusChip tone={toneForPaymentLabel(payLabel)}>{customerPaymentStatusLabel(payLabel)}</StatusChip>
                         ) : null}
                         {travelerPickupRequired ? (
@@ -1423,19 +1434,10 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         ) : null}
                       </span>
                       <span className="tv-trip-card__facts-inline">
-                        {placeLine ? (
-                          <span className="tv-trip-card__place">
-                            <MapPin className="h-3 w-3 shrink-0 text-ink-faint" aria-hidden />
-                            <span className="truncate">{placeLine}</span>
-                          </span>
-                        ) : null}
                         <span className="shrink-0">
                           {isRental ? rentalQtyLabel : formatBookingParticipantsLabel(b)}
                           {stayNightsSuffix}
                         </span>
-                        {ref ? (
-                          <span className="tv-trip-card__ref shrink-0 font-mono">{ref}</span>
-                        ) : null}
                       </span>
                     </div>
                   </div>
@@ -1517,10 +1519,10 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 {open ? (
                 <div
                   id={`trip-panel-${b.id}`}
-                  className="tv-trip-card__panel space-y-3 border-t border-black/[0.06] px-3.5 py-3 sm:px-4 motion-safe:animate-fade-in"
+                  className="tv-trip-card__panel space-y-6 px-4 pb-5 pt-1 sm:px-5 sm:pb-6 motion-safe:animate-fade-in"
                   data-trip-lifecycle={tripView}
                 >
-                  <div className="tv-trip-card__tabs flex gap-1" role="tablist" aria-label="Booking sections">
+                  <div className="tv-trip-card__tabs" role="tablist" aria-label="Booking sections">
                     {(
                       tripView === 'upcoming'
                         ? ([
@@ -1539,10 +1541,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         role="tab"
                         aria-selected={tripDetailTab === id}
                         onClick={() => setTripDetailTab(id)}
-                        className={`min-h-8 rounded-md px-2.5 text-[12.5px] font-semibold ${
-                          tripDetailTab === id
-                            ? 'bg-finland text-white'
-                            : 'text-ink-muted hover:bg-black/[0.04]'
+                        className={`tv-trip-card__tab lux-flat ${
+                          tripDetailTab === id ? 'is-active' : ''
                         }`}
                       >
                         <span className="inline-flex items-center gap-1.5">
@@ -1684,25 +1684,13 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       }}
                     />
                   ) : null}
-                  {tripDetailTab === 'overview' ? (
-                    <BookingSupportCasePanel
-                      booking={b}
-                      cases={supportCasesByBooking[b.id] ?? []}
-                      onContactOperator={() => {
-                        setTripDetailTab('messages');
-                        setFocusMessageId(b.id);
-                      }}
-                      onContactSupport={() => onNavigate('contact')}
-                      onOpened={() => void load()}
-                    />
-                  ) : null}
                   <dl className={`tv-trip-card__facts ${tripDetailTab === 'messages' ? 'hidden' : ''}`}>
                     {tripDetailTab === 'overview' && travelerBookingMoneyBreakdown(b)?.showRefundBreakdown ? (
                     <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                      <dt className="tv-trip-card__section-title">
                         Payment
                       </dt>
-                      <dd className="mt-1 text-sm font-semibold text-ink leading-snug">
+                      <dd className="tv-trip-card__section-value">
                         {(() => {
                           const money = travelerBookingMoneyBreakdown(b);
                           if (!money) return null;
@@ -1713,21 +1701,21 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     ) : null}
                     {tripDetailTab === 'overview' ? (
                     <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                      <dt className="tv-trip-card__section-title">
                         {isStay ? 'Stay dates' : 'Departure'}
                       </dt>
-                      <dd className="mt-1 text-sm font-semibold text-ink leading-snug">
+                      <dd className="tv-trip-card__section-value">
                         {dateLine}
-                        {timeBit ? ` · ${timeBit}` : ''}
+                        {timeBit ? <span className="mt-1 block text-[#003580]">{timeBit}</span> : null}
                       </dd>
                     </div>
                     ) : null}
-                    {tripDetailTab === 'overview' && placeLine ? (
+                    {tripDetailTab === 'overview' && placeLine && tripFulfillment !== 'pickup' ? (
                       <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        <dt className="tv-trip-card__section-title">
                           {placeLabel}
                         </dt>
-                        <dd className="mt-1 text-sm font-semibold text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap leading-snug">
+                        <dd className="tv-trip-card__section-value break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
                           {placeLine}
                         </dd>
                         {isRental && rentalReturn?.address ? (
@@ -1757,7 +1745,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         {isRental &&
                         (rentalSnap?.cancellationLabel?.trim() || rentalSnap?.depositDisclosure?.trim()) ? (
                           <div className="mt-3">
-                            <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                            <p className="tv-trip-card__section-title">
                               Rental terms
                             </p>
                             {rentalSnap?.cancellationLabel?.trim() ? (
@@ -1777,7 +1765,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     ) : null}
                     {isStay && tripDetailTab === 'overview' && readStayBookingPrice(b.purchase_snapshot) ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">Price</dt>
+                        <dt className="tv-trip-card__section-title">Price</dt>
                         <dd>
                           <SavedStayPrice
                             snapshot={b.purchase_snapshot}
@@ -1795,7 +1783,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       if (!inT && !outT) return null;
                       return (
                         <div className="sm:col-span-2">
-                          <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                          <dt className="tv-trip-card__section-title">
                             House times
                           </dt>
                           <dd className="mt-0.5 text-sm text-ink">
@@ -1811,7 +1799,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     })()}
                     {isStay && tripDetailTab === 'details' && displayStayHouseRulesFromPurchase(b.purchase_snapshot) ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        <dt className="tv-trip-card__section-title">
                           House rules (when you booked)
                         </dt>
                         <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
@@ -1821,7 +1809,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     ) : null}
                     {tripDetailTab === 'details' && !isStay && (displayIncludesFromPurchase(b.purchase_snapshot)?.length ?? 0) > 0 ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        <dt className="tv-trip-card__section-title">
                           Included (when you booked)
                         </dt>
                         <dd className="mt-0.5 text-sm text-ink">
@@ -1835,7 +1823,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     ) : null}
                     {tripDetailTab === 'details' && !isStay && (displayExcludesFromPurchase(b.purchase_snapshot)?.length ?? 0) > 0 ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        <dt className="tv-trip-card__section-title">
                           Not included (when you booked)
                         </dt>
                         <dd className="mt-0.5 text-sm text-ink">
@@ -1852,18 +1840,20 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     !isStay &&
                     !isRental &&
                     tripFulfillment === 'pickup' ? (
-                      <div className="sm:col-span-2 rounded-2xl border border-black/10 bg-white p-4">
-                        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          Pickup details
+                      <div className="sm:col-span-2">
+                        <p className="tv-trip-card__section-title">
+                          Pickup
                         </p>
                         {chosenPickup ? (
                           <>
-                            <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                              Pickup location
-                            </p>
-                            <p className="mt-1 text-sm font-semibold text-ink">{pickupName || chosenPickup}</p>
+                            <p className="tv-trip-card__section-value">{pickupName || chosenPickup}</p>
                             {pickupName && pickupName !== chosenPickup ? (
-                              <p className="text-sm text-ink-muted">{chosenPickup}</p>
+                              <p className="mt-1 text-sm text-ink-muted">{chosenPickup}</p>
+                            ) : null}
+                            {b.pickup_time && !tripHidesExactPickup ? (
+                              <p className="mt-1 text-sm font-semibold text-[#003580]">Pickup {pgTimeToHm(b.pickup_time)}</p>
+                            ) : tripHidesExactPickup ? (
+                              <p className="mt-1 text-sm text-ink-muted">Pickup time is confirmed the day before.</p>
                             ) : null}
                             <div className="mt-3 flex flex-wrap gap-2">
                               {pickupEdit.closed ? (
@@ -1935,10 +1925,10 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     tripPlaceValue &&
                     tripFulfillment !== 'pickup' ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        <dt className="tv-trip-card__section-title">
                           {tripPlaceHeading}
                         </dt>
-                        <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
+                        <dd className="tv-trip-card__section-value break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
                           {tripPlaceValue}
                           {pickupDeferred ? null : (
                           <a
@@ -1958,7 +1948,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     ) : null}
                     {tripDetailTab === 'details' && !isStay && tripPickupInstructions && !pickupMissing ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        <dt className="tv-trip-card__section-title">
                           Pickup
                         </dt>
                         <dd className="mt-0.5 text-sm text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
@@ -1976,8 +1966,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       if (!phone) return null;
                       return (
                         <div className="sm:col-span-2">
-                          <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                            Experience provider contact
+                          <dt className="tv-trip-card__section-title">
+                            Operator phone
                           </dt>
                           <dd className="mt-0.5 text-sm text-ink">
                             <a
@@ -1990,9 +1980,17 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         </div>
                       );
                     })()}
+                    {tripDetailTab === 'details' && tripOption ? (
+                      <div>
+                        <dt className="tv-trip-card__section-title">
+                          Option
+                        </dt>
+                        <dd className="mt-0.5 text-sm text-ink">{tripOption}</dd>
+                      </div>
+                    ) : null}
                     {tripDetailTab === 'details' && !isStay && tripDuration ? (
                       <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        <dt className="tv-trip-card__section-title">
                           Duration
                         </dt>
                         <dd className="mt-0.5 text-sm text-ink">{tripDuration}</dd>
@@ -2000,7 +1998,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     ) : null}
                     {tripDetailTab === 'overview' ? (
                     <div>
-                      <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                      <dt className="tv-trip-card__section-title">
                         {isRental
                           ? 'Quantity'
                           : isStay
@@ -2009,15 +2007,15 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                               ? 'Participants'
                               : 'Participants'}
                       </dt>
-                      <dd className="mt-0.5 text-sm text-ink">
+                      <dd className="tv-trip-card__section-value">
                         {isRental ? rentalQtyLabel : formatBookingParticipantsLabel(b)}
                         {!isRental ? stayNightsSuffix : ''}
                       </dd>
                     </div>
                     ) : null}
-                    {tripDetailTab === 'overview' && ref ? (
+                    {(tripDetailTab === 'overview' || tripDetailTab === 'details') && ref ? (
                       <div>
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                        <dt className="tv-trip-card__section-title">
                           Reference
                         </dt>
                         <dd className="mt-0.5 flex flex-wrap items-center gap-2">
@@ -2043,22 +2041,20 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                             )}
                             {copiedTripRefId === b.id ? 'Copied' : 'Copy'}
                           </button>
-                          <button
-                            type="button"
-                            className="tv-btn-ghost text-xs min-h-9 px-2 print:hidden"
-                            aria-label="Print booking details"
-                            onClick={() => window.print()}
-                          >
-                            <Printer className="w-3.5 h-3.5" aria-hidden />
-                            Print
-                          </button>
+                          <BookingVoucherActions
+                            booking={b}
+                            listingTitle={tripTitle}
+                            optionLabel={tripOption}
+                            listingOps={ops}
+                            compact
+                          />
                         </dd>
                       </div>
                     ) : null}
                     {tripDetailTab === 'details' && tripCancelPolicy ? (
                       <div className="sm:col-span-2">
-                        <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-                          Cancellation (at purchase)
+                        <dt className="tv-trip-card__section-title">
+                          Cancellation
                         </dt>
                         <dd className="mt-0.5 text-sm text-ink-muted break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
                           {tripCancelPolicy}
@@ -2115,7 +2111,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     </NoticeCallout>
                   ) : null}
                   {tripDetailTab === 'overview' && b.status === 'cancelled' && customerRefundPhase(b) !== 'none' ? (
-                    <section className="rounded-xl border border-black/[0.06] bg-white px-4 py-3" aria-label="Refund status">
+                    <section className="space-y-1" aria-label="Refund status">
                       <p className="text-sm text-ink">Booking status: Cancelled</p>
                       <p className="mt-1 text-sm font-semibold text-ink">
                         Refund status: {customerRefundStatusTitle(customerRefundPhase(b))}
@@ -2199,7 +2195,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       }}
                       className="tv-btn-secondary !min-h-9 !text-[13px]"
                     >
-                      {isStay ? 'Message host' : 'Contact operator'}
+                      {isStay ? 'Message host' : 'Message'}
                     </button>
                     {tripView === 'upcoming' &&
                     onTourSelect &&
@@ -2215,7 +2211,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                           });
                         }}
                         className="tv-btn-ghost !min-h-9 !text-[13px]"
-                        title="Opens the live marketplace page. Details above are what you booked."
                       >
                         {isStay ? 'Browse listing' : 'Browse tour'}
                       </button>
@@ -2238,13 +2233,36 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         {travelerPayNowCtaLabel(payingId === b.id)}
                       </button>
                     )}
-                    {tripView === 'upcoming' &&
+                    {tripView === 'past' ? (
+                      <button
+                        type="button"
+                        onClick={() => onNavigate('contact')}
+                        className="tv-btn-ghost !min-h-9 !text-[13px] text-ink-muted"
+                      >
+                        Report a problem
+                      </button>
+                    ) : null}
+                  </div>
+                  {tripDetailTab === 'overview' ? (
+                    <BookingSupportCasePanel
+                      booking={b}
+                      cases={supportCasesByBooking[b.id] ?? []}
+                      onContactOperator={() => {
+                        setTripDetailTab('messages');
+                        setFocusMessageId(b.id);
+                      }}
+                      onContactSupport={() => onNavigate('contact')}
+                      onOpened={() => void load()}
+                    />
+                  ) : null}
+                  {tripDetailTab === 'overview' &&
+                    tripView === 'upcoming' &&
                       liveTrip &&
                       !openCancel &&
                       (travelerBookingNeedsPayNow(b) || b.status === 'confirmed') &&
                       getSelfCancelAvailable(b) && (
                       <div className="tv-trip-card__cancel-strip w-full">
-                        <p className="text-[12.5px] leading-relaxed text-ink-muted">
+                        <p className="text-[12.5px] leading-relaxed text-ink-faint">
                           {(() => {
                             if (travelerSelfCancelIsUnpaidCheckout(b)) {
                               return 'No payment taken — you can cancel this checkout hold.';
@@ -2282,7 +2300,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                           type="button"
                           onClick={() => setCancelConfirm(b)}
                           disabled={cancellingId !== null}
-                          className="tv-btn-ghost !min-h-9 text-red-700"
+                          className="tv-btn-ghost !min-h-9 text-[13px] text-ink-muted hover:text-red-700"
                         >
                           {travelerSelfCancelIsUnpaidCheckout(b)
                             ? TRAVELER_CANCEL_UNPAID_CHECKOUT_CTA
@@ -2290,7 +2308,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         </button>
                       </div>
                     )}
-                    {tripView === 'upcoming' &&
+                    {tripDetailTab === 'overview' &&
+                      tripView === 'upcoming' &&
                       liveTrip &&
                       !openCancel &&
                       b.status === 'confirmed' &&
@@ -2329,34 +2348,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         })()}
                       </p>
                     )}
-                    {tripView === 'cancelled' ? (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('contact')}
-                        className="tv-btn-ghost !min-h-9 !text-[13px]"
-                      >
-                        Contact Traverion Support
-                      </button>
-                    ) : null}
-                    {tripView === 'past' ? (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('contact')}
-                        className="tv-btn-ghost !min-h-9 !text-[13px] text-ink-muted"
-                      >
-                        Report a problem
-                      </button>
-                    ) : null}
-                    {tripView === 'upcoming' ? (
-                      <button
-                        type="button"
-                        onClick={() => onNavigate('contact')}
-                        className="tv-btn-ghost !min-h-9 !text-[13px] text-ink-muted"
-                      >
-                        Traverion Support
-                      </button>
-                    ) : null}
-                  </div>
                   {(() => {
                     const msg = {
                       status: b.status,
@@ -2366,6 +2357,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     const block = messagingComposeBlock(msg);
                     if (tripDetailTab !== 'messages') return null;
                     return (
+                    <div className="tv-trip-card__chat">
                     <BookingMessageThread
                       bookingId={b.id}
                       canCompose={block === 'none'}
@@ -2385,7 +2377,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       autoFocus={focusMessageId === b.id}
                       scrollToLatest={messageScrollBookingId === b.id || focusMessageId === b.id}
                       onMarkedRead={() => clearBookingUnread(b.id)}
+                      layout="panel"
                     />
+                    </div>
                     );
                   })()}
                 </div>

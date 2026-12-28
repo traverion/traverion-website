@@ -11,7 +11,8 @@ import {
   useState,
   type ReactNode,
 } from 'react';
-import { CheckCircle, Calendar, LogIn, Copy, Check, Printer, MapPin, ExternalLink } from 'lucide-react';
+import { CheckCircle, Calendar, LogIn, Copy, Check, MapPin, ExternalLink } from 'lucide-react';
+import BookingVoucherActions from '../components/BookingVoucherActions';
 import RentalCollectionMap from '../components/supplier/listing-creation/RentalCollectionMap';
 import {
   rentalPickupHandoverLabel,
@@ -1008,16 +1009,12 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                     {copiedRef ? <Check className="w-4 h-4" /> : <Copy className="w-4 h-4" />}
                     {copiedRef ? 'Copied' : 'Copy'}
                   </button>
-                  {/* Phase 1674: printable receipt beside Copy for offline voucher use. */}
-                  <button
-                    type="button"
-                    onClick={() => window.print()}
-                    className="tv-btn-ghost text-sm print:hidden"
-                    aria-label="Print booking confirmation"
-                  >
-                    <Printer className="w-4 h-4" aria-hidden />
-                    Print
-                  </button>
+                  {/* Phase 1674: printable voucher beside Copy for offline use. */}
+                  <BookingVoucherActions
+                    booking={booking}
+                    listingTitle={listingTitle}
+                    optionLabel={optionLabel}
+                  />
                 </div>
               </div>
             </div>

@@ -145,7 +145,7 @@ serve(async (req) => {
     const { data: row, error: rowErr } = await admin
       .from('contact_inquiries')
       .select(
-        'id, name, email, phone, subject, message, inquiry_type, reference_code, booking_reference, structured_data, upload_session_id, internal_email_status, confirm_email_status, created_at'
+        'id, name, email, phone, subject, message, inquiry_type, status, reference_code, booking_reference, structured_data, upload_session_id, internal_email_status, confirm_email_status, created_at'
       )
       .eq('id', inquiryId)
       .maybeSingle();
@@ -154,6 +154,9 @@ serve(async (req) => {
     }
     if (!row) {
       return json({ success: false, error: 'Inquiry not found' }, 404);
+    }
+    if (String(row.status ?? '').trim().toLowerCase() === 'spam') {
+      return json({ success: true, skipped: true, reason: 'spam', reference: String(row.reference_code ?? '') });
     }
 
     const name = String(row.name ?? '').trim();

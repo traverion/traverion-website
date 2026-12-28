@@ -6,6 +6,7 @@ import CommunicationAttachmentsField, {
 import LegalPageShell, { ConsumerAsideCard } from '../components/LegalPageShell';
 import NoticeCallout from '../components/NoticeCallout';
 import type { CommUploadSession } from '../data/supabase-communication-uploads';
+import ContactHoneypotField from '../components/ContactHoneypotField';
 import { submitContactInquiry } from '../data/supabase-contact';
 import {
   CONTACT_FORM_SUBMIT_ERROR,
@@ -39,6 +40,7 @@ export default function Contact({ onNavigate }: ContactProps) {
     subject: '',
     bookingReference: '',
     message: '',
+    honeypot: '',
   });
   const [attachments, setAttachments] = useState<CommAttachmentItem[]>([]);
   const [uploadSession, setUploadSession] = useState<CommUploadSession | null>(null);
@@ -146,6 +148,7 @@ export default function Contact({ onNavigate }: ContactProps) {
           message: formData.message.trim(),
           inquiry_type: topic,
           booking_reference: formData.bookingReference.trim() || undefined,
+          honeypot: formData.honeypot,
           structured_data: { topic_label: topicLabel },
         },
         { uploadSession: attachments.length ? uploadSession : null }
@@ -153,7 +156,7 @@ export default function Contact({ onNavigate }: ContactProps) {
 
       if (result.success) {
         setSuccessRef(result.reference);
-        setFormData({ name: '', email: '', phone: '', subject: '', bookingReference: '', message: '' });
+        setFormData({ name: '', email: '', phone: '', subject: '', bookingReference: '', message: '', honeypot: '' });
         setAttachments((prev) => {
           for (const a of prev) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
           return [];
@@ -229,7 +232,8 @@ export default function Contact({ onNavigate }: ContactProps) {
         </div>
       ) : (
         <>
-          <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-5">
+          <form noValidate onSubmit={(e) => void handleSubmit(e)} className="relative space-y-5">
+            <ContactHoneypotField value={formData.honeypot} onChange={(honeypot) => setFormData((prev) => ({ ...prev, honeypot }))} />
             {fieldErrors.form ? (
               <NoticeCallout title="Could not send message" tone="danger">
                 {fieldErrors.form}

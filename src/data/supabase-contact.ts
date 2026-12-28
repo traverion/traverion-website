@@ -1,10 +1,21 @@
 /**
  * Contact / affiliate / creator / supplier inquiry submission.
  * Persist via submit_contact_inquiry RPC, then notify-contact-inquiry (ops + confirm).
+ * Phase 1701
  */
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
 import type { CommUploadSession } from './supabase-communication-uploads';
+
+function contactSubmitErrorMessage(raw: string | null | undefined): string {
+  const text = String(raw ?? '');
+  if (text.includes('rate_limited')) return 'Please wait a few minutes before sending another message.';
+  if (text.includes('invalid_email')) return 'Enter a valid email.';
+  if (text.includes('invalid_name')) return 'Enter your name.';
+  if (text.includes('invalid_subject')) return 'Enter a subject.';
+  if (text.includes('invalid_message')) return 'Enter your message.';
+  return text.trim() || 'Could not send your message.';
+}
 
 export type ContactInquiry = {
   id?: string;
@@ -19,6 +30,7 @@ export type ContactInquiry = {
   status?: string;
   booking_reference?: string;
   structured_data?: Record<string, unknown>;
+  honeypot?: string;
 };
 
 export type ContactNotifyResult = {
@@ -101,6 +113,11 @@ export async function submitContactInquiry(
   }
 
   const inquiryType = data.inquiry_type ?? 'general';
+  const honeypot = String(data.honeypot ?? '').trim();
+  const structured = { ...(data.structured_data ?? {}) };
+  if (honeypot) structured.hp_token = honeypot;
+  const requestId =
+    typeof crypto !== 'undefined' && 'randomUUID' in crypto ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`;
   const { data: rpcData, error: rpcError } = await supabase.rpc('submit_contact_inquiry', {
     p_name: data.name,
     p_email: data.email,
@@ -109,13 +126,13 @@ export async function submitContactInquiry(
     p_message: data.message,
     p_inquiry_type: inquiryType,
     p_booking_reference: data.booking_reference ?? null,
-    p_structured_data: data.structured_data ?? {},
+    p_structured_data: structured,
     p_upload_session_id: options?.uploadSession?.sessionId ?? null,
-    p_client_request_id: null,
+    p_client_request_id: requestId,
   });
 
   if (rpcError) {
-    return { success: false, error: rpcError.message };
+    return { success: false, error: contactSubmitErrorMessage(rpcError.message) };
   }
 
   // New RPC returns jsonb { id, reference }; old overload returns uuid string.
