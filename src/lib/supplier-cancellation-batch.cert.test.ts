@@ -38,13 +38,16 @@ describe('supplier cancellation batch', () => {
     expect(page).toContain('requestSupplierCancellationBatch');
     expect(page).not.toContain('batchCancelBookings');
     expect(page).toContain('SupplierCancellationWorkflow');
-    expect(screen).toContain('Continue with selected');
-    expect(screen).toContain('Cancel this departure');
-    expect(screen).toContain('motion-reduce:transition-none');
-    expect(screen).toContain('/ {minChars} characters');
+    expect(screen).toContain('Continue');
+    expect(screen).toContain('Select entire departure');
+    expect(screen).toContain('Select all matching bookings');
+    expect(screen).toContain('supplierCancellationExplanationHint');
     expect(screen).toContain('Confirm cancellation');
+    expect(screen).toContain('Cancel ${count} bookings');
     expect(screen).toContain('cancellationStatusMessage');
     expect(screen).toContain('Not cancelled');
+    expect(screen).toContain('createPortal');
+    expect(screen).not.toContain('w-[300%]');
   });
 
   it('reports complete success, partial success, and complete failure from booking results', () => {

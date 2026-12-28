@@ -14,8 +14,12 @@ import {
   parseCancellationBatchResults,
   SUPPLIER_CANCELLATION_NONE,
   SUPPLIER_CANCELLATION_UNAUTHORIZED,
+  supplierCancellationExplanationHint,
   supplierCancellationExplanationMin,
   supplierCancellationExplanationReady,
+  cancellationShortcutRange,
+  cancellationShouldCloseAvailability,
+  selectableCancellationIds,
   cancellationMoneyPreview,
   type CancellationCandidate,
 } from './supplier-cancellation-workflow';
@@ -58,6 +62,20 @@ describe('supplier cancellation workflow', () => {
     expect(cancellationMoneyPreview(pool[0], 'UNSAFE_WEATHER').feeAmount).toBe(0);
     expect(cancellationMoneyPreview(pool[0], 'OTHER').refundAmount).toBe(99);
     expect(cancellationMoneyPreview(pool[2], 'OTHER').refundAmount).toBe(0);
+    expect(supplierCancellationExplanationHint('OTHER', 'short')).toContain('Write at least 12 characters');
+    expect(cancellationShortcutRange('today', '2026-12-28')).toEqual({ dateFrom: '2026-12-28', dateTo: '2026-12-28' });
+    expect(cancellationShortcutRange('tomorrow', '2026-12-28')).toEqual({ dateFrom: '2026-12-29', dateTo: '2026-12-29' });
+    expect(selectableCancellationIds(pool)).toEqual(['a', 'b', 'c']);
+    expect(cancellationShouldCloseAvailability({
+      pool: [row({ id: 'solo' })],
+      selectedIds: ['solo'],
+      scope: 'individual',
+    })).toBe(false);
+    expect(cancellationShouldCloseAvailability({
+      pool: [row({ id: 'solo' })],
+      selectedIds: ['solo'],
+      scope: 'departure',
+    })).toBe(true);
   });
 
   it('freezes the confirmed ids and ignores a booking that appears later', () => {

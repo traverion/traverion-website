@@ -27366,3 +27366,13 @@ details:not([open]) > :not(summary) {
     transform: none;
   }
 }
+
+.partner-app-shell .cancel-flow :is(h1, h2, h3, h4),
+.cancel-center :is(h1, h2, h3, h4) {
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+  letter-spacing: -0.02em;
+}
+
+.cancel-center {
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}

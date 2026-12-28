@@ -28,6 +28,10 @@ export type CancellationCandidate = {
   family: CancellationFamily;
   date: string;
   startHm: string;
+  /** Stay check-out or rental return date, exclusive when used as a night range. */
+  endDate: string;
+  rentalStartsAt: string;
+  rentalEndsAt: string;
   bookingNumber: number | null;
   /** Paid supplier cancellation is allowed by the existing rule. */
   eligiblePaid: boolean;
@@ -66,11 +70,97 @@ export function supplierCancellationExplanationReady(reasonCode: string, explana
   return explanation.trim().length >= supplierCancellationExplanationMin(reasonCode);
 }
 
+export function supplierCancellationExplanationHint(reasonCode: string, explanation: string): string {
+  const min = supplierCancellationExplanationMin(reasonCode);
+  const remaining = min - explanation.trim().length;
+  if (remaining <= 0) return 'This explanation is long enough to continue.';
+  return `Write at least ${min} characters. ${remaining} more needed.`;
+}
+
+export function cancellationShortcutRange(
+  kind: 'today' | 'tomorrow',
+  today: string
+): { dateFrom: string; dateTo: string } {
+  if (kind === 'today') return { dateFrom: today, dateTo: today };
+  const [year, month, day] = today.split('-').map(Number);
+  const next = new Date(year, (month ?? 1) - 1, (day ?? 1) + 1);
+  const ymd = `${next.getFullYear()}-${String(next.getMonth() + 1).padStart(2, '0')}-${String(next.getDate()).padStart(2, '0')}`;
+  return { dateFrom: ymd, dateTo: ymd };
+}
+
+export function selectableCancellationIds(rows: readonly CancellationCandidate[]): string[] {
+  return rows.filter((row) => row.eligiblePaid || row.eligibleUnpaid).map((row) => row.id);
+}
+
+export type CancellationDepartureGroup = {
+  key: string;
+  listingTitle: string;
+  optionLabel: string;
+  date: string;
+  startHm: string;
+  ids: string[];
+};
+
+export function cancellationDepartureGroups(
+  rows: readonly CancellationCandidate[]
+): CancellationDepartureGroup[] {
+  const groups = new Map<string, CancellationDepartureGroup>();
+  for (const row of rows) {
+    const key = cancellationDepartureKey(row);
+    const existing = groups.get(key);
+    if (existing) {
+      existing.ids.push(row.id);
+      continue;
+    }
+    groups.set(key, {
+      key,
+      listingTitle: row.listingTitle,
+      optionLabel: row.optionLabel,
+      date: row.date,
+      startHm: row.startHm,
+      ids: [row.id],
+    });
+  }
+  return [...groups.values()];
+}
+
+export function supplierCancellationFeeReason(reasonCode: string): string {
+  if (supplierCancellationFeeEur(reasonCode) === 0) {
+    return 'Weather, force majeure, and government restrictions do not carry a supplier cancellation fee.';
+  }
+  return 'This reason is treated as a supplier-caused cancellation, so a fee is recorded for each paid booking.';
+}
+
 export function cancellationDepartureKey(row: Pick<
   CancellationCandidate,
   'listingId' | 'optionId' | 'date' | 'startHm'
 >): string {
   return [row.listingId, row.optionId, row.date, row.startHm].join('|');
+}
+
+export type CancellationCloseScope = 'individual' | 'departure' | 'period';
+
+/**
+ * Close availability only for an entire departure or a selected period.
+ * A single booking cancel releases that booking's places and leaves the departure open.
+ */
+export function cancellationShouldCloseAvailability(input: {
+  pool: readonly CancellationCandidate[];
+  selectedIds: readonly string[];
+  scope: CancellationCloseScope;
+}): boolean {
+  const selected = new Set(input.selectedIds);
+  const eligible = input.pool.filter((row) => row.eligiblePaid || row.eligibleUnpaid);
+  const selectedRows = eligible.filter((row) => selected.has(row.id));
+  if (selectedRows.length === 0) return false;
+
+  const covered = cancellationDepartureGroups(eligible).filter((group) => {
+    const ids = group.ids.filter((id) => eligible.some((row) => row.id === id));
+    return ids.length > 0 && ids.every((id) => selected.has(id));
+  });
+  if (covered.length === 0) return false;
+  if (input.scope === 'departure' || input.scope === 'period') return true;
+  return selectedRows.length > 1 || covered.some((group) => group.ids.length > 1);
 }
 
 export function cancellationBlockReason(row: {
@@ -102,6 +192,9 @@ export function buildCancellationCandidate(input: {
   family: CancellationFamily;
   date?: string | null;
   startHm?: string | null;
+  endDate?: string | null;
+  rentalStartsAt?: string | null;
+  rentalEndsAt?: string | null;
   bookingNumber?: number | null;
 }): CancellationCandidate {
   const paymentStatus = String(input.paymentStatus ?? '');
@@ -127,6 +220,9 @@ export function buildCancellationCandidate(input: {
     family: input.family,
     date: (input.date ?? '').slice(0, 10),
     startHm: (input.startHm ?? '').slice(0, 5),
+    endDate: (input.endDate ?? '').slice(0, 10),
+    rentalStartsAt: (input.rentalStartsAt ?? '').trim(),
+    rentalEndsAt: (input.rentalEndsAt ?? '').trim(),
     bookingNumber: typeof input.bookingNumber === 'number' ? input.bookingNumber : null,
     eligiblePaid,
     eligibleUnpaid,
