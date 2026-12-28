@@ -143,13 +143,19 @@ describe('Mission 03: Partner Home dashboard wiring', () => {
 
     expect(home).toContain('computePartnerHomeSales30d');
     expect(home).toContain('remaining_gross_minor');
-    expect(home).toContain('>Sales<');
+    expect(home).toContain('remaining_supplier_minor');
+    expect(home).toContain('Gross sales');
+    expect(home).toContain('Net earnings');
     expect(home).toContain('sales30d.subtitle');
     expect(home).not.toContain('Your earnings');
-    expect(home).not.toContain('remaining_supplier_minor');
 
     expect(home).toContain('partnerHomeScheduleEventsForToday');
+    expect(home).toContain('partnerHomeScheduleEventsForTomorrow');
     expect(home).toContain('partnerHomeScheduleEventsForNext7Days');
+    expect(home).toContain('Departures today');
+    expect(home).toContain('Bookings received today');
+    expect(home).toContain('Tomorrow');
+    expect(home).toContain('partnerHomeRemainingCapacity');
     expect(home).toContain('scheduleEvents.length');
     expect(home).toMatch(/event\$\{scheduleEvents\.length === 1 \? '' : 's'\}/);
     expect(home).toContain('partnerHomeScheduleEventKindLabel');

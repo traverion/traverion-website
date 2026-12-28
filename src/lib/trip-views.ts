@@ -250,6 +250,7 @@ export function partnerBookingNeedsLook(b: {
 }
 
 export type PartnerScheduleBooking = {
+  id?: string;
   status?: string | null;
   payment_status?: string | null;
   booking_date?: string | null;

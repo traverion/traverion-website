@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   partnerHomeScheduleEventsForNext7Days,
   partnerHomeScheduleEventsForToday,
+  partnerHomeScheduleEventsForTomorrow,
 } from './partner-home-schedule';
 
 function rentalBooking(params: {
@@ -96,5 +97,18 @@ describe('Mission 04: Partner Home rental schedule (no handover)', () => {
         (e) => `${e.kind}:${e.ymd}`
       )
     ).toEqual(['rental_return:2026-09-22']);
+  });
+
+  it('places tomorrow collections on the Tomorrow filter', () => {
+    const booking = rentalBooking({
+      pickupAt: '2026-09-21T09:00:00+03:00',
+      returnAt: '2026-09-22T18:00:00+03:00',
+    });
+    expect(
+      partnerHomeScheduleEventsForTomorrow([booking], helsinkiNoonMs('2026-09-20')).map(
+        (e) => `${e.kind}:${e.ymd}`
+      )
+    ).toEqual(['rental_collection:2026-09-21']);
+    expect(partnerHomeScheduleEventsForToday([booking], helsinkiNoonMs('2026-09-20'))).toEqual([]);
   });
 });

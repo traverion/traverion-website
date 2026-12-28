@@ -120,8 +120,9 @@ function stayKindForDay(
 /**
  * Today tab: one event per tour/stay touch; separate Collection and Return when both are today.
  */
-export function partnerHomeScheduleEventsForToday<B extends PartnerScheduleBooking>(
+export function partnerHomeScheduleEventsForDayOffset<B extends PartnerScheduleBooking>(
   bookings: B[],
+  dayOffset: number,
   nowMs: number = Date.now()
 ): PartnerHomeScheduleEvent<B>[] {
   const out: PartnerHomeScheduleEvent<B>[] = [];
@@ -131,13 +132,14 @@ export function partnerHomeScheduleEventsForToday<B extends PartnerScheduleBooki
     if (!partnerBookingIsOperatingTrip(b)) continue;
     if (!bookingOccupiesInventory(b, nowMs)) continue;
     const todayIso = scheduleTodayIsoForBooking(b, nowMs);
+    const dayIso = addCalendarDaysYmd(todayIso, dayOffset) ?? todayIso;
 
     if (bookingIsRental(b)) {
       const collectionYmd = lifecycleReminderAnchorYmd(b);
       const returnYmd = lifecycleRentalReturnYmd(b);
       const { collectionHm, returnHm } = rentalEventTimes(b);
 
-      if (collectionYmd === todayIso) {
+      if (collectionYmd === dayIso) {
         pushUnique(out, seen, {
           key: `${b.id}:rental_collection:${collectionYmd}`,
           booking: b,
@@ -148,7 +150,7 @@ export function partnerHomeScheduleEventsForToday<B extends PartnerScheduleBooki
         });
       }
 
-      if (returnYmd === todayIso) {
+      if (returnYmd === dayIso) {
         pushUnique(out, seen, {
           key: `${b.id}:rental_return:${returnYmd}`,
           booking: b,
@@ -161,16 +163,16 @@ export function partnerHomeScheduleEventsForToday<B extends PartnerScheduleBooki
       continue;
     }
 
-    if (!partnerBookingIsTodaySchedule(b, todayIso, nowMs)) continue;
+    if (dayOffset === 0 && !partnerBookingIsTodaySchedule(b, todayIso, nowMs)) continue;
 
     if (bookingIsStayNight(b)) {
       const stay = stayRangeFromBooking(b);
-      if (!stay || !partnerStayTouchesScheduleDay(stay.checkIn, stay.checkOut, todayIso)) continue;
-      const kind = stayKindForDay(stay.checkIn, stay.checkOut, todayIso);
+      if (!stay || !partnerStayTouchesScheduleDay(stay.checkIn, stay.checkOut, dayIso)) continue;
+      const kind = stayKindForDay(stay.checkIn, stay.checkOut, dayIso);
       pushUnique(out, seen, {
-        key: `${b.id}:${kind}:${todayIso}`,
+        key: `${b.id}:${kind}:${dayIso}`,
         booking: b,
-        ymd: todayIso,
+        ymd: dayIso,
         kind,
         timeHm: null,
         collectionOverdue: false,
@@ -179,11 +181,11 @@ export function partnerHomeScheduleEventsForToday<B extends PartnerScheduleBooki
     }
 
     const date = (b.booking_date ?? '').trim();
-    if (date !== todayIso) continue;
+    if (date !== dayIso) continue;
     pushUnique(out, seen, {
-      key: `${b.id}:tour:${todayIso}`,
+      key: `${b.id}:tour:${dayIso}`,
       booking: b,
-      ymd: todayIso,
+      ymd: dayIso,
       kind: 'tour',
       timeHm: null,
       collectionOverdue: false,
@@ -191,6 +193,20 @@ export function partnerHomeScheduleEventsForToday<B extends PartnerScheduleBooki
   }
 
   return out.sort(sortEvents);
+}
+
+export function partnerHomeScheduleEventsForToday<B extends PartnerScheduleBooking>(
+  bookings: B[],
+  nowMs: number = Date.now()
+): PartnerHomeScheduleEvent<B>[] {
+  return partnerHomeScheduleEventsForDayOffset(bookings, 0, nowMs);
+}
+
+export function partnerHomeScheduleEventsForTomorrow<B extends PartnerScheduleBooking>(
+  bookings: B[],
+  nowMs: number = Date.now()
+): PartnerHomeScheduleEvent<B>[] {
+  return partnerHomeScheduleEventsForDayOffset(bookings, 1, nowMs);
 }
 
 /**

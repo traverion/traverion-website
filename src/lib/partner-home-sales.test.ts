@@ -124,6 +124,29 @@ describe('Mission 03: Partner Home Sales (Past 30 days)', () => {
     expect(result.primary?.[1].revenue).toBe(60);
   });
 
+  it('keeps gross sales and net earnings separate', () => {
+    const result = computePartnerHomeSales30d({
+      nowMs,
+      remainingGrossByBookingId: { paid: 0.5 },
+      remainingNetByBookingId: { paid: 0.43 },
+      bookings: [
+        {
+          id: 'paid',
+          created_at: '2026-10-20T10:00:00.000Z',
+          currency: 'EUR',
+          amount_paid: 0.5,
+          status: 'confirmed',
+          payment_status: 'paid',
+        },
+      ],
+    });
+
+    expect(result.primary?.[1].revenue).toBe(0.5);
+    expect(result.primary?.[1].net).toBe(0.43);
+    expect(result.label).toMatch(/0[.,]50/);
+    expect(result.netLabel).toMatch(/0[.,]43/);
+  });
+
   it('keeps no_refund paid cancels and ignores bookings older than 30 days', () => {
     const result = computePartnerHomeSales30d({
       nowMs,

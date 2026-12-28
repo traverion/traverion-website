@@ -10,7 +10,7 @@ describe('Phase 1809: supplier home operational hierarchy', () => {
     expect(src).toContain('partner-home-section');
     expect(src).toContain('Business metrics');
     expect(src).toContain('Upcoming schedule');
-    expect(src).toContain('partner-home__ops-pill');
+    expect(src).toContain('partner-home__verified');
     expect(src).not.toContain('Business performance');
     expect(src).toContain('New listing');
     expect(src).toContain('PARTNER_CREATE_PATH');
