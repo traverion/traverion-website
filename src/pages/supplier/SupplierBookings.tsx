@@ -11,7 +11,11 @@ import {
 import type { TourPackage } from '../../types/tour';
 import { listingHeroImageSrc, orderedPhotoUrls, photoSlotsFromTourPackage } from '../../lib/listingPhotoGrid';
 import { formatMoney, normalizeCurrency } from '../../lib/money';
-import { fetchBookingCommercialSnapshot, type BookingCommercialSnapshotRow } from '../../data/supabase-earnings';
+import {
+  fetchBookingCommercialSnapshot,
+  fetchSupplierCommercialSnapshots,
+  type BookingCommercialSnapshotRow,
+} from '../../data/supabase-earnings';
 import { isPaidPaymentStatus, partnerPaymentLabel, partnerCollectedAmountCaption, bookingPaymentWasCollected, refundDueManualCopy } from '../../lib/payment-states';
 import { PARTNER_BOOKINGS_CSV_HEADER, partnerBookingCsvValues } from '../../lib/partner-bookings-csv';
 import { csvSafeCell } from '../../lib/csv-export';
@@ -383,6 +387,8 @@ async function downloadBookingsCsv(
   }
 ): Promise<boolean> {
   // Phase 1592: nights come from partnerBookingCsvValues (1573/1591) — do not invent opts.nights.
+  const snapshots = opts?.supplierId ? await fetchSupplierCommercialSnapshots(opts.supplierId) : [];
+  const commercialByBooking = new Map(snapshots.map((snap) => [snap.booking_id, snap]));
   const lines = rows.map((b) => {
     const meta = listingMeta[b.listing_id];
     const isStay = meta?.family === 'stay' || bookingIsStayNight(b);
@@ -396,12 +402,22 @@ async function downloadBookingsCsv(
       listingTitle,
       b.start_time ? pgTimeToHm(b.start_time) ?? '' : '',
       b.pickup_time ? pgTimeToHm(b.pickup_time) ?? '' : '',
-      { inventory: isStay ? 'stay' : 'tour' }
+      {
+        inventory: isStay ? 'stay' : 'tour',
+        commercial: commercialByBooking.get(b.id) ?? null,
+        listing: meta
+          ? {
+              meetingPoint: meta.meetingPoint,
+              pickupInstructions: meta.pickupInstructions,
+              bookingOptions: meta.bookingOptions,
+            }
+          : null,
+      }
     )
       .map(csvSafeCell)
       .join(',');
   });
-  const csv = [PARTNER_BOOKINGS_CSV_HEADER.join(','), ...lines].join('\n');
+  const csv = `\uFEFF${[PARTNER_BOOKINGS_CSV_HEADER.join(','), ...lines].join('\n')}`;
   const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
   const url = URL.createObjectURL(blob);
   const anchor = document.createElement('a');
@@ -1424,11 +1440,14 @@ export default function SupplierBookings({
                     const listings = await fetchMyListings(uid);
                     const cancelIds = opsFilter === 'cancel' ? await fetchOpenCancellationBookingIds() : [];
                     const rows = await fetchAllSupplierBookingDeskRows(uid, deskQuery(listings, cancelIds));
+                    const exportMeta = Object.fromEntries(
+                      listings.map((listing) => [listing.id, buildListingMeta(listing)])
+                    );
                     const filteredExport = Boolean(
                       filterDateFrom || filterDateTo || filterListingId || filterQuery.trim() || filterOptionId ||
                       opsFilter !== 'all' || categoryFilter || view !== 'all' || inventoryFamily
                     );
-                    const audited = await downloadBookingsCsv(rows, listingMeta, {
+                    const audited = await downloadBookingsCsv(rows, exportMeta, {
                       supplierId: uid,
                       actorId: uid,
                       dateFrom: filterDateFrom || undefined,
