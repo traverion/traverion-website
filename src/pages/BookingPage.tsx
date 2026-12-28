@@ -1971,6 +1971,7 @@ export default function BookingPage({
                     {PICKUP_AREA_MISSING_MESSAGE}
                   </p>
                 )}
+                <div className={pickupLater ? 'pointer-events-none opacity-50' : undefined}>
                 <PickupLocationSearch
                   id="booking-pickup-location"
                   label="Pickup location"
@@ -1983,12 +1984,13 @@ export default function BookingPage({
                     setError(null);
                   }}
                 />
+                </div>
                 <div className="mt-4">
                   <button
                     type="button"
                     className={`w-full rounded-xl border px-4 py-3 text-left text-sm font-semibold transition ${
                       pickupLater
-                        ? 'border-finland bg-[#f0f4fa] text-finland'
+                        ? 'border-finland bg-[#f0f4fa] text-finland ring-2 ring-finland/20'
                         : 'border-black/10 bg-white text-ink hover:border-black/20'
                     }`}
                     aria-pressed={pickupLater}
@@ -2000,7 +2002,7 @@ export default function BookingPage({
                   >
                     I&apos;ll provide my pickup location later
                     <span className="mt-1 block text-xs font-normal text-ink-muted">
-                      We&apos;ll remind you before departure until a valid location is added.
+                      You can add your pickup location later from My bookings. We&apos;ll remind you before departure.
                     </span>
                   </button>
                 </div>
@@ -2148,7 +2150,7 @@ export default function BookingPage({
               <p className="text-[13px] font-medium text-ink break-words">
                 {pickupMode === 'pickup'
                   ? pickupLater
-                    ? 'Pickup location to be confirmed.'
+                    ? 'Pickup location to be provided later'
                     : selectedPickup?.formattedAddress || 'No pickup location selected'
                   : pickupMode === 'meet'
                     ? meetingAddress || 'Meeting point not set'

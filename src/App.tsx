@@ -497,7 +497,9 @@ function App() {
         : (urlMapping[currentPage] ?? '/');
     if (window.location.pathname !== newUrl) {
       const keepSearch =
-        currentPage === 'checkout-ui-preview' || currentPage === 'booking-confirmed'
+        currentPage === 'checkout-ui-preview' ||
+        currentPage === 'booking-confirmed' ||
+        currentPage === 'bookings'
           ? window.location.search
           : '';
       window.history.replaceState({}, '', `${newUrl}${keepSearch}`);

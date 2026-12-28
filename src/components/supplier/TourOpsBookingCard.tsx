@@ -80,7 +80,9 @@ export default function TourOpsBookingCard({
 }: Props) {
   const stop = (e: MouseEvent) => e.stopPropagation();
   const actionableNote =
-    model.warning && model.warning !== 'Pickup details missing' ? model.warning : null;
+    model.warning && model.warning !== 'Pickup details missing' && model.warning !== 'Pickup pending'
+      ? model.warning
+      : null;
   const showGuestNotes = Boolean(model.guestNotes) && (model.arrivalRailWarn || Boolean(actionableNote));
   const arrivalPlace = model.arrivalPlace?.trim() || null;
   const arrivalInstructions = model.arrivalInstructions?.trim() || null;
@@ -91,7 +93,10 @@ export default function TourOpsBookingCard({
   const showInstructionUnderPlace = Boolean(
     arrivalPlace && arrivalInstructions && arrivalInstructions !== arrivalPlace
   );
-  const needsAttention = Boolean(model.warning) || model.statusLabel === 'Pickup details missing';
+  const needsAttention =
+    Boolean(model.warning) ||
+    model.statusLabel === 'Pickup details missing' ||
+    model.statusLabel === 'Pickup pending';
 
   return (
     <article

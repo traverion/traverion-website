@@ -6,7 +6,13 @@ import PickupLocationSearch from '../checkout/PickupLocationSearch';
 import PickupCoverageMap from './PickupCoverageMap';
 import PartnerTimeSelect from './PartnerTimeSelect';
 import { placesSearchConfigured, reverseGeocode } from '../../lib/places-client';
-import { haversineKm, type PickupArea, type TravelerPickupPoint } from '../../lib/pickup-area';
+import {
+  haversineKm,
+  travelerPickupStatus,
+  travelerPickupStatusLabel,
+  type PickupArea,
+  type TravelerPickupPoint,
+} from '../../lib/pickup-area';
 import {
   bookingFulfillment,
   bookingPickupOpsStatus,
@@ -33,6 +39,7 @@ import {
   parsePickupDraft,
 } from '../../lib/booking-notes';
 import {
+  displayFulfillmentFromPurchase,
   displayListingTitleFromPurchase,
   displayOptionLabelFromPurchase,
   isPurchaseSnapshot,
@@ -609,6 +616,11 @@ function DeparturePlanner({
                         const status = bookingPickupOpsStatus(row);
                         const phone = guestPhoneFromBookingNotes(row.special_requests);
                         const needsTime = status === 'pickup_time_needed';
+                        const locationStatus = travelerPickupStatus({
+                          fulfillment: displayFulfillmentFromPurchase(row.purchase_snapshot),
+                          snapshot: row.purchase_snapshot,
+                          specialRequests: row.special_requests,
+                        });
                         return (
                           <li key={row.id} className="tv-pickup-guest-row">
                             <div className="tv-pickup-guest-row__info min-w-0">
@@ -620,6 +632,13 @@ function DeparturePlanner({
                                 {phone ? ` · ${phone}` : ''}
                               </p>
                               <div className="mt-1 flex flex-wrap items-center gap-2">
+                                <span
+                                  className={`tv-pickup-status ${
+                                    locationStatus === 'pending' ? 'tv-pickup-status--warn' : ''
+                                  }`}
+                                >
+                                  {travelerPickupStatusLabel(locationStatus)}
+                                </span>
                                 {needsTime ? (
                                   <span className="tv-pickup-status tv-pickup-status--warn">
                                     <AlertTriangle className="h-3 w-3 shrink-0" aria-hidden strokeWidth={2.25} />

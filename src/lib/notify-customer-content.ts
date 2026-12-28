@@ -359,7 +359,7 @@ export function resolveBookingTiedContent(params: {
       : [
           travelerPickup ||
             notePlace ||
-            (deferredPickup ? 'Pickup location to be confirmed.' : snapPlace),
+            (deferredPickup ? 'Pickup location to be provided later' : snapPlace),
           noteInstructions || snapInstructions,
           logisticsNote,
         ]

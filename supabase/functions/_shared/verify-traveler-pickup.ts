@@ -56,10 +56,13 @@ export async function verifyPickupPlace(
   const fetchImpl = deps?.fetchImpl ?? fetch;
   let response: Response;
   try {
+    const deno = (globalThis as { Deno?: { env?: { get: (name: string) => string | undefined } } }).Deno;
+    const referer = (deno?.env?.get('PUBLIC_SITE_URL') ?? 'https://www.traverion.com').trim() || 'https://www.traverion.com';
     response = await fetchImpl(`https://places.googleapis.com/v1/places/${encodeURIComponent(id)}?languageCode=en`, {
       headers: {
         'X-Goog-Api-Key': apiKey,
         'X-Goog-FieldMask': 'id,formattedAddress,displayName,location',
+        Referer: referer,
       },
     });
   } catch {

@@ -21,7 +21,7 @@ import {
   fetchMyBookings,
   cancelBookingAsCustomer,
   executeBookingRefund,
-  updateGuestBookingSpecialRequests,
+  updateTravelerPickupLocation,
   resumePendingBookingCheckout,
   type BookingRow,
 } from '../data/supabase-bookings';
@@ -89,7 +89,15 @@ import RentalCollectionMap from '../components/supplier/listing-creation/RentalC
 import { formatRentalQuantityLabel, rentalReturnPoint } from '../lib/rental-presentation';
 import { rentalBookingSimpleStatusLabel } from '../lib/rental-booking-status';
 import { isRentalCategoryId } from '../types/rental';
-import { travelerPickupAddressFromRecord } from '../lib/pickup-area';
+import {
+  PICKUP_LOCATION_TO_BE_PROVIDED_LATER,
+  travelerPickupAddressFromRecord,
+  travelerPickupMapsHref,
+  travelerPickupNameFromRecord,
+} from '../lib/pickup-area';
+import { travelerPickupAreaForBooking, travelerPickupEditingClosed } from '../lib/traveler-pickup-edit';
+import TravelerPickupEditor from '../components/traveler/TravelerPickupEditor';
+import type { TravelerPickupPoint } from '../lib/pickup-area';
 import {
   displayListingTitleFromPurchase,
   displayOptionLabelFromPurchase,
@@ -152,28 +160,6 @@ interface MyBookingsProps {
   onTourSelect?: (tour: { id: string; listingExtras?: { inventoryFamily?: 'tour' | 'stay' } }) => void;
 }
 
-function extractPlaceOfStay(notes: string | null | undefined): string {
-  const text = (notes ?? '').trim();
-  if (!text) return '';
-  const line = text
-    .split(/\n+/)
-    .map((l) => l.trim())
-    .find((l) => /^place of stay:/i.test(l));
-  return line ? line.replace(/^place of stay:/i, '').trim() : '';
-}
-
-function mergePlaceOfStayIntoNotes(notes: string | null | undefined, place: string): string {
-  const raw = (notes ?? '').trim();
-  const kept = raw
-    .split(/\n+/)
-    .map((l) => l.trim())
-    .filter((l) => l.length > 0)
-    .filter((l) => !/^place of stay:/i.test(l));
-  const normalized = place.trim();
-  if (normalized) kept.unshift(`Place of stay: ${normalized}`);
-  return kept.join('\n');
-}
-
 const TRIPS_HEADING_ID = 'trips-heading';
 const TRIPS_TABPANEL_ID = 'trips-tabpanel';
 
@@ -201,8 +187,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   const cancelSheetRef = useRef<HTMLDivElement>(null);
   const closeCancelConfirm = useCallback(() => setCancelConfirm(null), []);
   useDialogFocus(cancelConfirm !== null, cancelSheetRef, closeCancelConfirm);
-  const [stayDrafts, setStayDrafts] = useState<Record<string, string>>({});
-  const [staySavingId, setStaySavingId] = useState<string | null>(null);
+  const [pickupEditorId, setPickupEditorId] = useState<string | null>(null);
+  const [pickupSavingId, setPickupSavingId] = useState<string | null>(null);
+  const [pickupEditorError, setPickupEditorError] = useState<string | null>(null);
   const [paymentBanner, setPaymentBanner] = useState<'success' | 'cancelled' | null>(() =>
     typeof window === 'undefined' ? null : readStripeCheckoutReturnBanner(window.location.search)
   );
@@ -372,44 +359,34 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
     };
   }, [user?.id]);
 
-  useEffect(() => {
-    setStayDrafts((prev) => {
-      const next: Record<string, string> = {};
-      for (const b of bookings) {
-        // Keep in-progress edits; seed only new booking ids from saved notes.
-        if (Object.prototype.hasOwnProperty.call(prev, b.id)) {
-          next[b.id] = prev[b.id]!;
-        } else {
-          next[b.id] = extractPlaceOfStay(b.special_requests);
-        }
-      }
-      return next;
-    });
-  }, [bookings]);
-
-  const handleSaveStay = useCallback(
-    async (b: BookingRow) => {
+  const handleSavePickup = useCallback(
+    async (b: BookingRow, place: TravelerPickupPoint) => {
       setActionError(null);
-      const place = (stayDrafts[b.id] ?? '').trim();
-      const nextNotes = mergePlaceOfStayIntoNotes(b.special_requests, place);
-      if (nextNotes.trim() === (b.special_requests ?? '').trim()) {
+      setPickupEditorError(null);
+      setPickupSavingId(b.id);
+      const res = await updateTravelerPickupLocation(b.id, { placeId: place.placeId });
+      setPickupSavingId(null);
+      if (!res.success) {
+        setPickupEditorError(res.error || 'Could not save pickup location.');
         return;
       }
-      setStaySavingId(b.id);
-      setActionSuccess(null);
-      const res = await updateGuestBookingSpecialRequests(b.id, nextNotes);
-      setStaySavingId(null);
-      // Phase 1859 / 1794: success:true may still carry a soft secondary warning (thread/email).
-      if (res.success) {
-        await load();
-        if (res.error) {
-          setActionSuccess({ title: 'Place of stay saved', body: res.error });
-        }
-      } else {
-        setActionError(userFacingError(res.error, 'Could not save place of stay.'));
+      setPickupEditorId(null);
+      await load();
+      if (res.unchanged) {
+        setActionSuccess({
+          title: 'Pickup location unchanged',
+          body: 'This pickup location is already saved on your booking.',
+        });
+        return;
       }
+      setActionSuccess({
+        title: 'Pickup location updated',
+        body: res.notified
+          ? 'Your pickup location has been updated. The operator has been notified.'
+          : 'Your pickup location has been updated. Operator notification is still pending.',
+      });
     },
-    [stayDrafts, load]
+    [load]
   );
 
   const handleCancelBooking = useCallback(async (b: BookingRow) => {
@@ -591,6 +568,33 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   }, []);
 
   useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const id = new URLSearchParams(window.location.search).get('booking')?.trim();
+    if (id) {
+      try {
+        sessionStorage.setItem('traverion_return_booking', id);
+      } catch {
+        /* ignore */
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!user?.id || openTripId) return;
+    try {
+      const stored = sessionStorage.getItem('traverion_return_booking')?.trim();
+      if (!stored) return;
+      setOpenTripId(stored);
+      const url = new URL(window.location.href);
+      url.searchParams.set('booking', stored);
+      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
+      sessionStorage.removeItem('traverion_return_booking');
+    } catch {
+      /* ignore */
+    }
+  }, [user?.id, openTripId]);
+
+  useEffect(() => {
     if (!openTripId || bookings.length === 0) return;
     const b = bookings.find((row) => row.id === openTripId);
     if (!b) return;
@@ -755,6 +759,14 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 <button
                   type="button"
                   onClick={() => {
+                    const bookingId = new URLSearchParams(window.location.search).get('booking')?.trim();
+                    if (bookingId) {
+                      try {
+                        sessionStorage.setItem('traverion_return_booking', bookingId);
+                      } catch {
+                        /* ignore */
+                      }
+                    }
                     window.history.pushState({}, '', travelerLoginHref('bookings'));
                     onNavigate('auth');
                   }}
@@ -1102,8 +1114,59 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     : 'Pickup area'
                   : 'Meeting point';
               const tripPlaceValue = pickupDeferred
-                ? 'Pickup location to be confirmed.'
+                ? PICKUP_LOCATION_TO_BE_PROVIDED_LATER
                 : chosenPickup || tripMeeting;
+              const pickupName = travelerPickupNameFromRecord({
+                snapshot: b.purchase_snapshot,
+                specialRequests: b.special_requests,
+              });
+              const pickupSnap =
+                b.purchase_snapshot && typeof b.purchase_snapshot === 'object'
+                  ? (b.purchase_snapshot as {
+                      travelerPickupLat?: unknown;
+                      travelerPickupLng?: unknown;
+                      optionId?: unknown;
+                      startTimeHm?: unknown;
+                      departureTimezone?: unknown;
+                    })
+                  : null;
+              const pickupEdit = travelerPickupEditingClosed({
+                status: b.status,
+                paymentStatus: b.payment_status,
+                bookingDate: b.booking_date,
+                startTimeHm:
+                  (typeof pickupSnap?.startTimeHm === 'string' && pickupSnap.startTimeHm) ||
+                  (b.start_time ? pgTimeToHm(b.start_time) : ''),
+                departureTimezone:
+                  typeof pickupSnap?.departureTimezone === 'string' ? pickupSnap.departureTimezone : null,
+                fulfillment: tripFulfillment,
+              });
+              const pickupArea = travelerPickupAreaForBooking({
+                listingExtras: ops?.listing_extras,
+                optionId:
+                  (typeof pickupSnap?.optionId === 'string' && pickupSnap.optionId) || b.booking_option_id,
+              });
+              const pickupMapsHref = travelerPickupMapsHref({
+                address: chosenPickup,
+                lat: typeof pickupSnap?.travelerPickupLat === 'number' ? pickupSnap.travelerPickupLat : null,
+                lng: typeof pickupSnap?.travelerPickupLng === 'number' ? pickupSnap.travelerPickupLng : null,
+              });
+              const pickupInitial: TravelerPickupPoint | null =
+                chosenPickup &&
+                typeof pickupSnap?.travelerPickupLat === 'number' &&
+                typeof pickupSnap?.travelerPickupLng === 'number' &&
+                typeof (b.purchase_snapshot as { travelerPickupPlaceId?: unknown } | null)?.travelerPickupPlaceId ===
+                  'string'
+                  ? {
+                      placeId: String(
+                        (b.purchase_snapshot as { travelerPickupPlaceId: string }).travelerPickupPlaceId
+                      ),
+                      formattedAddress: chosenPickup,
+                      name: pickupName || chosenPickup,
+                      lat: pickupSnap.travelerPickupLat,
+                      lng: pickupSnap.travelerPickupLng,
+                    }
+                  : null;
               const tripLogistics = optionLogisticsLines({
                 ...readOptionLogistics(b.purchase_snapshot),
                 fulfillment: tripFulfillment,
@@ -1114,6 +1177,11 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 TRAVERION_STANDARD_CANCELLATION_POLICY
               );
               const liveTrip = travelerTripIsLive(b);
+              const travelerPickupRequired =
+                liveTrip &&
+                tripView === 'upcoming' &&
+                tripFulfillment === 'pickup' &&
+                !chosenPickup;
               const pickupMissing =
                 liveTrip &&
                 !isStay &&
@@ -1122,7 +1190,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 !b.pickup_time;
               const thumb = ops?.image ?? null;
               const placeLine = (() => {
-                if (pickupDeferred) return 'Pickup location to be confirmed.';
+                if (pickupDeferred) return PICKUP_LOCATION_TO_BE_PROVIDED_LATER;
                 if (rentalSnap?.pickupAddress?.trim()) return rentalSnap.pickupAddress.trim();
                 const snapAddr = displayCheckInAddressFromPurchase(
                   b.purchase_snapshot,
@@ -1294,7 +1362,9 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                         {payLabel !== lifecycle ? (
                           <StatusChip tone={toneForPaymentLabel(payLabel)}>{customerPaymentStatusLabel(payLabel)}</StatusChip>
                         ) : null}
-                        {tripView === 'upcoming' && pickupMissing ? (
+                        {travelerPickupRequired ? (
+                          <StatusChip tone="warn">Pickup required</StatusChip>
+                        ) : tripView === 'upcoming' && pickupMissing ? (
                           <StatusChip tone="warn">Pickup needed</StatusChip>
                         ) : null}
                       </span>
@@ -1716,7 +1786,90 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                     {tripDetailTab === 'overview' &&
                     tripView === 'upcoming' &&
                     !isStay &&
-                    tripPlaceValue ? (
+                    !isRental &&
+                    tripFulfillment === 'pickup' ? (
+                      <div className="sm:col-span-2 rounded-2xl border border-black/10 bg-white p-4">
+                        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                          Pickup details
+                        </p>
+                        {chosenPickup ? (
+                          <>
+                            <p className="mt-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
+                              Pickup location
+                            </p>
+                            <p className="mt-1 text-sm font-semibold text-ink">{pickupName || chosenPickup}</p>
+                            {pickupName && pickupName !== chosenPickup ? (
+                              <p className="text-sm text-ink-muted">{chosenPickup}</p>
+                            ) : null}
+                            <div className="mt-3 flex flex-wrap gap-2">
+                              {pickupEdit.closed ? (
+                                <p className="text-sm text-ink-muted">{pickupEdit.reason}</p>
+                              ) : (
+                                <button
+                                  type="button"
+                                  className="tv-btn-secondary !min-h-9 !text-[13px]"
+                                  onClick={() => {
+                                    setPickupEditorError(null);
+                                    setPickupEditorId(b.id);
+                                  }}
+                                >
+                                  Change pickup location
+                                </button>
+                              )}
+                              {pickupMapsHref ? (
+                                <a
+                                  href={pickupMapsHref}
+                                  target="_blank"
+                                  rel="noreferrer"
+                                  className="tv-btn-secondary !min-h-9 !text-[13px]"
+                                >
+                                  View on map
+                                </a>
+                              ) : null}
+                            </div>
+                          </>
+                        ) : (
+                          <>
+                            <p className="mt-2 text-sm font-semibold text-ink">Pickup location required</p>
+                            <p className="mt-1 text-sm text-ink-muted">
+                              Please provide your hotel or pickup address before your experience.
+                            </p>
+                            {pickupEdit.closed ? (
+                              <p className="mt-3 text-sm text-ink-muted">{pickupEdit.reason}</p>
+                            ) : (
+                              <button
+                                type="button"
+                                className="tv-btn-primary mt-3 !min-h-9 !text-[13px]"
+                                onClick={() => {
+                                  setPickupEditorError(null);
+                                  setPickupEditorId(b.id);
+                                }}
+                              >
+                                Add pickup location
+                              </button>
+                            )}
+                          </>
+                        )}
+                        {pickupEditorId === b.id && !pickupEdit.closed ? (
+                          <TravelerPickupEditor
+                            area={pickupArea}
+                            initial={pickupInitial}
+                            saving={pickupSavingId === b.id}
+                            error={pickupEditorError}
+                            onCancel={() => {
+                              setPickupEditorId(null);
+                              setPickupEditorError(null);
+                            }}
+                            onSave={(place) => void handleSavePickup(b, place)}
+                          />
+                        ) : null}
+                      </div>
+                    ) : null}
+                    {tripDetailTab === 'overview' &&
+                    tripView === 'upcoming' &&
+                    !isStay &&
+                    tripPlaceValue &&
+                    tripFulfillment !== 'pickup' ? (
                       <div className="sm:col-span-2">
                         <dt className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
                           {tripPlaceHeading}
@@ -1973,39 +2126,6 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                   {b.status === 'cancelled' && guestNotes ? (
                     <p className="text-sm text-ink-muted break-words [overflow-wrap:anywhere] whitespace-pre-wrap">{guestNotes}</p>
                   ) : null}
-                  {tripDetailTab === 'details' &&
-                  liveTrip &&
-                    (b.status === 'pending' || b.status === 'confirmed') &&
-                    !isStay &&
-                    tripFulfillment === 'pickup' &&
-                    !chosenPickup && (
-                    <div className="max-w-lg">
-                      <label htmlFor={`stay-${b.id}`} className="block text-xs font-medium text-ink-muted mb-1">
-                        Place of stay
-                      </label>
-                      <input
-                        id={`stay-${b.id}`}
-                        type="text"
-                        value={stayDrafts[b.id] ?? ''}
-                        onChange={(e) =>
-                          setStayDrafts((d) => ({
-                            ...d,
-                            [b.id]: e.target.value,
-                          }))
-                        }
-                        placeholder="Hotel name or address"
-                        className="tv-input"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => handleSaveStay(b)}
-                        disabled={staySavingId === b.id}
-                        className="tv-btn-secondary mt-2"
-                      >
-                        {staySavingId === b.id ? 'Saving…' : 'Save place of stay'}
-                      </button>
-                    </div>
-                  )}
                   <div className={`flex flex-wrap items-center gap-2 ${tripDetailTab === 'overview' ? '' : 'hidden'}`}>
                     <button
                       type="button"

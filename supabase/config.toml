@@ -101,3 +101,7 @@ verify_jwt = false
 [functions.reset-supplier-account]
 # Admin JWT or platform service role, checked inside the function.
 verify_jwt = false
+
+[functions.update-traveler-pickup]
+# Validate JWT inside the function (traveler pickup save after booking).
+verify_jwt = false

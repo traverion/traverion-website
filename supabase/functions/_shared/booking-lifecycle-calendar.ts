@@ -201,7 +201,7 @@ export function shouldSendExperienceReminder(b: LifecycleBookingRow, nowMs: numb
   return addCalendarDaysYmd(todayLocal, 1) === anchor;
 }
 
-export type PickupLocationReminderWindow = '7d' | '3d' | '24h';
+export type PickupLocationReminderWindow = '7d' | '3d' | '24h' | '0d';
 
 /** Paid pickup-fulfillment tour still missing traveler accommodation address. */
 export function bookingNeedsTravelerPickupLocationReminder(b: LifecycleBookingRow): boolean {
@@ -229,8 +229,8 @@ export function bookingNeedsTravelerPickupLocationReminder(b: LifecycleBookingRo
 }
 
 /**
- * Tour-local calendar windows before departure: 7 days, 3 days, and day-before (~24h).
- * Skips cancelled / departed / completed traveler pickup.
+ * Tour-local calendar windows before departure: 7 days, 3 days, day-before (~24h),
+ * and same-day / last-minute. Skips cancelled / departed / completed traveler pickup.
  */
 export function shouldSendPickupLocationReminder(
   b: LifecycleBookingRow,
@@ -244,6 +244,7 @@ export function shouldSendPickupLocationReminder(
   const todayLocal = ymdInTimeZone(nowMs, tz);
   if (!todayLocal) return false;
   if (todayLocal > anchor) return false;
+  if (window === '0d') return todayLocal === anchor;
   const daysBefore = window === '7d' ? 7 : window === '3d' ? 3 : 1;
   return addCalendarDaysYmd(todayLocal, daysBefore) === anchor;
 }

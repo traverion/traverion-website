@@ -123,6 +123,7 @@ export function customerEmailKindRequiresServiceRole(emailKind: string): boolean
     kind === 'partial_refund_recorded' ||
     kind === 'experience_reminder' ||
     kind === 'pickup_location_reminder' ||
+    kind === 'pickup_location_updated' ||
     kind === 'review_request' ||
     kind === 'checkout_payment_reversed'
   );

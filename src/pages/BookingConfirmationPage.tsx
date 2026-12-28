@@ -797,7 +797,7 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
     : stayCheckOut
       ? (meetingPoint || '').trim()
       : pickupDeferred
-        ? 'Pickup location to be confirmed.'
+        ? 'Pickup location to be provided later'
         : (arrival?.value ?? '').trim();
   const locationDirectionsHref = locationAddress && !pickupDeferred
     ? confirmationMapHref(
@@ -1099,6 +1099,14 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
                         <p className="mt-0.5 text-[13px] font-semibold text-ink" data-pending="true">
                           {arrival.label} is not confirmed yet.
                         </p>
+                      ) : null}
+                      {pickupDeferred && booking?.id ? (
+                        <a
+                          href={`/bookings?booking=${encodeURIComponent(booking.id)}`}
+                          className="mt-2 inline-flex tv-btn-primary !min-h-9 !text-[13px]"
+                        >
+                          Add pickup location
+                        </a>
                       ) : null}
                       {locationDirectionsHref ? (
                         <a

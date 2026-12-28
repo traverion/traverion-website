@@ -113,7 +113,7 @@ export function partnerBookingOpsListBadge(params: {
   const pay = (params.paymentStatus ?? '').trim().toLowerCase();
   if (pay === 'refunded') return 'Cancelled';
   if (partnerBookingListBadgeLabel(params.status) === 'Cancelled') return 'Cancelled';
-  if (params.pickupDetailsMissing) return 'Pickup details missing';
+  if (params.pickupDetailsMissing) return 'Pickup pending';
   return null;
 }
 

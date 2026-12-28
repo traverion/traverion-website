@@ -29,6 +29,7 @@ import { fromMinorUnits, toMinorUnits } from '../../lib/commercial-money';
 import StatusChip, { toneForPaymentLabel } from '../StatusChip';
 import NoticeCallout from '../NoticeCallout';
 import type { AdminBookingRow } from './AdminBookingsPanel';
+import BookingPickupHistory from '../traveler/BookingPickupHistory';
 
 type Detail = {
   booking: AdminBookingRow & {
@@ -346,15 +347,14 @@ export default function AdminBookingDrawer({
                 <section>
                   <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">{showPickup ? 'Pickup' : 'Meeting point'}</h3>
                   <div className="mt-2 space-y-1">
-                    {showPickup && pickupAddress ? <p>{pickupAddress}</p> : null}
-                    {showPickup && !pickupAddress && snapshot && typeof snapshot === 'object' && (snapshot as { travelerPickupDeferred?: unknown }).travelerPickupDeferred === true ? (
-                      <p>Pickup location to be confirmed.</p>
-                    ) : null}
-                    {!showPickup && meeting ? <p>{meeting}</p> : null}
+                    {showPickup && pickupAddress ? <p>Pickup provided · {pickupAddress}</p> : null}
+                    {showPickup && !pickupAddress ? <p>Pickup pending</p> : null}
+                    {!showPickup && meeting ? <p>Pickup not applicable · {meeting}</p> : null}
                     {showPickup && pickupAddress && meeting && meeting !== pickupAddress ? <p className="text-[#52525b]">Meeting note: {meeting}</p> : null}
                     {pickupInstructions ? <p className="text-[#52525b]">{pickupInstructions}</p> : null}
                     {booking.pickup_time ? <p>Pickup time {booking.pickup_time}</p> : null}
                     {mapHref ? <a className="font-semibold text-[#073b83]" href={mapHref} target="_blank" rel="noreferrer">Open map</a> : null}
+                    {booking?.id ? <BookingPickupHistory bookingId={booking.id} /> : null}
                   </div>
                 </section>
               ) : null}

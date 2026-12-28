@@ -39,6 +39,7 @@ export type SupplierEventType =
   | 'verification_submitted'
   | 'guest_message'
   | 'booking_detail_changed'
+  | 'pickup_location_updated'
   | 'host_schedule_updated'
   | 'cancellation_accepted'
   | 'cancellation_declined'
@@ -54,6 +55,7 @@ export function isBookingTiedSupplierEvent(eventType: SupplierEventType): boolea
     eventType === 'booking_cancelled' ||
     eventType === 'guest_message' ||
     eventType === 'booking_detail_changed' ||
+    eventType === 'pickup_location_updated' ||
     eventType === 'host_schedule_updated' ||
     eventType === 'cancellation_accepted' ||
     eventType === 'cancellation_declined' ||

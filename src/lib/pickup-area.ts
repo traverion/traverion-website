@@ -26,6 +26,14 @@ export const PICKUP_CHOOSE_SUGGESTION_MESSAGE = 'Choose a pickup location from t
 /** Traveler deferred pickup. Never a confirmed street address. */
 export const PICKUP_LOCATION_TO_BE_CONFIRMED = 'Pickup location to be confirmed.';
 
+/** Checkout review and confirmation copy for deferred pickup. */
+export const PICKUP_LOCATION_TO_BE_PROVIDED_LATER = 'Pickup location to be provided later';
+
+export const TRAVELER_PICKUP_EDIT_CLOSED =
+  'Pickup editing is closed. Contact the operator if you need help.';
+
+export type TravelerPickupStatus = 'pending' | 'provided' | 'not_applicable';
+
 export function purchasePickupIsDeferred(snapshot: unknown): boolean {
   if (!snapshot || typeof snapshot !== 'object') return false;
   return (snapshot as { travelerPickupDeferred?: unknown }).travelerPickupDeferred === true;
@@ -120,6 +128,45 @@ export function travelerPickupAddressFromRecord(input: {
     .find((part) => /^place of stay:/i.test(part));
   const fromNotes = line ? line.replace(/^place of stay:/i, '').trim() : '';
   return fromNotes.length >= 3 ? fromNotes : '';
+}
+
+export function travelerPickupNameFromRecord(input: {
+  snapshot?: unknown;
+  specialRequests?: string | null;
+}): string {
+  const address = travelerPickupAddressFromRecord(input);
+  const snap = input.snapshot && typeof input.snapshot === 'object' ? (input.snapshot as Record<string, unknown>) : null;
+  const fromSnap = typeof snap?.travelerPickupName === 'string' ? snap.travelerPickupName.trim() : '';
+  if (fromSnap && fromSnap !== address) return fromSnap;
+  return fromSnap || address;
+}
+
+export function travelerPickupStatus(input: {
+  fulfillment?: string | null;
+  snapshot?: unknown;
+  specialRequests?: string | null;
+}): TravelerPickupStatus {
+  if (input.fulfillment !== 'pickup') return 'not_applicable';
+  return travelerPickupAddressFromRecord(input) ? 'provided' : 'pending';
+}
+
+export function travelerPickupStatusLabel(status: TravelerPickupStatus): string {
+  if (status === 'pending') return 'Pickup pending';
+  if (status === 'provided') return 'Pickup provided';
+  return 'Pickup not applicable';
+}
+
+export function travelerPickupMapsHref(input: {
+  address?: string | null;
+  lat?: number | null;
+  lng?: number | null;
+}): string | null {
+  if (typeof input.lat === 'number' && Number.isFinite(input.lat) && typeof input.lng === 'number' && Number.isFinite(input.lng)) {
+    return `https://www.google.com/maps/search/?api=1&query=${input.lat},${input.lng}`;
+  }
+  const address = (input.address ?? '').trim();
+  if (address.length < 3) return null;
+  return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(address)}`;
 }
 
 export function travelerPickupAllowed(input: {

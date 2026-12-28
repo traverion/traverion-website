@@ -65,6 +65,7 @@ type EmailKind =
   | 'new_booking_message'
   | 'pickup_action_required'
   | 'pickup_location_reminder'
+  | 'pickup_location_updated'
   | 'traveler_welcome'
   | 'refund_completed'
   | 'refund_initiated'
@@ -237,7 +238,7 @@ function confirmedPaidMailFacts(row: {
     const fulfillment = text('fulfillment');
     if (fulfillment === 'pickup') {
       const deferred = snap?.travelerPickupDeferred === true && !text('travelerPickupAddress');
-      push('Pickup', deferred ? 'Pickup location to be confirmed.' : text('travelerPickupAddress'));
+      push('Pickup', deferred ? 'Pickup location to be provided later' : text('travelerPickupAddress'));
     }
     else if (fulfillment === 'meeting_point') push('Meeting point', text('meetingPoint'));
   }
@@ -427,6 +428,8 @@ function subjectForKind(
       return withRef('Pickup details still needed');
     case 'pickup_location_reminder':
       return withRef('Add your pickup location');
+    case 'pickup_location_updated':
+      return ref ? `Pickup details updated – Booking ${ref}` : `Pickup details updated – ${t}`;
     case 'traveler_welcome':
       return 'Welcome to Traverion';
     case 'refund_completed':
@@ -670,6 +673,7 @@ const handler = async (req: Request): Promise<Response> => {
     let confirmedPaidExtra: { html: string; lines: string[] } | null = null;
     let publicReference = '';
     let listingImageUrl = '';
+    let bookingRow: Record<string, unknown> | null = null;
 
     // Phase 562/578/1052: recipient + static content re-derived from booking.
     // Phase 1092: anonymous callers never reach this path for booking-tied kinds.
@@ -684,7 +688,7 @@ const handler = async (req: Request): Promise<Response> => {
         .maybeSingle();
 
       // Phase 1788: empty guest_email still reaches account holders via auth (parity with 1786 reminders).
-      let bookingRow = bookingRowRaw;
+      bookingRow = bookingRowRaw;
       if (bookingRow) {
         const existingEmail = String(bookingRow.guest_email ?? '')
           .trim()
@@ -818,7 +822,7 @@ const handler = async (req: Request): Promise<Response> => {
       houseRules = content.overrides.houseRules;
       includes = content.overrides.includes;
       excludes = content.overrides.excludes;
-      if (kind === 'booking_confirmed_paid' && bookingRow) {
+      if ((kind === 'booking_confirmed_paid' || kind === 'pickup_location_updated') && bookingRow) {
         confirmedPaidExtra = confirmedPaidMailFacts(bookingRow);
       }
     }
@@ -968,6 +972,19 @@ const handler = async (req: Request): Promise<Response> => {
         meetingPoint: listingKindIsRental(listingKind) ? undefined : meetingPoint,
       });
       if (logistics) extraHtml += logistics;
+      const confirmedSnap =
+        bookingRow?.purchase_snapshot && typeof bookingRow.purchase_snapshot === 'object'
+          ? (bookingRow.purchase_snapshot as Record<string, unknown>)
+          : null;
+      const confirmedPickupDeferred =
+        confirmedSnap?.fulfillment === 'pickup' &&
+        confirmedSnap.travelerPickupDeferred === true &&
+        !(typeof confirmedSnap.travelerPickupAddress === 'string' && confirmedSnap.travelerPickupAddress.trim());
+      if (confirmedPickupDeferred && body.bookingId) {
+        const addPickupUrl = `${publicSiteUrl}/bookings?booking=${encodeURIComponent(body.bookingId)}`;
+        extraHtml += `<p style="margin:16px 0 8px;font-size:15px;color:${EMAIL_THEME.text};"><strong>Your pickup location is still required.</strong></p>`;
+        extraHtml += `<p style="margin:0 0 12px;"><a href="${escapeHtml(addPickupUrl)}" style="display:inline-block;background:${EMAIL_THEME.accent};color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:700;">Add pickup location</a></p>`;
+      }
       // Keep in sync with BOOKING_CONFIRMED_PAID_FOLLOWUP_NOTE in booking-confirmation-copy.ts
       footerNote =
         'Your booking details and updates are available in My bookings. Traverion does not treat email delivery as proof you received a notice.';
@@ -1044,6 +1061,40 @@ const handler = async (req: Request): Promise<Response> => {
       headline = 'Add your pickup location';
       intro = `<p style="margin:0 0 8px;">${escapeHtml(greeting)}</p><p style="margin:0;">Your tour <strong>${escapeHtml(title)}</strong> still needs a pickup location. Open My bookings and add where we should collect you before departure.</p>`;
       footerNote = 'We stop reminding you once a valid pickup location is saved, or after departure.';
+    } else if (kind === 'pickup_location_updated') {
+      headline = 'Pickup details updated';
+      const snap =
+        bookingRow?.purchase_snapshot && typeof bookingRow.purchase_snapshot === 'object'
+          ? (bookingRow.purchase_snapshot as Record<string, unknown>)
+          : null;
+      const pickupName =
+        typeof snap?.travelerPickupName === 'string' && snap.travelerPickupName.trim()
+          ? snap.travelerPickupName.trim()
+          : '';
+      const pickupAddress =
+        typeof snap?.travelerPickupAddress === 'string' ? snap.travelerPickupAddress.trim() : '';
+      const startHm = typeof snap?.startTimeHm === 'string' ? snap.startTimeHm.trim() : '';
+      const tz = typeof snap?.departureTimezone === 'string' ? snap.departureTimezone.trim() : '';
+      const dateLabel = bookingDate
+        ? new Date(`${bookingDate}T12:00:00`).toLocaleDateString('en-GB', {
+            day: 'numeric',
+            month: 'long',
+            year: 'numeric',
+          })
+        : '';
+      const when = [dateLabel, startHm ? travelerTimeLabel(startHm, tz) : ''].filter(Boolean).join(' · ');
+      const party =
+        confirmedPaidExtra?.lines.find((line) => line.startsWith('Participants: '))?.slice('Participants: '.length) ||
+        (typeof guests === 'number' && guests > 0 ? `${guests} participants` : '');
+      intro = `<p style="margin:0 0 8px;">${escapeHtml(greeting)}</p><p style="margin:0;">Your pickup location has been successfully updated.</p>`;
+      extraHtml = `<p style="margin:16px 0 4px;font-size:16px;font-weight:700;color:${EMAIL_THEME.text};">${escapeHtml(title)}</p>`;
+      if (when) extraHtml += `<p style="margin:0;font-size:14px;color:${EMAIL_THEME.muted};">${escapeHtml(when)}</p>`;
+      if (party) extraHtml += `<p style="margin:0 0 12px;font-size:14px;color:${EMAIL_THEME.muted};">${escapeHtml(party)}</p>`;
+      extraHtml += `<p style="margin:12px 0 4px;font-size:12px;font-weight:700;letter-spacing:0.08em;text-transform:uppercase;color:${EMAIL_THEME.faint};">New pickup location</p>`;
+      if (pickupName) extraHtml += `<p style="margin:0;font-size:15px;font-weight:700;color:${EMAIL_THEME.text};">${escapeHtml(pickupName)}</p>`;
+      if (pickupAddress) extraHtml += `<p style="margin:0;font-size:14px;color:${EMAIL_THEME.muted};">${escapeHtml(pickupAddress)}</p>`;
+      extraHtml += `<p style="margin:12px 0 0;font-size:14px;color:${EMAIL_THEME.text};">Your tour operator has been notified.</p>`;
+      footerNote = 'Updated pickup details are also on your booking.';
     } else if (kind === 'pickup_confirmed') {
       headline = 'Pickup time confirmed';
       intro = `<p style="margin:0 0 8px;">${escapeHtml(greeting)}</p><p style="margin:0;">Your host confirmed the pickup time for this booking. Details below — also visible in My bookings.</p>`;
@@ -1162,10 +1213,10 @@ const handler = async (req: Request): Promise<Response> => {
       kind === 'traveler_welcome'
         ? `${publicSiteUrl}/`
         : kind === 'review_request' && body.bookingId
-          ? `${publicSiteUrl}/trips?booking=${encodeURIComponent(body.bookingId)}`
+          ? `${publicSiteUrl}/bookings?booking=${encodeURIComponent(body.bookingId)}`
           : body.bookingId
-            ? `${publicSiteUrl}/trips?booking=${encodeURIComponent(body.bookingId)}`
-            : `${publicSiteUrl}/trips`;
+            ? `${publicSiteUrl}/bookings?booking=${encodeURIComponent(body.bookingId)}`
+            : `${publicSiteUrl}/bookings`;
     const ctaLabel =
       kind === 'cancellation_requested_by_supplier' || kind === 'supplier_cancelled_choose_resolution'
         ? 'Choose in My bookings'
@@ -1173,6 +1224,8 @@ const handler = async (req: Request): Promise<Response> => {
           ? 'View message'
           : kind === 'pickup_location_reminder'
             ? 'Add pickup location'
+          : kind === 'pickup_location_updated'
+            ? 'View booking'
           : kind === 'pickup_action_required' || kind === 'pickup_confirmed' || kind === 'pickup_changed'
             ? 'View your booking'
           : kind === 'traveler_welcome'

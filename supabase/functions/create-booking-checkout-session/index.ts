@@ -1359,6 +1359,7 @@ serve(async (req) => {
       checkOut: stayFields?.checkOut ?? null,
       nights: stayFields?.nights ?? null,
       travelerPickupAddress: pickupDecision.address,
+      travelerPickupName: pickupDecision.address ? travelerPoint?.name ?? null : null,
       travelerPickupPlaceId: pickupDecision.address ? travelerPoint?.placeId ?? null : null,
       travelerPickupLat: pickupDecision.address ? travelerPoint?.lat ?? null : null,
       travelerPickupLng: pickupDecision.address ? travelerPoint?.lng ?? null : null,

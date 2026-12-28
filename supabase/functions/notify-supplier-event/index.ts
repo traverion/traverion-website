@@ -48,6 +48,7 @@ type EventType =
   | 'verification_submitted'
   | 'guest_message'
   | 'booking_detail_changed'
+  | 'pickup_location_updated'
   /** Copy of schedule change you saved — guest is notified separately */
   | 'host_schedule_updated'
   | 'cancellation_accepted'
@@ -131,6 +132,8 @@ type Payload = {
   arrivalLabel?: string;
   arrivalPlace?: string;
   publicReference?: string;
+  /** pickup_location_updated: lat,lng or address for Google Maps. */
+  mapsQuery?: string;
 };
 
 function customerFacingReasonFromCode(code: string | null | undefined): string {
@@ -214,6 +217,11 @@ function eventSubject(payload: Payload): string {
   if (payload.eventType === 'guest_message') {
     if (payload.fieldDiffs?.length) return ref ? `Booking updated · ${ref}` : `Guest updated booking details · ${listing}`;
     return ref ? `New message · ${ref}` : `Message from a guest · ${listing}`;
+  }
+  if (payload.eventType === 'pickup_location_updated') {
+    return ref
+      ? `Booking details changed – ${ref} – Pickup location`
+      : 'Booking details changed – Pickup location';
   }
   if (payload.eventType === 'booking_detail_changed' || payload.eventType === 'host_schedule_updated') {
     return 'Booking updated — Traverion';
@@ -603,6 +611,9 @@ function eventHtml(payload: Payload): string {
       sub =
         'A guest sent a message on this booking.';
     }
+  } else if (payload.eventType === 'pickup_location_updated') {
+    headline = 'Booking details changed';
+    sub = 'A traveler has updated their pickup location.';
   } else if (payload.eventType === 'booking_detail_changed') {
     headline = 'Booking details updated';
     // Keep in sync with SUPPLIER_BOOKING_DETAIL_CHANGED_NOTIFY_SUB in booking-confirmation-copy.ts
@@ -616,13 +627,30 @@ function eventHtml(payload: Payload): string {
   }
 
   const rows: string[] = [];
-  // Product title/image live in emailProductBlock for new_booking — avoid duplicating the title row.
-  if (payload.eventType !== 'new_booking') {
+  if (payload.eventType === 'pickup_location_updated') {
+    if (payload.publicReference) rows.push(emailDetailRow('Booking reference', payload.publicReference));
+    if (payload.guestName) rows.push(emailDetailRow('Traveler', payload.guestName));
+    rows.push(emailDetailRow('Experience', payload.listingTitle ?? 'Your listing'));
+    if (payload.optionLabel) rows.push(emailDetailRow('Option', payload.optionLabel));
+    if (payload.bookingDate) rows.push(emailDetailRow('Date', payload.bookingDate));
+    if (payload.startTimeLabel) rows.push(emailDetailRow('Departure', payload.startTimeLabel));
+    if (typeof payload.guests === 'number' && payload.guests > 0) {
+      rows.push(emailDetailRow('Participants', String(payload.guests)));
+    }
+    const previous = payload.fieldDiffs?.[0]?.before?.trim() || 'Not provided';
+    const nextName = payload.fieldDiffs?.[0]?.after?.split('\n')[0]?.trim() || '';
+    const nextAddress = payload.fieldDiffs?.[0]?.after?.split('\n').slice(1).join(', ').trim()
+      || payload.arrivalPlace
+      || payload.fieldDiffs?.[0]?.after
+      || '';
+    rows.push(emailDetailRow('Previous pickup location', previous));
+    rows.push(emailDetailRow('New pickup location', [nextName, nextAddress].filter(Boolean).join('\n')));
+  } else if (payload.eventType !== 'new_booking') {
     const productKind =
       payload.listingKind === 'stay' ? 'Stay' : payload.listingKind === 'rental' ? 'Rental' : 'Experience';
     rows.push(emailDetailRow(productKind, payload.listingTitle ?? 'Your listing'));
   }
-  if (payload.bookingDate) {
+  if (payload.eventType !== 'pickup_location_updated' && payload.bookingDate) {
     if (payload.listingKind === 'stay') {
       rows.push(emailDetailRow('Check-in', payload.bookingDate));
       if (payload.checkOutDate) rows.push(emailDetailRow('Check-out', payload.checkOutDate));
@@ -633,7 +661,7 @@ function eventHtml(payload: Payload): string {
       rows.push(emailDetailRow('Date', payload.bookingDate));
     }
   }
-  if (typeof payload.guests === 'number' && payload.guests > 0) {
+  if (payload.eventType !== 'pickup_location_updated' && typeof payload.guests === 'number' && payload.guests > 0) {
     rows.push(
       emailDetailRow(
         payload.listingKind === 'rental'
@@ -645,29 +673,29 @@ function eventHtml(payload: Payload): string {
       )
     );
   }
-  if (payload.publicReference) {
+  if (payload.eventType !== 'pickup_location_updated' && payload.publicReference) {
     rows.push(emailDetailRow('Booking reference', payload.publicReference));
   }
   // Option is shown under the product image for new_booking.
-  if (payload.optionLabel && payload.eventType !== 'new_booking') {
+  if (payload.optionLabel && payload.eventType !== 'new_booking' && payload.eventType !== 'pickup_location_updated') {
     rows.push(emailDetailRow('Option', payload.optionLabel));
   }
-  if (payload.startTimeLabel) {
+  if (payload.eventType !== 'pickup_location_updated' && payload.startTimeLabel) {
     rows.push(emailDetailRow('Start time', payload.startTimeLabel));
   }
-  if (payload.guestName) {
+  if (payload.eventType !== 'pickup_location_updated' && payload.guestName) {
     rows.push(emailDetailRow('Customer', payload.guestName));
   }
   if (payload.eventType === 'new_review' && payload.reviewPostedAnonymously) {
     rows.push(emailDetailRow('Public display', 'Anonymous traveler'));
   }
-  if (payload.guestEmail && payload.eventType !== 'new_review') {
+  if (payload.guestEmail && payload.eventType !== 'new_review' && payload.eventType !== 'pickup_location_updated') {
     rows.push(emailDetailRow('Customer email', payload.guestEmail));
   }
-  if (payload.guestPhone && payload.eventType !== 'new_review') {
+  if (payload.guestPhone && payload.eventType !== 'new_review' && payload.eventType !== 'pickup_location_updated') {
     rows.push(emailDetailRow('Customer phone', payload.guestPhone));
   }
-  if (payload.arrivalLabel && payload.arrivalPlace) {
+  if (payload.eventType !== 'pickup_location_updated' && payload.arrivalLabel && payload.arrivalPlace) {
     rows.push(emailDetailRow(payload.arrivalLabel, payload.arrivalPlace));
   }
   // Phase 1738: refund amounts for host Money honesty (parity with traveler mail).
@@ -711,7 +739,7 @@ function eventHtml(payload: Payload): string {
   }
 
   const diffBlock =
-    payload.fieldDiffs && payload.fieldDiffs.length > 0
+    payload.eventType !== 'pickup_location_updated' && payload.fieldDiffs && payload.fieldDiffs.length > 0
       ? `<tr><td colspan="2" style="padding:12px 0 0;">${fieldDiffTableHtml(payload.fieldDiffs)}</td></tr>`
       : '';
 
@@ -739,11 +767,17 @@ function eventHtml(payload: Payload): string {
       ? 'View message'
       : payload.eventType === 'new_review'
         ? 'View review'
-        : 'View booking';
+        : payload.eventType === 'pickup_location_updated'
+          ? 'View booking'
+          : 'View booking';
+  const mapsCta =
+    payload.eventType === 'pickup_location_updated' && payload.mapsQuery?.trim()
+      ? `<p style="margin:16px 0 0;"><a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(payload.mapsQuery.trim())}" style="display:inline-block;background:${EMAIL_THEME.accent};color:#ffffff;text-decoration:none;padding:10px 16px;border-radius:8px;font-weight:700;">Open in Google Maps</a></p>`
+      : '';
   return transactionalEmailDocument({
     headline,
     introHtml: `<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:${EMAIL_THEME.muted};">${escapeHtml(sub)}</p>`,
-    bodyHtml: `${productHtml}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid ${EMAIL_THEME.divider};">${rows.join('')}${diffBlock}</table>${bookingValueHtml}`,
+    bodyHtml: `${productHtml}<table role="presentation" width="100%" cellspacing="0" cellpadding="0" style="border-top:1px solid ${EMAIL_THEME.divider};">${rows.join('')}${diffBlock}</table>${bookingValueHtml}${mapsCta}`,
     ctaUrl: bookingsUrl,
     ctaLabel,
     preheader: headline,
@@ -788,7 +822,8 @@ const handler = async (req: Request): Promise<Response> => {
     if (
       payload.eventType === 'payout_ready' ||
       payload.eventType === 'verification_complete' ||
-      payload.eventType === 'verification_action_required'
+      payload.eventType === 'verification_action_required' ||
+      payload.eventType === 'pickup_location_updated'
     ) {
       const authHeader = req.headers.get('Authorization');
       if (
@@ -1282,6 +1317,20 @@ const handler = async (req: Request): Promise<Response> => {
           : '';
       if (listingImage) effectivePayload.listingImageUrl = listingImage;
     }
+    if (bookingRow && effectivePayload.eventType === 'pickup_location_updated') {
+      const snap = bookingRow.purchase_snapshot && typeof bookingRow.purchase_snapshot === 'object'
+        ? (bookingRow.purchase_snapshot as Record<string, unknown>)
+        : null;
+      const snapText = (key: string) => (typeof snap?.[key] === 'string' ? String(snap[key]).trim() : '');
+      const hm = snapText('startTimeHm');
+      const tz = snapText('departureTimezone') || 'Europe/Helsinki';
+      effectivePayload.startTimeLabel = hm ? travelerTimeLabel(hm, tz) : undefined;
+      effectivePayload.optionLabel = snapText('optionLabel') || effectivePayload.optionLabel;
+      const lat = typeof snap?.travelerPickupLat === 'number' ? snap.travelerPickupLat : null;
+      const lng = typeof snap?.travelerPickupLng === 'number' ? snap.travelerPickupLng : null;
+      if (lat != null && lng != null) effectivePayload.mapsQuery = `${lat},${lng}`;
+      else if (snapText('travelerPickupAddress')) effectivePayload.mapsQuery = snapText('travelerPickupAddress');
+    }
     // Phase 1129: cancel unpaid copy from booking payment_status, not caller flag.
     if (effectivePayload.eventType === 'booking_cancelled' && bookingRow) {
       effectivePayload.unpaidCheckout = notifyUnpaidCheckoutFromPaymentStatus(bookingRow.payment_status);
@@ -1384,6 +1433,7 @@ const handler = async (req: Request): Promise<Response> => {
     if (
       (effectivePayload.eventType === 'booking_cancelled' ||
         effectivePayload.eventType === 'booking_detail_changed' ||
+        effectivePayload.eventType === 'pickup_location_updated' ||
         effectivePayload.eventType === 'host_schedule_updated') &&
       String(payload.bookingId ?? '').trim()
     ) {

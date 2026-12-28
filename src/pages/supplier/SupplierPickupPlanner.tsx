@@ -599,7 +599,13 @@ export default function SupplierPickupPlanner() {
             : row.pickup_time
               ? pgTimeToHm(row.pickup_time) ?? ''
               : '';
-        return `<tr><td>${ref}</td><td>${row.guest_name ?? ''}</td><td>${row.guests ?? ''}</td><td>${travelerPickupAddressFromRecord({ snapshot: row.purchase_snapshot, specialRequests: row.special_requests })}</td><td>${timeHm}</td><td>${phone}</td><td>${copy.pickupInstructions}</td></tr>`;
+        const pickupAddress = travelerPickupAddressFromRecord({ snapshot: row.purchase_snapshot, specialRequests: row.special_requests });
+        const pickupStatus = displayFulfillmentFromPurchase(row.purchase_snapshot) === 'meeting_point'
+          ? 'Pickup not applicable'
+          : pickupAddress
+            ? 'Pickup provided'
+            : 'Pickup pending';
+        return `<tr><td>${ref}</td><td>${row.guest_name ?? ''}</td><td>${row.guests ?? ''}</td><td>${pickupStatus}${pickupAddress ? ` · ${pickupAddress}` : ''}</td><td>${timeHm}</td><td>${phone}</td><td>${copy.pickupInstructions}</td></tr>`;
       })
       .join('');
     const popup = window.open('', '_blank', 'noopener,noreferrer');

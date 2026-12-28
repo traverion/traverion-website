@@ -1153,7 +1153,7 @@ export default function SupplierDashboard() {
                   ? travelerPickup ||
                     (purchasePickupIsDeferred(b.purchase_snapshot) &&
                     displayFulfillmentFromPurchase(b.purchase_snapshot) === 'pickup'
-                      ? 'Pickup location to be confirmed.'
+                      ? 'Pickup pending'
                       : pickupCopy?.meetingPoint || '')
                   : isRental
                     ? (rentalSnap?.pickupAddress ?? '').trim()

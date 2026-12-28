@@ -287,7 +287,7 @@ serve(async (req) => {
     }
   }
 
-  // Traveler pickup location reminders (7d / 3d / day-before) for deferred pickup tours.
+  // Traveler pickup location reminders (7d / 3d / day-before / same-day) for deferred pickup tours.
   const utcToday = new Date(nowMs).toISOString().slice(0, 10);
   const pickupFromYmd = utcToday;
   const pickupToYmd = addCalendarDaysYmd(utcToday, 8) ?? utcToday;
@@ -305,7 +305,7 @@ serve(async (req) => {
   const { data: pickupRows, error: pickupErr } = await pickupQuery.limit(500);
   if (pickupErr) return json({ error: pickupErr.message }, 500);
 
-  const pickupWindows: PickupLocationReminderWindow[] = ['7d', '3d', '24h'];
+  const pickupWindows: PickupLocationReminderWindow[] = ['7d', '3d', '24h', '0d'];
   for (const row of pickupRows ?? []) {
     for (const window of pickupWindows) {
       if (!shouldSendPickupLocationReminder(row, window, nowMs)) continue;
@@ -335,6 +335,98 @@ serve(async (req) => {
           `pickup_location_${window} ${row.id}: ${e instanceof Error ? e.message : 'fail'}`
         );
       }
+    }
+  }
+
+  // Retry pickup-change emails that saved but did not finish delivery.
+  const notifySupplierUrl = `${supabaseUrl}/functions/v1/notify-supplier-event`;
+  let pendingPickupQuery = admin
+    .from('booking_pickup_changes')
+    .select(
+      'id, booking_id, previous_address, new_name, new_address, new_lat, new_lng, traveler_notified_at, supplier_notified_at'
+    )
+    .or('traveler_notified_at.is.null,supplier_notified_at.is.null')
+    .order('created_at', { ascending: true })
+    .limit(100);
+  if (onlyBookingIds) pendingPickupQuery = pendingPickupQuery.in('booking_id', onlyBookingIds);
+  const { data: pendingPickupRows } = await pendingPickupQuery;
+  for (const change of pendingPickupRows ?? []) {
+    const { data: booking } = await admin
+      .from('bookings')
+      .select(
+        'id, listing_id, guest_email, guest_user_id, guest_name, booking_date, guests, booking_number, status, payment_status'
+      )
+      .eq('id', change.booking_id)
+      .maybeSingle();
+    if (!booking) continue;
+    const { data: listing } = await admin
+      .from('listings')
+      .select('id, supplier_id, title')
+      .eq('id', booking.listing_id)
+      .maybeSingle();
+    const stamp: Record<string, string> = {};
+    if (!change.traveler_notified_at) {
+      const email = await resolveGuestEmail(admin, booking);
+      if (email) {
+        try {
+          const res = await fetch(notifyCustomerUrl, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({
+              customerEmail: email,
+              bookingId: booking.id,
+              emailKind: 'pickup_location_updated',
+              publicSiteUrl: publicSite,
+              idempotencyKey: `customer:pickup_location_updated:${change.id}`,
+            }),
+          });
+          const body = await res.json().catch(() => ({}));
+          if (res.ok && (body?.success || body?.skipped)) {
+            stamp.traveler_notified_at = new Date().toISOString();
+          }
+        } catch (e) {
+          errors.push(`pickup_change_traveler ${change.id}: ${e instanceof Error ? e.message : 'fail'}`);
+        }
+      }
+    }
+    if (!change.supplier_notified_at && listing?.supplier_id) {
+      try {
+        const res = await fetch(notifySupplierUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            supplierId: listing.supplier_id,
+            eventType: 'pickup_location_updated',
+            listingId: listing.id,
+            listingTitle: listing.title ?? undefined,
+            bookingId: booking.id,
+            bookingDate: booking.booking_date ?? undefined,
+            guests: booking.guests ?? undefined,
+            guestName: booking.guest_name ?? undefined,
+            listingKind: 'tour',
+            fieldDiffs: [
+              {
+                label: 'Pickup location',
+                before: change.previous_address || 'Not provided',
+                after: [change.new_name, change.new_address].filter(Boolean).join('\n'),
+              },
+            ],
+            mapsQuery: `${change.new_lat},${change.new_lng}`,
+            idempotencyKey: `supplier:pickup_location_updated:${change.id}`,
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && (body?.success || body?.skipped)) {
+          stamp.supplier_notified_at = new Date().toISOString();
+        }
+      } catch (e) {
+        errors.push(`pickup_change_supplier ${change.id}: ${e instanceof Error ? e.message : 'fail'}`);
+      }
+    } else if (!change.supplier_notified_at && !listing?.supplier_id) {
+      stamp.supplier_notified_at = new Date().toISOString();
+    }
+    if (Object.keys(stamp).length) {
+      await admin.from('booking_pickup_changes').update(stamp).eq('id', change.id);
     }
   }
 

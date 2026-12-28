@@ -36,6 +36,8 @@ import PartnerSelect from '../../components/supplier/PartnerSelect';
 import { TraverionDateRangeField } from '../../components/calendar/TraverionDateRangeField';
 import SupplierSupportCaseRespond from '../../components/supplier/SupplierSupportCaseRespond';
 import NoticeCallout from '../../components/NoticeCallout';
+import BookingPickupHistory from '../../components/traveler/BookingPickupHistory';
+import { travelerPickupStatus, travelerPickupStatusLabel } from '../../lib/pickup-area';
 import { PARTNER_CANCEL_REQUEST_SUBMIT_ERROR } from '../../lib/booking-confirmation-copy';
 import { SkeletonListItem } from '../../components/ui/Skeleton';
 import ErrorState from '../../components/ErrorState';
@@ -117,7 +119,7 @@ import {
 import { normalizeRentalDetails } from '../../lib/rental-details';
 import { travelerPublicBookingReference } from '../../lib/public-booking-reference';
 import { fetchSupplierBookingEvents, type SupplierBookingEventRow } from '../../data/supabase-booking-events';
-import { displayListingTitleFromPurchase, displayOptionLabelFromPurchase, displayDurationFromPurchase, displayStayCheckInTimeFromPurchase, displayStayCheckOutTimeFromPurchase, displayCheckInAddressFromPurchase, displayStayHouseRulesFromPurchase, partnerOpsDepartureDisplay, isPurchaseSnapshot, partnerListingFilterLabelFromBookings, type PurchaseSnapshot } from '../../lib/purchase-snapshot';
+import { displayListingTitleFromPurchase, displayOptionLabelFromPurchase, displayDurationFromPurchase, displayStayCheckInTimeFromPurchase, displayStayCheckOutTimeFromPurchase, displayCheckInAddressFromPurchase, displayStayHouseRulesFromPurchase, partnerOpsDepartureDisplay, isPurchaseSnapshot, partnerListingFilterLabelFromBookings, displayFulfillmentFromPurchase, type PurchaseSnapshot } from '../../lib/purchase-snapshot';
 import { optionLogisticsLines, readOptionLogistics } from '../../lib/option-logistics';
 
 const BOOKINGS_PAGE_SIZE = 20;
@@ -251,8 +253,8 @@ function listStatusBadge(
   if (label === 'Cancelled') {
     return { label, className: 'tour-ops-card__status--cancelled' };
   }
-  if (label === 'Pickup details missing') {
-    return { label, className: 'tour-ops-card__status--pickup-missing' };
+  if (label === 'Pickup pending' || label === 'Pickup details missing') {
+    return { label: 'Pickup pending', className: 'tour-ops-card__status--pickup-missing' };
   }
   const life = partnerBookingLifecycleLabel(status);
   if (life === 'Confirmed') return { label: life, className: 'tour-ops-card__status--confirmed' };
@@ -270,7 +272,7 @@ function rentalListStatusBadge(
     return { label: 'Cancelled', className: 'tour-ops-card__status--cancelled' };
   }
   if (pickupDetailsMissing) {
-    return { label: 'Pickup details missing', className: 'tour-ops-card__status--pickup-missing' };
+    return { label: 'Pickup pending', className: 'tour-ops-card__status--pickup-missing' };
   }
   const life = rentalBookingSimpleStatusLabel(booking);
   if (life === 'Confirmed') return { label: life, className: 'tour-ops-card__status--confirmed' };
@@ -2382,16 +2384,28 @@ export default function SupplierBookings({
                     : undefined
                 }
                 extraNotices={
-                  ['Refund due', 'Refund processing', 'Refund delayed'].includes(
-                    partnerPaymentLabel(booking)
-                  ) ? (
-                    <div className="mt-2 rounded-md border border-black/[0.06] border-l-[3px] border-l-amber-500 bg-paper px-3 py-2">
-                      <p className="text-[13px] font-semibold text-ink">{partnerPaymentLabel(booking)}</p>
-                      <p className="mt-0.5 text-[12px] leading-snug text-ink-muted">
-                        {refundDueManualCopy(inventoryFamily)}
-                      </p>
-                    </div>
-                  ) : null
+                  <>
+                    <p className="text-[13px] font-semibold text-ink">
+                      {travelerPickupStatusLabel(
+                        travelerPickupStatus({
+                          fulfillment: displayFulfillmentFromPurchase(booking.purchase_snapshot),
+                          snapshot: booking.purchase_snapshot,
+                          specialRequests: booking.special_requests,
+                        })
+                      )}
+                    </p>
+                    <BookingPickupHistory bookingId={booking.id} />
+                    {['Refund due', 'Refund processing', 'Refund delayed'].includes(
+                      partnerPaymentLabel(booking)
+                    ) ? (
+                      <div className="mt-2 rounded-md border border-black/[0.06] border-l-[3px] border-l-amber-500 bg-paper px-3 py-2">
+                        <p className="text-[13px] font-semibold text-ink">{partnerPaymentLabel(booking)}</p>
+                        <p className="mt-0.5 text-[12px] leading-snug text-ink-muted">
+                          {refundDueManualCopy(inventoryFamily)}
+                        </p>
+                      </div>
+                    ) : null}
+                  </>
                 }
                 privateNotesSlot={
                   user?.id ? (

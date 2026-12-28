@@ -197,9 +197,9 @@ export function resolvePartnerArrivalDisplay(params: {
       return {
         fulfillment,
         rail: 'location_needed',
-        railLabel: 'Pickup location to be confirmed.',
+        railLabel: 'Pickup pending',
         sectionLabel: 'Pickup',
-        place: 'Pickup location to be confirmed.',
+        place: 'Pickup pending',
         instructions: instructions || null,
         needsLocation: true,
       };
@@ -208,7 +208,7 @@ export function resolvePartnerArrivalDisplay(params: {
       return {
         fulfillment,
         rail: 'pickup',
-        railLabel: 'Pickup',
+        railLabel: 'Pickup provided',
         sectionLabel: 'Accommodation pickup',
         place: travelerPlace,
         instructions: instructions || null,

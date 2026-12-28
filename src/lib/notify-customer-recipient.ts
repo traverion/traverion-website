@@ -34,6 +34,8 @@ export type NotifyCustomerBookingKind =
   | 'cancellation_declined'
   | 'new_booking_message'
   | 'pickup_action_required'
+  | 'pickup_location_reminder'
+  | 'pickup_location_updated'
   | 'traveler_welcome'
   | 'refund_completed'
   | 'partial_refund_recorded'

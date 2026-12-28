@@ -57,8 +57,8 @@ describe('partner-booking-logistics', () => {
       },
     });
     expect(display.rail).toBe('location_needed');
-    expect(display.railLabel).toBe('Pickup location to be confirmed.');
-    expect(display.place).toBe('Pickup location to be confirmed.');
+    expect(display.railLabel).toBe('Pickup pending');
+    expect(display.place).toBe('Pickup pending');
     expect(display.needsLocation).toBe(true);
   });
 

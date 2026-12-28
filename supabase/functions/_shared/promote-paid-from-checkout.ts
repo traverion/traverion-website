@@ -37,6 +37,10 @@ import {
   resolveExpectedTraverionProjectRef,
   stripeEventOwnershipDecision,
 } from './stripe-environment-guard.ts';
+import {
+  shouldSendPickupLocationReminder,
+  type PickupLocationReminderWindow,
+} from './booking-lifecycle-calendar.ts';
 
 function listingKindFromExtras(extras: unknown): 'stay' | 'tour' | 'rental' {
   if (extras && typeof extras === 'object') {
@@ -92,7 +96,7 @@ export async function notifyPaidBookingSideEffects(params: {
   const withStay = await admin
     .from('bookings')
     .select(
-      'listing_id, booking_date, check_out, guests, guest_name, guest_email, guest_user_id, booking_number, paid_at, payment_intent_id',
+      'listing_id, booking_date, check_out, guests, guest_name, guest_email, guest_user_id, booking_number, paid_at, payment_intent_id, status, payment_status, special_requests, purchase_snapshot',
     )
     .eq('id', bookingId)
     .maybeSingle();
@@ -101,7 +105,7 @@ export async function notifyPaidBookingSideEffects(params: {
     const fallback = await admin
       .from('bookings')
       .select(
-        'listing_id, booking_date, guests, guest_name, guest_email, guest_user_id, paid_at, payment_intent_id',
+        'listing_id, booking_date, guests, guest_name, guest_email, guest_user_id, paid_at, payment_intent_id, status, payment_status, special_requests, purchase_snapshot',
       )
       .eq('id', bookingId)
       .maybeSingle();
@@ -293,6 +297,43 @@ export async function notifyPaidBookingSideEffects(params: {
           error: err instanceof Error ? err.message : 'notify-customer-booking failed',
         })
       );
+    }
+  }
+
+  if (guestEmailResolved) {
+    const reminderRow = {
+      status: typeof booking.status === 'string' ? booking.status : 'confirmed',
+      payment_status: typeof booking.payment_status === 'string' ? booking.payment_status : 'paid',
+      booking_date: typeof booking.booking_date === 'string' ? booking.booking_date : null,
+      special_requests: typeof booking.special_requests === 'string' ? booking.special_requests : null,
+      purchase_snapshot: booking.purchase_snapshot,
+    };
+    const windows: PickupLocationReminderWindow[] = ['7d', '3d', '24h', '0d'];
+    for (const window of windows) {
+      if (!shouldSendPickupLocationReminder(reminderRow, window)) continue;
+      try {
+        await fetch(`${supabaseUrl}/functions/v1/notify-customer-booking`, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            customerEmail: guestEmailResolved,
+            bookingId,
+            emailKind: 'pickup_location_reminder',
+            publicSiteUrl: portalBase,
+            idempotencyKey: `customer:pickup_location_reminder:${bookingId}:${window}`,
+          }),
+        });
+      } catch (err) {
+        console.error(
+          JSON.stringify({
+            source: 'notifyPaidBookingSideEffects',
+            channel: 'customer',
+            emailKind: 'pickup_location_reminder',
+            bookingId,
+            error: err instanceof Error ? err.message : 'pickup reminder failed',
+          })
+        );
+      }
     }
   }
 

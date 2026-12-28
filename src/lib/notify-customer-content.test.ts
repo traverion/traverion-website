@@ -373,7 +373,7 @@ describe('resolveBookingTiedContent (Phase 1052 content-forgery fix)', () => {
     });
     expect(result.ok).toBe(true);
     if (!result.ok) return;
-    expect(result.overrides.meetingPoint).toContain('Pickup location to be confirmed.');
+    expect(result.overrides.meetingPoint).toContain('Pickup location to be provided later');
     expect(result.overrides.meetingPoint).not.toContain('Rovaniemi');
   });
 });

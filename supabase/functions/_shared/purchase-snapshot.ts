@@ -49,6 +49,7 @@ export type PurchaseSnapshot = {
   termsAcceptedAt?: string | null;
   /** Traveler-selected pickup. Not the supplier pickup-area center. */
   travelerPickupAddress?: string | null;
+  travelerPickupName?: string | null;
   travelerPickupPlaceId?: string | null;
   travelerPickupLat?: number | null;
   travelerPickupLng?: number | null;
@@ -158,6 +159,7 @@ export function buildPurchaseSnapshot(input: {
   departureTimezone?: string | null;
   termsAcceptedAt?: string | null;
   travelerPickupAddress?: string | null;
+  travelerPickupName?: string | null;
   travelerPickupPlaceId?: string | null;
   travelerPickupLat?: number | null;
   travelerPickupLng?: number | null;
@@ -247,8 +249,10 @@ export function buildPurchaseSnapshot(input: {
   if (departureTimezone) snap.departureTimezone = departureTimezone;
   if (termsAcceptedAt) snap.termsAcceptedAt = termsAcceptedAt;
   const travelerPickupAddress = (input.travelerPickupAddress ?? '').trim() || null;
+  const travelerPickupName = (input.travelerPickupName ?? '').trim() || null;
   const travelerPickupPlaceId = (input.travelerPickupPlaceId ?? '').trim() || null;
   if (travelerPickupAddress) snap.travelerPickupAddress = travelerPickupAddress;
+  if (travelerPickupName) snap.travelerPickupName = travelerPickupName;
   if (travelerPickupPlaceId) snap.travelerPickupPlaceId = travelerPickupPlaceId;
   if (typeof input.travelerPickupLat === 'number' && Number.isFinite(input.travelerPickupLat)) {
     snap.travelerPickupLat = input.travelerPickupLat;

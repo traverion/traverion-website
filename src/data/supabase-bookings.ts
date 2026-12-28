@@ -498,6 +498,44 @@ export async function submitBooking(
   };
 }
 
+export async function updateTravelerPickupLocation(
+  bookingId: string,
+  travelerPickup: { placeId: string }
+): Promise<{
+  success: boolean;
+  unchanged?: boolean;
+  notified?: boolean;
+  error?: string;
+  pickup?: { name: string; address: string; placeId: string; lat: number; lng: number };
+}> {
+  if (!supabase) return { success: false, error: 'Supabase not configured' };
+  const { data, error } = await supabase.functions.invoke('update-traveler-pickup', {
+    body: { bookingId, travelerPickup },
+  });
+  if (error) {
+    return { success: false, error: await readEdgeFunctionErrorMessage(error, data) };
+  }
+  const payload = data as {
+    success?: unknown;
+    unchanged?: unknown;
+    notified?: unknown;
+    error?: unknown;
+    pickup?: { name: string; address: string; placeId: string; lat: number; lng: number };
+  } | null;
+  if (payload?.success) {
+    return {
+      success: true,
+      unchanged: payload.unchanged === true,
+      notified: payload.notified === true,
+      pickup: payload.pickup,
+    };
+  }
+  return {
+    success: false,
+    error: typeof payload?.error === 'string' ? payload.error : 'Could not save pickup location.',
+  };
+}
+
 /**
  * Guest updates the note / special requests on their booking.
  * Attempts supplier notify (guest_message); Bookings is the durable record.

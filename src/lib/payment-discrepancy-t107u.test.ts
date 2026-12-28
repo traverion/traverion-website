@@ -24,16 +24,16 @@ describe('t107u payment discrepancy repairs', () => {
     expect(edge).toContain('https://staging.traverion.com');
   });
 
-  it('deferred pickup copy is the same phrase on traveler, partner, admin, and email', () => {
-    const phrase = 'Pickup location to be confirmed.';
-    expect(read('src/pages/BookingPage.tsx')).toContain(phrase);
-    expect(read('src/pages/BookingConfirmationPage.tsx')).toContain(phrase);
-    expect(read('src/pages/MyBookings.tsx')).toContain(phrase);
-    expect(read('src/lib/partner-booking-logistics.ts')).toContain(phrase);
-    expect(read('src/components/admin/AdminBookingDrawer.tsx')).toContain(phrase);
-    expect(read('supabase/functions/notify-customer-booking/index.ts')).toContain(phrase);
-    expect(read('src/lib/notify-customer-content.ts')).toContain(phrase);
-    expect(read('src/pages/supplier/SupplierDashboard.tsx')).toContain(phrase);
+  it('deferred pickup copy is shown on traveler, partner, admin, and email', () => {
+    const travelerPhrase = 'Pickup location to be provided later';
+    expect(read('src/pages/BookingPage.tsx')).toContain(travelerPhrase);
+    expect(read('src/pages/BookingConfirmationPage.tsx')).toContain(travelerPhrase);
+    expect(read('src/pages/MyBookings.tsx')).toContain('PICKUP_LOCATION_TO_BE_PROVIDED_LATER');
+    expect(read('src/lib/partner-booking-logistics.ts')).toContain('Pickup pending');
+    expect(read('src/components/admin/AdminBookingDrawer.tsx')).toContain('Pickup pending');
+    expect(read('supabase/functions/notify-customer-booking/index.ts')).toContain(travelerPhrase);
+    expect(read('src/lib/notify-customer-content.ts')).toContain(travelerPhrase);
+    expect(read('src/pages/supplier/SupplierDashboard.tsx')).toContain('Pickup pending');
   });
 
   it('admin finance reports paid rows with missing amount_paid without inventing totals', () => {

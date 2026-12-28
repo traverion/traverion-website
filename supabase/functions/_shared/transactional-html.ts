@@ -31,7 +31,7 @@ export function emailDetailRow(label: string, value: string): string {
   if (!value.trim()) return '';
   return `<tr>
   <td style="padding:8px 0;font-family:${FONT};font-size:12px;line-height:1.4;color:${EMAIL_THEME.muted};width:132px;vertical-align:top;">${escapeHtml(label)}</td>
-  <td style="padding:8px 0;font-family:${FONT};font-size:14px;line-height:1.45;color:${EMAIL_THEME.text};font-weight:600;vertical-align:top;word-break:break-word;">${escapeHtml(value)}</td>
+  <td style="padding:8px 0;font-family:${FONT};font-size:14px;line-height:1.45;color:${EMAIL_THEME.text};font-weight:600;vertical-align:top;word-break:break-word;white-space:pre-wrap;">${escapeHtml(value)}</td>
 </tr>`;
 }
 
