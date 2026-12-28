@@ -31,7 +31,6 @@ export type BookingSupportCaseRow = {
   supplier_response?: string | null;
   supplier_responded_at?: string | null;
   resolution_code?: string | null;
-  customer_resolution_message?: string | null;
   resolved_at?: string | null;
   financial_hold_id?: string | null;
   currency?: string | null;
@@ -63,6 +62,25 @@ export function supportCaseStatusLabel(status: string): string {
 
 export function supportCaseReasonLabel(code: string): string {
   return SUPPORT_CASE_REASONS.find((r) => r.code === code)?.label ?? code;
+}
+
+export function supportCaseIsOpen(status: string | null | undefined): boolean {
+  return [
+    'submitted',
+    'awaiting_review',
+    'under_review',
+    'waiting_traveler',
+    'waiting_operator',
+    'escalated',
+  ].includes(String(status ?? '').trim().toLowerCase());
+}
+
+export function isSupportCaseSystemMessage(role: string | null | undefined, body: string | null | undefined): boolean {
+  const text = String(body ?? '');
+  return (
+    String(role ?? '').trim().toLowerCase() === 'system' &&
+    (/^Traveler opened support case/i.test(text) || /opened support case SC-/i.test(text))
+  );
 }
 
 function parseRpc(
@@ -144,13 +162,14 @@ export async function fetchSupportCasesForBookings(
   const { data, error } = await supabase
     .from('booking_support_cases')
     .select(
-      'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_responded_at, resolution_code, customer_resolution_message, resolved_at, created_at'
+      'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_responded_at, created_at'
     )
     .in('booking_id', bookingIds)
     .order('created_at', { ascending: false });
   if (error) throw new Error(error.message);
   const out: Record<string, BookingSupportCaseRow[]> = {};
   for (const row of (data ?? []) as BookingSupportCaseRow[]) {
+    if (!supportCaseIsOpen(row.status)) continue;
     const bid = row.booking_id;
     if (!out[bid]) out[bid] = [];
     out[bid].push(row);

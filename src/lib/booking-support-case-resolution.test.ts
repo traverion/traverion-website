@@ -34,8 +34,9 @@ describe('support case resolution emails and admin history', () => {
     expect(mig).toContain('admin_release_booking_financial_hold');
     expect(mig).toContain("values (p_case_id, 'system', v_actor, v_customer)");
     expect(mig).not.toContain("'Resolution: ' || v_code");
-    expect(panel).toContain('customer_resolution_message');
+    expect(panel).not.toContain('customer_resolution_message');
     expect(panel).not.toContain('latest.resolution_note');
+    expect(panel).not.toContain('resolution_note');
   });
 
   it('emails the traveler on resolve and the supplier only after involvement', () => {

@@ -17,6 +17,7 @@ import {
 import { queryRowsOrThrow } from '../lib/query-rows-or-throw';
 import { createInflightCache } from '../lib/inflight-dedupe';
 import { notifyPartnerInboxUnreadChanged } from '../lib/partner-inbox-unread';
+import { isSupportCaseSystemMessage } from './supabase-support-cases';
 import {
   softNotifyFromEdgePayload,
   softNotifyFromSupplierInvoke,
@@ -84,7 +85,9 @@ export async function fetchBookingMessages(bookingId: string): Promise<BookingMe
     .eq('booking_id', bookingId)
     .order('created_at', { ascending: true });
   if (error) throw new Error(error.message);
-  return (data ?? []) as BookingMessageRow[];
+  return ((data ?? []) as BookingMessageRow[]).filter(
+    (row) => !isSupportCaseSystemMessage(row.sender_role, row.body)
+  );
 }
 
 /** Short TTL so Dashboard unread + Inbox list share one latest-row fetch per booking. */

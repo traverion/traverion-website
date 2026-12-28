@@ -1684,7 +1684,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       }}
                     />
                   ) : null}
-                  {tripDetailTab === 'overview' && tripView !== 'past' ? (
+                  {tripDetailTab === 'overview' ? (
                     <BookingSupportCasePanel
                       booking={b}
                       cases={supportCasesByBooking[b.id] ?? []}

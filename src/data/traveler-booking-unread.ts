@@ -1,6 +1,7 @@
 import { supabase } from '../lib/supabase';
 import { createInflightCache } from '../lib/inflight-dedupe';
 import { countTravelerUnreadByBooking } from '../lib/traveler-booking-unread';
+import { isSupportCaseSystemMessage } from './supabase-support-cases';
 
 const travelerUnreadCache = createInflightCache<Map<string, number>>({ ttlMs: 4_000 });
 
@@ -36,12 +37,15 @@ export async function fetchTravelerUnreadMessageCounts(
     const chunk = ids.slice(i, i + chunkSize);
     const { data, error } = await client
       .from('booking_messages')
-      .select('booking_id, sender_role, read_by_traveler_at')
+      .select('booking_id, sender_role, body, read_by_traveler_at')
       .in('booking_id', chunk)
       .in('sender_role', ['supplier', 'system'])
       .is('read_by_traveler_at', null);
     if (error) throw new Error(error.message);
-    const chunkCounts = countTravelerUnreadByBooking(data ?? []);
+    const visible = (data ?? []).filter(
+      (row) => !isSupportCaseSystemMessage(row.sender_role, row.body)
+    );
+    const chunkCounts = countTravelerUnreadByBooking(visible);
     for (const [bookingId, count] of chunkCounts) counts.set(bookingId, count);
   }
   return counts;

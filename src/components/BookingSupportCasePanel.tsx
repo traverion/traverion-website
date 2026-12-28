@@ -4,6 +4,7 @@ import type { BookingRow } from '../data/supabase-bookings';
 import {
   SUPPORT_CASE_REASONS,
   openBookingSupportCase,
+  supportCaseIsOpen,
   supportCaseReasonLabel,
   supportCaseStatusLabel,
   type BookingSupportCaseRow,
@@ -56,7 +57,10 @@ export default function BookingSupportCasePanel({
   const [successRef, setSuccessRef] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
 
-  const latest = useMemo(() => cases[0] ?? null, [cases]);
+  const latest = useMemo(
+    () => cases.find((row) => supportCaseIsOpen(row.status)) ?? null,
+    [cases]
+  );
   const descriptionLength = supportCaseTrimmedLength(description);
   const evidenceLength = supportCaseTrimmedLength(evidence);
   const descriptionMore = supportCaseDescriptionMoreRequired(description);
@@ -147,16 +151,8 @@ export default function BookingSupportCasePanel({
 
       {latest ? (
         <NoticeCallout title={`Case ${latest.public_reference}`} tone="info">
-          <p className="text-sm">
-            {supportCaseStatusLabel(latest.status)}
-            {latest.resolution_code === 'full_refund' || latest.resolution_code === 'partial_refund'
-              ? ' · Traverion Support approved a refund. My bookings shows whether it is due, pending, or complete.'
-              : null}
-          </p>
-          <p className="mt-1 text-sm text-ink-muted">
-            {supportCaseReasonLabel(latest.reason_code)}
-            {latest.customer_resolution_message ? ` — ${latest.customer_resolution_message}` : null}
-          </p>
+          <p className="text-sm">{supportCaseStatusLabel(latest.status)}</p>
+          <p className="mt-1 text-sm text-ink-muted">{supportCaseReasonLabel(latest.reason_code)}</p>
         </NoticeCallout>
       ) : null}
 
