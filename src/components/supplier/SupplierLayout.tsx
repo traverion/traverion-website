@@ -16,6 +16,8 @@ import type { User } from '@supabase/supabase-js';
 import { useSupplierAuth } from '../../contexts/SupplierAuthContext';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useSupplierRole } from '../../hooks/useSupplierRole';
+import { usePartnerInboxUnreadCount } from '../../hooks/usePartnerInboxUnreadCount';
+import PartnerInboxUnreadBadge from './PartnerInboxUnreadBadge';
 import { canManageBookings } from '../../lib/supplierTeamRoles';
 import { supabase } from '../../lib/supabase';
 import PartnerAuthPage from './PartnerAuthPage';
@@ -291,6 +293,7 @@ export default function SupplierLayout() {
   const { user, loading, signOut, isSupabase } = useSupplierAuth();
   // Phase 1755: Create listing CTA is editor-only (matches listings write RLS).
   const { role, roleStatus } = useSupplierRole();
+  const unreadInboxCount = usePartnerInboxUnreadCount(user?.id, Boolean(user?.id && isSupabase));
   const canCreateListings =
     (roleStatus === 'ready' || roleStatus === 'error') && canManageBookings(role);
   const [partnerProfileGate, setPartnerProfileGate] = useState<PartnerProfileGate | null>(null);
@@ -1210,6 +1213,7 @@ export default function SupplierLayout() {
             setupNotice={null}
             onFinishSetup={openSavedSetup}
             collapsed={sidebarCollapsed}
+            unreadInboxCount={unreadInboxCount}
             onToggleCollapsed={() =>
               setSidebarCollapsed((v) => {
                 const next = !v;
@@ -1364,12 +1368,18 @@ export default function SupplierLayout() {
                         type="button"
                         onClick={() => handleNavigate(item.id as SupplierSection)}
                         aria-current={active ? 'page' : undefined}
+                        aria-label={
+                          item.id === 'inbox' && unreadInboxCount > 0
+                            ? `Inbox, ${unreadInboxCount} unread conversation${unreadInboxCount === 1 ? '' : 's'}`
+                            : undefined
+                        }
                         className={`partner-nav-item lux-flat w-full flex items-center gap-3 text-left rounded-md px-2 py-3 text-[15px] ${
                           active ? 'bg-finland/[0.07] text-finland font-medium' : 'text-slate-700'
                         }`}
                       >
                         <item.icon className={`w-4 h-4 shrink-0 ${active ? 'text-finland' : 'text-slate-400'}`} strokeWidth={1.7} aria-hidden />
                         {item.label}
+                        {item.id === 'inbox' ? <PartnerInboxUnreadBadge count={unreadInboxCount} /> : null}
                       </button>
                       );
                     })}
@@ -1639,18 +1649,23 @@ export default function SupplierLayout() {
             onClick={() => setMobileAccountOpen(true)}
             aria-expanded={mobileAccountOpen}
             aria-haspopup="dialog"
-            aria-label="More"
+            aria-label={
+              unreadInboxCount > 0
+                ? `More, ${unreadInboxCount} unread inbox conversation${unreadInboxCount === 1 ? '' : 's'}`
+                : 'More'
+            }
             aria-current={
               !PRIMARY_NAV.some((tab) => tab.id === section) && partnerMoreNavIncludesSection(section)
                 ? 'page'
                 : undefined
             }
-            className={`partner-nav-item lux-flat flex min-h-[52px] min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 py-2 ${
+            className={`partner-nav-item lux-flat relative flex min-h-[52px] min-w-[44px] flex-1 flex-col items-center justify-center gap-0.5 py-2 ${
               mobileAccountOpen || partnerMoreNavIncludesSection(section)
                 ? 'text-finland'
                 : 'text-slate-400'
             }`}
           >
+            <PartnerInboxUnreadBadge count={unreadInboxCount} compact />
             <UserCircle2
               className="w-[18px] h-[18px]"
               strokeWidth={

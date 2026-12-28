@@ -26,7 +26,6 @@ import { USER_ERROR, userFacingError } from '../../lib/userFacingError';
 import { openSupplierBooking } from '../../lib/supplierPortalNavigation';
 import { partnerInboxHref, readPartnerInboxBookingId } from '../../lib/partner-inbox-route';
 import BookingMessageThread from '../../components/BookingMessageThread';
-import { bookingPaymentWasCollected } from '../../lib/payment-states';
 import {
   isHumanBookingMessageSender,
   partnerInboxListsBooking,
@@ -36,6 +35,10 @@ import {
   PARTNER_INBOX_MESSAGE_FETCH_CAP,
   partnerInboxNextFetchCap,
 } from '../../lib/partner-inbox-cap';
+import {
+  partnerInboxBookingIsCollectedOrHold,
+  partnerInboxLastMessageIsUnread,
+} from '../../lib/partner-inbox-unread';
 import { formatStayNightHuman } from '../../lib/stay-calendar';
 import { formatBookingDateDisplay } from '../../lib/booking-flow';
 import {
@@ -270,13 +273,7 @@ export default function SupplierInbox() {
       if (deepLinkId && focusedRows[0]?.id === deepLinkId) {
         setFocusedBooking(focusedRows[0]);
       }
-      const collected = rows.filter(
-        (b) =>
-          bookingPaymentWasCollected(b.payment_status) ||
-          (String(b.payment_status ?? '').toLowerCase() === 'authorized' &&
-            (String(b.approval_status ?? 'pending').toLowerCase() === 'pending' ||
-              !b.approval_status))
-      );
+      const collected = rows.filter(partnerInboxBookingIsCollectedOrHold);
       setTitles(Object.fromEntries(listings.map((l) => [l.id, l.title])));
       setListingsById(Object.fromEntries(listings.map((l) => [l.id, l])));
       let openIds = new Set<string>();
@@ -531,7 +528,7 @@ export default function SupplierInbox() {
   const isUnreadThread = useCallback(
     (b: BookingRow) => {
       const last = lastByBooking[b.id];
-      return Boolean(last && last.sender_role === 'traveler' && !last.read_by_supplier_at);
+      return partnerInboxLastMessageIsUnread(last);
     },
     [lastByBooking]
   );

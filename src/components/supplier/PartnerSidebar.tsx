@@ -16,6 +16,7 @@ import {
 } from '../../lib/partnerNav';
 import { BRAND_LOGO_SRC } from '../../lib/brandAssets';
 import { prefetchPartnerSection } from '../../lib/partner-section-prefetch';
+import PartnerInboxUnreadBadge from './PartnerInboxUnreadBadge';
 
 type PartnerSidebarProps = {
   primary: PartnerSidebarEntry[];
@@ -34,6 +35,8 @@ type PartnerSidebarProps = {
   setupNotice?: string | null;
   collapsed?: boolean;
   onToggleCollapsed?: () => void;
+  /** Unread Inbox conversations. Hidden when zero. */
+  unreadInboxCount?: number;
 };
 
 function NavButton({
@@ -44,6 +47,7 @@ function NavButton({
   nested,
   disabled,
   badge,
+  countBadge = 0,
 }: {
   item: Pick<PartnerNavItem, 'label' | 'icon'> & { id: string };
   active: boolean;
@@ -52,7 +56,12 @@ function NavButton({
   nested?: boolean;
   disabled?: boolean;
   badge?: string;
+  countBadge?: number;
 }) {
+  const unreadLabel =
+    countBadge > 0
+      ? `${item.label}, ${countBadge} unread conversation${countBadge === 1 ? '' : 's'}`
+      : item.label;
   return (
     <button
       type="button"
@@ -66,12 +75,13 @@ function NavButton({
       disabled={disabled}
       aria-current={active ? 'page' : undefined}
       aria-disabled={disabled || undefined}
+      aria-label={countBadge > 0 ? unreadLabel : undefined}
       title={
         collapsed
-          ? item.label
+          ? unreadLabel
           : disabled && badge
             ? `${item.label} · ${badge}`
-            : item.label
+            : unreadLabel
       }
       className={[
         'partner-nav-item lux-flat group relative flex w-full items-center text-left',
@@ -97,7 +107,10 @@ function NavButton({
         aria-hidden
       />
       {collapsed ? (
-        <span className="sr-only">{item.label}</span>
+        <>
+          <span className="sr-only">{unreadLabel}</span>
+          <PartnerInboxUnreadBadge count={countBadge} compact />
+        </>
       ) : (
         <>
           <span className="partner-nav-item__label">{item.label}</span>
@@ -106,6 +119,7 @@ function NavButton({
               {badge}
             </span>
           ) : null}
+          <PartnerInboxUnreadBadge count={countBadge} />
         </>
       )}
     </button>
@@ -174,6 +188,7 @@ export default function PartnerSidebar({
   setupNotice,
   collapsed,
   onToggleCollapsed,
+  unreadInboxCount = 0,
 }: PartnerSidebarProps) {
   // onCreate / canCreate remain on the props type for SupplierLayout compatibility;
   // Create listing is offered from Listings and Home instead of the sidebar.
@@ -271,6 +286,7 @@ export default function PartnerSidebar({
                   item={entry}
                   active={activeSection === entry.id}
                   collapsed={collapsed}
+                  countBadge={entry.id === 'inbox' ? unreadInboxCount : 0}
                   onClick={() => onNavigate(entry.id)}
                 />
               </div>

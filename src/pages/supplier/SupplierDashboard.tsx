@@ -62,6 +62,7 @@ import { addCalendarDaysYmd } from '../../lib/booking-lifecycle-calendar';
 import { wallHourInTimeZone } from '../../lib/tour-departure-cutoff';
 import { formatBookingDateDisplay } from '../../lib/booking-flow';
 import { PARTNER_INBOX_MESSAGE_FETCH_CAP } from '../../lib/partner-inbox-cap';
+import { partnerInboxLastMessageIsUnread } from '../../lib/partner-inbox-unread';
 import { parseListingExtras, materializedBookingOptions } from '../../types/listingExtras';
 import {
   displayFulfillmentFromPurchase,
@@ -340,7 +341,7 @@ export default function SupplierDashboard() {
     if (gen !== dashboardLoadGenRef.current) return;
     const unreadFlags = paidForMsgs.map((b) => {
       const last = latestByBooking.get(b.id);
-      return Boolean(last && last.sender_role === 'traveler' && !last.read_by_supplier_at);
+      return partnerInboxLastMessageIsUnread(last);
     });
     if (messagesLoadFailed) {
       noteFailure('messages');

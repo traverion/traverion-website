@@ -16,6 +16,7 @@ import {
 } from '../lib/booking-confirmation-copy';
 import { queryRowsOrThrow } from '../lib/query-rows-or-throw';
 import { createInflightCache } from '../lib/inflight-dedupe';
+import { notifyPartnerInboxUnreadChanged } from '../lib/partner-inbox-unread';
 import {
   softNotifyFromEdgePayload,
   softNotifyFromSupplierInvoke,
@@ -261,7 +262,10 @@ export async function postBookingMessage(bookingId: string, body: string): Promi
     p_body: body,
   });
   const result = parseRpc(data, error?.message, BOOKING_MESSAGE_SUBMIT_ERROR);
-  if (result.ok) invalidateLatestBookingMessageCache(bookingId);
+  if (result.ok) {
+    invalidateLatestBookingMessageCache(bookingId);
+    notifyPartnerInboxUnreadChanged();
+  }
   return result;
 }
 
@@ -275,7 +279,10 @@ export async function markBookingMessagesRead(
     p_booking_id: bookingId,
   });
   const result = parseRpc(data, error?.message, 'Could not mark messages as read.');
-  if (result.ok) invalidateLatestBookingMessageCache(bookingId);
+  if (result.ok) {
+    invalidateLatestBookingMessageCache(bookingId);
+    notifyPartnerInboxUnreadChanged();
+  }
   return result;
 }
 
