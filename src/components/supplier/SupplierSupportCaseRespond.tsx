@@ -2,9 +2,8 @@ import { useCallback, useEffect, useState } from 'react';
 import {
   fetchSupplierOpenSupportCases,
   respondBookingSupportCase,
-  supportCaseReasonLabel,
   supportCaseStatusLabel,
-  type BookingSupportCaseRow,
+  type SupplierInvolvedSupportCase,
 } from '../../data/supabase-support-cases';
 import { userFacingError } from '../../lib/userFacingError';
 import NoticeCallout from '../NoticeCallout';
@@ -14,7 +13,7 @@ type Props = {
 };
 
 export default function SupplierSupportCaseRespond({ supplierId }: Props) {
-  const [cases, setCases] = useState<BookingSupportCaseRow[]>([]);
+  const [cases, setCases] = useState<SupplierInvolvedSupportCase[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [drafts, setDrafts] = useState<Record<string, string>>({});
   const [busyId, setBusyId] = useState<string | null>(null);
@@ -41,9 +40,9 @@ export default function SupplierSupportCaseRespond({ supplierId }: Props) {
 
   return (
     <section className="mb-6 rounded-xl border border-amber-200/70 bg-amber-50/40 p-4">
-      <h2 className="text-base font-semibold text-ink">Customer support cases</h2>
+      <h2 className="text-base font-semibold text-ink">Traverion Support requests</h2>
       <p className="mt-1 text-sm text-ink-muted">
-        Respond with facts and evidence notes. You cannot delete customer case history.
+        Respond with facts for Traverion Support. Traveler statements stay confidential.
       </p>
       {error ? <p className="mt-2 text-sm text-rose-700">{error}</p> : null}
       <ul className="mt-3 space-y-3">
@@ -51,9 +50,12 @@ export default function SupplierSupportCaseRespond({ supplierId }: Props) {
           <li key={c.id} className="rounded-lg border border-black/[0.06] bg-white p-3">
             <p className="font-mono text-xs font-semibold text-finland">{c.public_reference}</p>
             <p className="mt-1 text-sm font-semibold">
-              {supportCaseReasonLabel(c.reason_code)} · {supportCaseStatusLabel(c.status)}
+              {supportCaseStatusLabel(c.status)}
+              {c.booking_reference ? ` · ${c.booking_reference}` : ''}
             </p>
-            <p className="mt-2 whitespace-pre-wrap text-sm text-ink">{c.description}</p>
+            <p className="mt-2 whitespace-pre-wrap text-sm text-ink">
+              {c.supplier_request_message || 'Traverion Support asked for your response on this booking.'}
+            </p>
             {c.supplier_response ? (
               <NoticeCallout title="Your response on file" tone="info">
                 {c.supplier_response}

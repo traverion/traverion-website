@@ -242,6 +242,7 @@ type Body = {
     | 'hide_review'
     | 'support_cases_list'
     | 'support_case_resolve'
+    | 'support_case_action'
     | 'commercial_terms_get'
     | 'commercial_terms_set'
     | 'traveler_checkout_get'
@@ -364,6 +365,8 @@ type Body = {
   supportReleaseHold?: boolean;
   supportSupplierWarning?: boolean;
   supportPartialAmountMinor?: number | null;
+  supportCaseAction?: string;
+  supportCaseNote?: string;
 };
 
 function isAdminUser(user: { app_metadata?: Record<string, unknown> } | null): boolean {
@@ -1248,14 +1251,50 @@ serve(async (req) => {
     const { data: rows, error } = await admin
       .from('booking_support_cases')
       .select(
-        'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, status, priority, reported_at, response_due_at, escalated_at, supplier_response, resolution_code, financial_hold_id, currency, amount_paid, customer_email'
+        'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_request_message, supplier_involvement_requested_at, traveler_info_request_message, resolution_code, financial_hold_id, currency, amount_paid, customer_email'
       )
-      .in('status', ['submitted', 'under_review', 'waiting_operator', 'escalated'])
+      .in('status', ['submitted', 'awaiting_review', 'under_review', 'waiting_traveler', 'waiting_operator', 'escalated'])
       .order('priority', { ascending: true })
       .order('reported_at', { ascending: false })
       .limit(100);
     if (error) return json({ error: error.message }, 500);
     return json({ items: rows ?? [] });
+  }
+
+  if (body.action === 'support_case_action') {
+    const caseId = typeof body.supportCaseId === 'string' ? body.supportCaseId.trim() : '';
+    const action = typeof body.supportCaseAction === 'string' ? body.supportCaseAction.trim() : '';
+    const note = typeof body.supportCaseNote === 'string' ? body.supportCaseNote.trim() : '';
+    if (!caseId) return json({ error: 'supportCaseId required' }, 400);
+    if (!action) return json({ error: 'supportCaseAction required' }, 400);
+    const { data, error } = await admin.rpc('admin_booking_support_case_action', {
+      p_case_id: caseId,
+      p_action: action,
+      p_note: note,
+      p_actor_id: adminUserId,
+    });
+    if (error) return json({ error: error.message }, 500);
+    const result = data as { ok?: boolean; error?: string; status?: string } | null;
+    if (!result?.ok) return json({ error: result?.error ?? 'Could not update case' }, 400);
+    if (action === 'request_supplier_response' || action === 'request_traveler_info') {
+      try {
+        await fetch(`${url}/functions/v1/notify-booking-support-case`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${serviceKey}`,
+            apikey: serviceKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({
+            kind: action === 'request_supplier_response' ? 'supplier_request' : 'traveler_info',
+            caseId,
+          }),
+        });
+      } catch {
+        // Case action already committed. Email retry uses the same idempotency keys.
+      }
+    }
+    return json(result);
   }
 
   if (body.action === 'support_case_resolve') {

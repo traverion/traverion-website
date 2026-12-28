@@ -140,8 +140,8 @@ export default function BookingSupportCasePanel({
 
       {successRef ? (
         <NoticeCallout title="Support case submitted" tone="success">
-          Reference <span className="font-mono font-semibold">{successRef}</span>. We will keep you
-          updated in My bookings.
+          Reference <span className="font-mono font-semibold">{successRef}</span>. Traverion Support
+          is reviewing your case. You don’t need to take any further action at this stage.
         </NoticeCallout>
       ) : null}
 
@@ -163,8 +163,8 @@ export default function BookingSupportCasePanel({
       {openForm ? (
         <div className="space-y-3 border-t border-black/[0.05] pt-3">
           <p className="text-sm text-ink-muted">
-            Tell us what went wrong. Traverion Support reviews every case. For no-shows we aim to
-            resolve within 48 hours after your report.
+            Tell us what went wrong. Traverion Support reviews every case privately. You do not need
+            to contact the operator about this report.
           </p>
           <label className="block text-sm font-semibold text-ink">
             Reason

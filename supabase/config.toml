@@ -14,6 +14,9 @@ verify_jwt = false
 [functions.notify-contact-inquiry]
 verify_jwt = false
 
+[functions.notify-booking-support-case]
+verify_jwt = false
+
 [functions.submit-partner-support]
 # Validate JWT inside the function (same pattern as checkout / contact notify).
 verify_jwt = false

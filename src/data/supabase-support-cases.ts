@@ -42,9 +42,12 @@ export type BookingSupportCaseRow = {
 export function supportCaseStatusLabel(status: string): string {
   switch (String(status ?? '').trim().toLowerCase()) {
     case 'submitted':
-      return 'Case submitted';
+    case 'awaiting_review':
+      return 'Awaiting review';
     case 'under_review':
-      return 'Under review';
+      return 'Investigation in progress';
+    case 'waiting_traveler':
+      return 'Waiting for your information';
     case 'waiting_operator':
       return 'Waiting for operator response';
     case 'escalated':
@@ -104,41 +107,14 @@ export async function openBookingSupportCase(params: {
   const id = typeof parsed.id === 'string' ? parsed.id : undefined;
   const publicReference =
     typeof parsed.public_reference === 'string' ? parsed.public_reference : undefined;
-  // Soft notify supplier — case already committed.
+  // Traveler confirmation + admin notice only. Never notify the supplier here.
   if (id && !parsed.already) {
     try {
-      const { data: booking } = await supabase
-        .from('bookings')
-        .select('listing_id, guests, guest_name, booking_date, booking_number')
-        .eq('id', params.bookingId)
-        .maybeSingle();
-      if (booking?.listing_id) {
-        const { fetchListingSupplierMetaForParty } = await import('./supabase-listings');
-        const { resolveSupplierId } = await import('./supabase-supplier-team');
-        const { notifySupplierEvent } = await import('./supabase-supplier-messaging');
-        const { supplierPortalPublicBaseUrl } = await import('../lib/partnerHost');
-        const meta = await fetchListingSupplierMetaForParty(booking.listing_id);
-        const supplierId = meta?.supplier_id ? await resolveSupplierId(meta.supplier_id) : null;
-        if (supplierId) {
-          await notifySupplierEvent({
-            supplierId,
-            eventType: 'booking_detail_changed',
-            listingId: booking.listing_id,
-            listingTitle: meta?.title ?? undefined,
-            bookingId: params.bookingId,
-            bookingDate: booking.booking_date ?? undefined,
-            guests: booking.guests ?? undefined,
-            guestName: booking.guest_name ?? undefined,
-            bookingNumber:
-              typeof booking.booking_number === 'number' ? booking.booking_number : undefined,
-            changeSummary: `Customer opened support case ${publicReference ?? id} (${params.reasonCode}). Please respond in Bookings.`,
-            idempotencyKey: `supplier:support_case_opened:${id}`,
-            portalBaseUrl: supplierPortalPublicBaseUrl(),
-          });
-        }
-      }
+      await supabase.functions.invoke('notify-booking-support-case', {
+        body: { kind: 'opened', caseId: id },
+      });
     } catch {
-      // Soft notify only.
+      // Case is already committed. Email retry uses the same idempotency keys.
     }
   }
   return {
@@ -168,7 +144,7 @@ export async function fetchSupportCasesForBookings(
   const { data, error } = await supabase
     .from('booking_support_cases')
     .select(
-      'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_responded_at, resolution_code, resolution_note, resolved_at, financial_hold_id, currency, amount_paid, created_at'
+      'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_responded_at, resolution_code, resolution_note, resolved_at, created_at'
     )
     .in('booking_id', bookingIds)
     .order('created_at', { ascending: false });
@@ -182,19 +158,27 @@ export async function fetchSupportCasesForBookings(
   return out;
 }
 
+export type SupplierInvolvedSupportCase = {
+  id: string;
+  public_reference: string;
+  booking_id: string;
+  listing_id: string;
+  status: string;
+  reported_at: string;
+  supplier_request_message?: string | null;
+  supplier_response?: string | null;
+  supplier_responded_at?: string | null;
+  booking_reference?: string | null;
+  booking_date?: string | null;
+};
+
 export async function fetchSupplierOpenSupportCases(
-  supplierId: string
-): Promise<BookingSupportCaseRow[]> {
-  if (!supabase || !supplierId) return [];
-  const { data, error } = await supabase
-    .from('booking_support_cases')
-    .select(
-      'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_responded_at, resolution_code, resolution_note, resolved_at, financial_hold_id, currency, amount_paid, created_at'
-    )
-    .eq('supplier_id', supplierId)
-    .in('status', ['submitted', 'under_review', 'waiting_operator', 'escalated'])
-    .order('reported_at', { ascending: false })
-    .limit(50);
+  _supplierId: string
+): Promise<SupplierInvolvedSupportCase[]> {
+  if (!supabase) return [];
+  const { data, error } = await supabase.rpc('list_supplier_involved_support_cases');
   if (error) throw new Error(error.message);
-  return (data ?? []) as BookingSupportCaseRow[];
+  const row = data && typeof data === 'object' ? (data as { ok?: boolean; items?: unknown }) : null;
+  if (!row || row.ok === false) throw new Error('Could not load support cases.');
+  return Array.isArray(row.items) ? (row.items as SupplierInvolvedSupportCase[]) : [];
 }
