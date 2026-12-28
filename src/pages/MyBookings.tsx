@@ -10,7 +10,16 @@ import TravelerReviewComposeDialog, {
 import EmptyState from '../components/EmptyState';
 import ErrorState from '../components/ErrorState';
 import { USER_ERROR, userFacingError } from '../lib/userFacingError';
-import { travelerLoginHref } from '../lib/travelerAuthLinks';
+import {
+  peekTravelerBookingReturn,
+  readTravelerBookingReturnFromSearch,
+  rememberTravelerBookingReturn,
+  takeTravelerBookingReturn,
+  travelerBookingReturnHref,
+  travelerLoginHrefForBookingReturn,
+} from '../lib/traveler-booking-return';
+import { useTravelerBookingUnread } from '../hooks/useTravelerBookingUnread';
+import TravelerUnreadBadge from '../components/TravelerUnreadBadge';
 import { useDialogFocus } from '../hooks/useDialogFocus';
 import { SkeletonListItem, SkeletonConsumerPage } from '../components/ui/Skeleton';
 import { useAuth } from '../contexts/AuthContext';
@@ -198,6 +207,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   const [openTripId, setOpenTripId] = useState<string | null>(null);
   const [tripDetailTab, setTripDetailTab] = useState<'overview' | 'details' | 'messages'>('overview');
   const [focusMessageId, setFocusMessageId] = useState<string | null>(null);
+  const [messageScrollBookingId, setMessageScrollBookingId] = useState<string | null>(null);
   const [reviewedListingIds, setReviewedListingIds] = useState<Set<string>>(new Set());
   const [myReviewsByListing, setMyReviewsByListing] = useState<
     Record<
@@ -212,6 +222,11 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   const [copiedTripRefId, setCopiedTripRefId] = useState<string | null>(null);
   const loadGenRef = useRef(0);
   const tripsUserIdRef = useRef<string | null>(null);
+  const bookingIds = useMemo(() => bookings.map((row) => row.id), [bookings]);
+  const { unreadByBooking, clearBookingUnread } = useTravelerBookingUnread(
+    bookingIds,
+    Boolean(user?.id && isSupabaseConfigured)
+  );
 
   const getSelfCancelStartHm = useCallback((b: BookingRow): string => {
     const isStay = bookingIsStayNight(b);
@@ -558,12 +573,13 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const read = () => {
-      const params = new URLSearchParams(window.location.search);
-      const id = params.get('booking')?.trim() || null;
+      const fromUrl = readTravelerBookingReturnFromSearch(window.location.search);
+      const id = fromUrl?.bookingId ?? null;
       setOpenTripId(id);
-      if (id && params.get('tab') === 'messages') {
+      if (fromUrl?.tab === 'messages') {
         setTripDetailTab('messages');
         setFocusMessageId(id);
+        setMessageScrollBookingId(id);
       } else if (id) {
         setTripDetailTab('overview');
       }
@@ -575,30 +591,59 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const id = new URLSearchParams(window.location.search).get('booking')?.trim();
-    if (id) {
-      try {
-        sessionStorage.setItem('traverion_return_booking', id);
-      } catch {
-        /* ignore */
-      }
-    }
+    const fromUrl = readTravelerBookingReturnFromSearch(window.location.search);
+    if (fromUrl) rememberTravelerBookingReturn(fromUrl);
   }, []);
 
   useEffect(() => {
-    if (!user?.id || openTripId) return;
-    try {
-      const stored = sessionStorage.getItem('traverion_return_booking')?.trim();
-      if (!stored) return;
-      setOpenTripId(stored);
-      const url = new URL(window.location.href);
-      url.searchParams.set('booking', stored);
-      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
-      sessionStorage.removeItem('traverion_return_booking');
-    } catch {
-      /* ignore */
+    if (!user?.id) return;
+    const fromUrl = typeof window === 'undefined' ? null : readTravelerBookingReturnFromSearch(window.location.search);
+    const stored = peekTravelerBookingReturn();
+    const next = fromUrl ?? stored;
+    if (!next) return;
+    setOpenTripId(next.bookingId);
+    if (next.tab === 'messages') {
+      setTripDetailTab('messages');
+      setFocusMessageId(next.bookingId);
+      setMessageScrollBookingId(next.bookingId);
     }
-  }, [user?.id, openTripId]);
+    if (typeof window !== 'undefined') {
+      const href = travelerBookingReturnHref(next);
+      const current = `${window.location.pathname}${window.location.search}`;
+      if (current !== href) window.history.replaceState({}, '', href);
+    }
+    takeTravelerBookingReturn();
+  }, [user?.id]);
+
+  useEffect(() => {
+    if (!messageScrollBookingId || loading) return;
+    if (openTripId !== messageScrollBookingId || tripDetailTab !== 'messages') return;
+    if (!bookings.some((row) => row.id === messageScrollBookingId)) return;
+    let cancelled = false;
+    let attempts = 0;
+    const scrollToLatest = () => {
+      if (cancelled) return;
+      const panel = document.getElementById(`trip-panel-${messageScrollBookingId}`);
+      const log = panel?.querySelector('.tv-chat__log, ul.overflow-y-auto');
+      const latest = log?.querySelector('.tv-chat__item:last-of-type, .tv-msg-row:last-of-type');
+      if (log instanceof HTMLElement) log.scrollTop = log.scrollHeight;
+      const target = latest instanceof HTMLElement ? latest : panel;
+      if (target) {
+        target.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+        if (latest || attempts >= 8) {
+          setMessageScrollBookingId(null);
+          return;
+        }
+      }
+      attempts += 1;
+      window.setTimeout(scrollToLatest, 120);
+    };
+    const timer = window.setTimeout(scrollToLatest, 40);
+    return () => {
+      cancelled = true;
+      window.clearTimeout(timer);
+    };
+  }, [messageScrollBookingId, loading, openTripId, tripDetailTab, bookings]);
 
   useEffect(() => {
     if (!openTripId || bookings.length === 0) return;
@@ -610,7 +655,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
   }, [openTripId, bookings]);
 
   useEffect(() => {
-    if (loading || !openTripId) return;
+    if (!user?.id || loading || !openTripId) return;
     if (bookings.some((b) => b.id === openTripId)) return;
     // Phase 1369/1379: foreign or stale ?booking= must not stick after account switch or a failed load.
     setOpenTripId(null);
@@ -619,7 +664,7 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
     if (!url.searchParams.get('booking')) return;
     url.searchParams.delete('booking');
     window.history.replaceState({}, '', `${url.pathname}${url.search}${url.hash}`);
-  }, [bookings, loading, openTripId]);
+  }, [bookings, loading, openTripId, user?.id]);
 
   /** Webhook may lag a few seconds behind the redirect — refresh once more after payment. */
   useEffect(() => {
@@ -765,15 +810,10 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                 <button
                   type="button"
                   onClick={() => {
-                    const bookingId = new URLSearchParams(window.location.search).get('booking')?.trim();
-                    if (bookingId) {
-                      try {
-                        sessionStorage.setItem('traverion_return_booking', bookingId);
-                      } catch {
-                        /* ignore */
-                      }
-                    }
-                    window.history.pushState({}, '', travelerLoginHref('bookings'));
+                    const destination =
+                      readTravelerBookingReturnFromSearch(window.location.search) ?? peekTravelerBookingReturn();
+                    if (destination) rememberTravelerBookingReturn(destination);
+                    window.history.pushState({}, '', travelerLoginHrefForBookingReturn(destination));
                     onNavigate('auth');
                   }}
                   className="tv-btn-primary"
@@ -1317,6 +1357,14 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       <div className="tv-trip-card__lead min-w-0">
                         <h3 className="tv-trip-card__title" title={tripTitle}>
                           {tripTitle}
+                          {(unreadByBooking[b.id] ?? 0) > 0 ? (
+                            <span className="ml-2 inline-flex align-middle">
+                              <TravelerUnreadBadge count={unreadByBooking[b.id] ?? 0} />
+                              <span className="sr-only">
+                                {unreadByBooking[b.id]} unread message{unreadByBooking[b.id] === 1 ? '' : 's'}
+                              </span>
+                            </span>
+                          ) : null}
                         </h3>
                         <p className="tv-trip-card__when">
                           {dateLine}
@@ -1497,7 +1545,17 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                             : 'text-ink-muted hover:bg-black/[0.04]'
                         }`}
                       >
-                        {label}
+                        <span className="inline-flex items-center gap-1.5">
+                          {label}
+                          {id === 'messages' && (unreadByBooking[b.id] ?? 0) > 0 ? (
+                            <>
+                              <TravelerUnreadBadge count={unreadByBooking[b.id] ?? 0} />
+                              <span className="sr-only">
+                                {unreadByBooking[b.id]} unread message{unreadByBooking[b.id] === 1 ? '' : 's'}
+                              </span>
+                            </>
+                          ) : null}
+                        </span>
                       </button>
                     ))}
                   </div>
@@ -2325,6 +2383,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       bookingNumber={typeof b.booking_number === 'number' ? b.booking_number : undefined}
                       bookingDate={b.booking_date}
                       autoFocus={focusMessageId === b.id}
+                      scrollToLatest={messageScrollBookingId === b.id || focusMessageId === b.id}
+                      onMarkedRead={() => clearBookingUnread(b.id)}
                     />
                     );
                   })()}

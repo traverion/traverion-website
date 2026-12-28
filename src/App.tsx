@@ -36,6 +36,11 @@ import {
   resolveTourListingIdFromSearch,
 } from './lib/tour-listing-query';
 import {
+  peekTravelerBookingReturn,
+  readTravelerBookingReturnFromSearch,
+  travelerLoginHrefForBookingReturn,
+} from './lib/traveler-booking-return';
+import {
   buildPublicListingDeepLinkHref,
   resolvePublicListingDeepLinkTarget,
 } from './lib/public-listing-deep-link';
@@ -703,9 +708,15 @@ function App() {
       return;
     }
     if (page === 'auth') {
-      const next = `/log-in?next=${encodeURIComponent(
-        currentPage === 'auth' ? 'home' : currentPage === 'packages' ? 'packages' : currentPage
-      )}`;
+      const nextPage =
+        currentPage === 'auth' ? 'home' : currentPage === 'packages' ? 'packages' : currentPage;
+      const bookingReturn =
+        nextPage === 'bookings'
+          ? readTravelerBookingReturnFromSearch(window.location.search) ?? peekTravelerBookingReturn()
+          : null;
+      const next = bookingReturn
+        ? travelerLoginHrefForBookingReturn(bookingReturn)
+        : `/log-in?next=${encodeURIComponent(nextPage)}`;
       const cur = `${window.location.pathname}${window.location.search}`;
       if (cur !== next) {
         window.history.pushState({}, '', next);

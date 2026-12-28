@@ -5,6 +5,12 @@ import { BRAND_LOGO_SRC } from '../lib/brandAssets';
 import { subscribePasswordRecovery } from '../lib/passwordRecoveryFlow';
 import { TRAVELER_RESET_PASSWORD_PATH } from '../lib/partnerPortalPaths';
 import { sanitizeTravelerAuthNext } from '../lib/travelerAuthLinks';
+import {
+  peekTravelerBookingReturn,
+  readTravelerBookingReturnFromSearch,
+  rememberTravelerBookingReturn,
+  travelerBookingReturnHref,
+} from '../lib/traveler-booking-return';
 import { HERO_IMG } from '../lib/heroImages';
 import SkipLink from '../components/SkipLink';
 import { navigateBackOrFallback } from '../lib/appRouting';
@@ -48,6 +54,13 @@ export default function AuthPage({ onNavigate }: AuthPageProps) {
   const [tab, setTab] = useState<TravelerAuthTab>(initialTab);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const nextPage = useMemo(() => sanitizeTravelerAuthNext(next), [next]);
+  const bookingReturn =
+    nextPage === 'bookings'
+      ? (typeof window === 'undefined'
+          ? peekTravelerBookingReturn()
+          : readTravelerBookingReturnFromSearch(window.location.search) ?? peekTravelerBookingReturn())
+      : null;
+  const bookingReturnHref = bookingReturn ? travelerBookingReturnHref(bookingReturn) : null;
 
   useEffect(() => {
     if (!supabase) return;
@@ -77,9 +90,17 @@ export default function AuthPage({ onNavigate }: AuthPageProps) {
   }, [loading, user, nextPage, onNavigate]);
 
   useEffect(() => {
+    const current = new URLSearchParams(window.location.search);
+    const fromUrl = readTravelerBookingReturnFromSearch(window.location.search);
+    if (fromUrl) rememberTravelerBookingReturn(fromUrl);
+    const destination = fromUrl ?? peekTravelerBookingReturn();
     const params = new URLSearchParams();
     params.set('next', nextPage);
-    if (new URLSearchParams(window.location.search).get('via') === 'link') params.set('via', 'link');
+    if (destination) {
+      params.set('booking', destination.bookingId);
+      if (destination.tab === 'messages') params.set('tab', 'messages');
+    }
+    if (current.get('via') === 'link') params.set('via', 'link');
     const path = tab === 'signup' ? '/sign-up' : '/log-in';
     window.history.replaceState({}, '', `${path}?${params.toString()}`);
   }, [tab, nextPage]);
@@ -138,6 +159,7 @@ export default function AuthPage({ onNavigate }: AuthPageProps) {
                 tab={tab}
                 onTabChange={setTab}
                 afterConfirmNext={nextPage}
+                returnHref={bookingReturnHref}
                 destinationHint={destinationHint(nextPage)}
                 bannerError={bannerError}
                 showPartnerLink

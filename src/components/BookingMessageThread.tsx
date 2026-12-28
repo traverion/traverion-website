@@ -37,6 +37,8 @@ type Props = {
   onMessageSent?: () => void;
   /** Focus the composer after the thread loads. */
   autoFocus?: boolean;
+  /** Scroll the latest message into view after the thread loads. */
+  scrollToLatest?: boolean;
   /** Supplier Inbox fills the conversation column. Traveler Trips keeps the stacked thread. */
   layout?: 'stack' | 'panel';
 };
@@ -115,6 +117,7 @@ export default function BookingMessageThread({
   onMarkedRead,
   onMessageSent,
   autoFocus = false,
+  scrollToLatest = false,
   layout = 'stack',
 }: Props) {
   const [rows, setRows] = useState<BookingMessageRow[]>([]);
@@ -169,7 +172,7 @@ export default function BookingMessageThread({
     const hasUnreadInbound = list.some((m) =>
       viewerRoleRef.current === 'supplier'
         ? m.sender_role === 'traveler' && !m.read_by_supplier_at
-        : m.sender_role !== 'traveler' && m.sender_role !== 'system' && !m.read_by_traveler_at
+        : (m.sender_role === 'supplier' || m.sender_role === 'system') && !m.read_by_traveler_at
     );
     if (!hasUnreadInbound && silent) {
       return;
@@ -213,15 +216,19 @@ export default function BookingMessageThread({
   useEffect(() => {
     const el = logRef.current;
     if (!el || loading) return;
-    if (stickToBottomRef.current) {
+    if (stickToBottomRef.current || scrollToLatest) {
       el.scrollTop = el.scrollHeight;
+      if (scrollToLatest) {
+        const latest = el.lastElementChild;
+        if (latest instanceof HTMLElement) latest.scrollIntoView({ block: 'nearest', behavior: 'smooth' });
+      }
       return;
     }
     if (layout === 'panel') {
       const saved = panelScrollByBooking.get(bookingId);
       if (typeof saved === 'number') el.scrollTop = saved;
     }
-  }, [rows, loading, layout, bookingId]);
+  }, [rows, loading, layout, bookingId, scrollToLatest]);
 
   useEffect(() => {
     if (!autoFocus || loading || !canCompose) return;
