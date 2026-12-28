@@ -126,8 +126,22 @@ export default function PartnerUnifiedInlineAvailabilityEdit({
   const focusedDep = useMemo(() => {
     if (family !== 'tour' || tourDeps.length === 0) return null;
     const hm = normalizeStartTimeHm(event?.timeHm) || (event?.timeHm ?? '').slice(0, 5);
+    const optionId = (event?.optionId ?? '').trim();
+    const scheduleId = (event?.scheduleId ?? '').trim();
+    if (hm && scheduleId) {
+      const match = tourDeps.find((d) => d.startTimeHm === hm && d.scheduleId === scheduleId);
+      if (match) return match;
+    }
+    if (hm && optionId) {
+      const match = tourDeps.find((d) => d.startTimeHm === hm && d.optionId === optionId);
+      if (match) return match;
+    }
     if (hm) {
       const match = tourDeps.find((d) => d.startTimeHm === hm);
+      if (match) return match;
+    }
+    if (optionId) {
+      const match = tourDeps.find((d) => d.optionId === optionId);
       if (match) return match;
     }
     if (event?.optionLabel) {

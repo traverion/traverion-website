@@ -154,6 +154,22 @@ describe('partner-unified-calendar-visibility', () => {
     });
     expect(closed.every((e) => e.departureStatus === 'closed')).toBe(true);
 
+    const slotClosedListing = tourListing();
+    slotClosedListing.listingExtras = {
+      ...slotClosedListing.listingExtras,
+      slotOverrides: [{ date: '2026-10-10', startTimeHm: '09:00', capacity: 0 }],
+    };
+    const slotClosed = buildPartnerUnifiedTourDepartureEvents({
+      listings: [slotClosedListing],
+      bookings: [],
+      dayCaps: new Map(),
+      fromYmd: '2026-10-10',
+      toYmd: '2026-10-10',
+      nowMs: Date.parse('2026-10-01T12:00:00+03:00'),
+    });
+    expect(slotClosed.find((e) => e.timeHm === '09:00')?.departureStatus).toBe('closed');
+    expect(slotClosed.find((e) => e.timeHm === '20:00')?.departureStatus).not.toBe('closed');
+
     const full = buildPartnerUnifiedTourDepartureEvents({
       listings: [tourListing()],
       bookings: [

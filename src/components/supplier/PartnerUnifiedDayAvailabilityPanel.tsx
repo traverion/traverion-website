@@ -363,7 +363,9 @@ export default function PartnerUnifiedDayAvailabilityPanel({
                             {d.startTimeHm} · {d.optionName}
                           </strong>
                           <span>
-                            {d.occupying}/{d.capacity} booked · {d.remaining} left
+                            {d.capacity < 1
+                              ? 'Closed to new bookings'
+                              : `${d.occupying}/${d.capacity} booked · ${d.remaining} left`}
                           </span>
                         </div>
                         <div className="partner-unified-day__dep-fields">

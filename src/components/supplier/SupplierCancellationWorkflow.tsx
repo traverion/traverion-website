@@ -100,6 +100,7 @@ function selectionSummary(count: number, guests: number): string {
 
 export default function SupplierCancellationWorkflow({
   pool,
+  poolComplete = true,
   initialSelectedIds,
   canSubmit,
   onClose,
@@ -107,6 +108,7 @@ export default function SupplierCancellationWorkflow({
   onReleaseUnpaid,
 }: {
   pool: readonly CancellationCandidate[];
+  poolComplete?: boolean;
   initialSelectedIds: readonly string[];
   canSubmit: boolean;
   onClose: () => void;
@@ -185,7 +187,7 @@ export default function SupplierCancellationWorkflow({
   const selectionTotals = cancellationTotals(selectedRows, reasonCode);
   const reasonTotals = cancellationTotals(reviewRows.length ? reviewRows : selectedRows, reasonCode);
   const feeEach = supplierCancellationFeeEur(reasonCode);
-  const closeFullDepartures = cancellationShouldCloseAvailability({
+  const closeFullDepartures = poolComplete && cancellationShouldCloseAvailability({
     pool,
     selectedIds: (reviewRows.length ? reviewRows : selectedRows).map((row) => row.id),
     scope: closeScope,

@@ -147,7 +147,7 @@ function tourCutoffCardLabel(params: {
   startTimeHm: string;
 }): string | null {
   const hours = Math.max(0, Math.floor(params.cutoffHours));
-  if (params.status === 'closed') return 'Day blocked';
+  if (params.status === 'closed') return 'Closed';
   if (params.status === 'cutoff') {
     const closedAt = subtractHoursFromHm(params.startTimeHm, hours);
     if (closedAt) return `Closed at ${closedAt}`;
@@ -182,6 +182,8 @@ function workspaceDepartureToEvent(
     category: 'tour',
     listingId: d.listingId,
     listingTitle: d.listingTitle,
+    optionId: d.optionId,
+    scheduleId: d.scheduleId,
     optionLabel: d.optionName,
     guestName: null,
     reference: null,

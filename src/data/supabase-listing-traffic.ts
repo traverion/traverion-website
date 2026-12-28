@@ -40,7 +40,7 @@ export async function fetchListingTrafficCounts(input: {
   }
   let query = supabase
     .from('listing_traffic_events')
-    .select('listing_id, event_type')
+    .select('listing_id, event_type, session_key')
     .in('listing_id', input.listingIds);
   if (input.from) query = query.gte('created_at', `${input.from}T00:00:00.000Z`);
   if (input.to) query = query.lte('created_at', `${input.to}T23:59:59.999Z`);
@@ -52,12 +52,20 @@ export async function fetchListingTrafficCounts(input: {
     throw new Error(error.message);
   }
   const map = new Map<string, ListingTrafficCounts>();
+  const seen = new Map<string, Set<string>>();
   for (const id of input.listingIds) {
     map.set(id, { listingId: id, impressions: 0, views: 0, bookStarts: 0, bookCompletes: 0 });
+    seen.set(id, new Set());
   }
   for (const row of data ?? []) {
     const id = String((row as { listing_id: string }).listing_id);
     const type = String((row as { event_type: string }).event_type);
+    const session = String((row as { session_key?: string | null }).session_key ?? '').trim();
+    const key = `${type}:${session || `event:${seen.get(id)?.size ?? 0}`}`;
+    const bucket = seen.get(id) ?? new Set<string>();
+    if (bucket.has(key)) continue;
+    bucket.add(key);
+    seen.set(id, bucket);
     const cur = map.get(id) ?? {
       listingId: id,
       impressions: 0,

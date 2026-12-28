@@ -31,6 +31,8 @@ import { openSupplierBooking } from '../../lib/supplierPortalNavigation';
 import type { BookingRow } from '../../data/supabase-bookings';
 import type { TourPackage } from '../../types/tour';
 import PartnerUnifiedInlineAvailabilityEdit from './PartnerUnifiedInlineAvailabilityEdit';
+import PartnerUnifiedAgendaTourDepartureDetails from './PartnerUnifiedAgendaTourDepartureDetails';
+import { partnerUnifiedConfirmedBookingsForTourDeparture } from '../../lib/partner-unified-departure-bookings';
 
 /** Compact edit panel — mid of the 320–380px brief. */
 const PREFERRED_WIDTH = 340;
@@ -244,6 +246,15 @@ export default function PartnerUnifiedEventEditPopover({
         onListingsChange={onListingsChange}
         onSaved={onSaved}
       />
+      {event.kind === 'tour_departure' &&
+      partnerUnifiedConfirmedBookingsForTourDeparture(bookings, event).length > 0 ? (
+        <PartnerUnifiedAgendaTourDepartureDetails
+          event={event}
+          listing={listing}
+          bookings={bookings}
+          supplierId={userId}
+        />
+      ) : null}
     </>
   );
 

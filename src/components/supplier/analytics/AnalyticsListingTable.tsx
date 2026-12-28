@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { BarChart3 } from 'lucide-react';
 import { SupplierEmptyState } from '../supplierUi';
 import type { AnalyticsListingRow } from '../../../lib/partner-analytics';
-import { formatMoney } from '../../../lib/money';
+import { formatIncomeMoney } from '../../../lib/money';
 
 type SortKey = 'title' | 'bookings' | 'guests' | 'gross' | 'commission' | 'net' | 'share';
 
@@ -122,12 +122,12 @@ export default function AnalyticsListingTable({
                 <td className="max-w-[16rem] truncate px-3 py-2.5 font-semibold text-[#18181b]">{row.title}</td>
                 <td className="px-3 py-2.5 text-[#52525b]">{row.productType}</td>
                 {mode === 'sales' ? (
-                  <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(row.gross, row.currency)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{formatIncomeMoney(row.gross, row.currency)}</td>
                 ) : null}
                 {mode === 'sales' ? (
-                  <td className="px-3 py-2.5 text-right tabular-nums">{formatMoney(row.commission, row.currency)}</td>
+                  <td className="px-3 py-2.5 text-right tabular-nums">{formatIncomeMoney(row.commission, row.currency)}</td>
                 ) : null}
-                <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{formatMoney(row.net, row.currency)}</td>
+                <td className="px-3 py-2.5 text-right font-semibold tabular-nums">{formatIncomeMoney(row.net, row.currency)}</td>
                 <td className="px-3 py-2.5 text-right tabular-nums">{row.bookings}</td>
                 {mode !== 'sales' ? (
                   <td className="px-3 py-2.5 text-right tabular-nums">{row.guests}</td>
@@ -159,7 +159,7 @@ export default function AnalyticsListingTable({
                   {row.productType} · {row.bookings} bookings · {row.guests} guests
                 </span>
               </span>
-              <span className="shrink-0 text-[13px] font-bold tabular-nums">{formatMoney(row.net, row.currency)}</span>
+              <span className="shrink-0 text-[13px] font-bold tabular-nums">{formatIncomeMoney(row.net, row.currency)}</span>
             </button>
           </li>
         ))}

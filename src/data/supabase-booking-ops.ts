@@ -393,10 +393,17 @@ export async function requestSupplierCancellationBatch(params: {
     ...sixArg,
     p_close_full_departures: closeFullDepartures,
   });
-  let closeApplied = closeFullDepartures;
   if (error && cancellationRpcMissingCloseArg(error.message)) {
+    if (closeFullDepartures) {
+      return {
+        ok: false,
+        error:
+          'This environment cannot close the departure. Entire-departure cancellation was not submitted.',
+        results: [],
+        closeApplied: false,
+      };
+    }
     ({ data, error } = await supabase.rpc('request_supplier_cancellation_batch', sixArg));
-    closeApplied = false;
   }
   if (error) {
     return {
@@ -423,11 +430,27 @@ export async function requestSupplierCancellationBatch(params: {
   const closed = rpc.closed && typeof rpc.closed === 'object'
     ? rpc.closed as Record<string, unknown>
     : {};
+  const closeApplied = closeFullDepartures && rpc.close_full_departures !== false;
+  if (closeFullDepartures && !closeApplied) {
+    return {
+      ok: false,
+      error:
+        'Entire-departure cancellation did not close the departure. Check Calendar before selling again.',
+      partial: classified.partial || classified.results.some((row) => row.ok),
+      results: classified.results,
+      closeApplied: false,
+      closed: {
+        tourSlots: Array.isArray(closed.tour_slots) ? closed.tour_slots.length : 0,
+        stayNights: Array.isArray(closed.stay_nights) ? closed.stay_nights.length : 0,
+        rentalBlocks: Array.isArray(closed.rental_blocks) ? closed.rental_blocks.length : 0,
+      },
+    };
+  }
   return {
     ok: true,
     partial: classified.partial,
     results: classified.results,
-    closeApplied: closeApplied && rpc.close_full_departures !== false,
+    closeApplied,
     closed: {
       tourSlots: Array.isArray(closed.tour_slots) ? closed.tour_slots.length : 0,
       stayNights: Array.isArray(closed.stay_nights) ? closed.stay_nights.length : 0,

@@ -81,7 +81,12 @@ describe('supplier cancellation batch', () => {
     expect(closeSql).toContain('Old clients that omit p_close_full_departures keep working');
     expect(client).toContain('p_close_full_departures');
     expect(client).toContain('cancellationRpcMissingCloseArg');
+    expect(client).toContain('Entire-departure cancellation was not submitted');
+    expect(client).not.toContain('closeApplied = false');
     expect(page).toContain('closeFullDepartures');
+    expect(page).toContain('fetchAllSupplierBookingDeskRows');
+    expect(page).toContain('poolComplete: rows.length > 0');
+    expect(page).toContain('Entire-departure cancellation did not close the departure');
     expect(screen).toContain('Cancel selected bookings');
     expect(screen).toContain('Cancel entire departure');
     expect(screen).toContain('closeFullDepartures,');

@@ -6,7 +6,9 @@
  * Mission 05.5 adds schedule/availability overlays (see partner-unified-calendar-visibility).
  */
 
-import { bookingOccupiesInventory } from './booking-hold';
+import { bookingOccupiesInventory, inventoryStartTimeHmFromBooking } from './booking-hold';
+import { isPurchaseSnapshot } from './purchase-snapshot';
+import { normalizeStartTimeHm } from './listing-slot-overrides';
 import {
   addCalendarDaysYmd,
   lifecycleReminderAnchorYmd,
@@ -46,6 +48,9 @@ export type PartnerUnifiedCalendarBooking = PartnerScheduleBooking & {
   booking_number?: number | null;
   payment_status?: string | null;
   purchase_snapshot?: unknown;
+  guest_breakdown?: { kind?: string; label?: string; quantity?: number }[] | null;
+  special_requests?: string | null;
+  hold_expires_at?: string | null;
 };
 
 export type PartnerUnifiedCalendarEventKind =
@@ -66,6 +71,8 @@ export type PartnerUnifiedCalendarEvent = {
   category: PartnerBookingDeskFamily;
   listingId: string;
   listingTitle: string;
+  optionId?: string | null;
+  scheduleId?: string | null;
   optionLabel: string | null;
   guestName: string | null;
   reference: string | null;
@@ -514,8 +521,9 @@ export function filterPartnerUnifiedCalendarEvents(
     if (filters.category !== 'all' && e.category !== filters.category) return false;
     if (listingId && e.listingId !== listingId) return false;
     if (optionKey) {
+      const optionId = (e.optionId ?? '').trim();
       const label = (e.optionLabel ?? '').trim();
-      if (label !== optionKey) return false;
+      if (optionId !== optionKey && label !== optionKey) return false;
     }
     return true;
   });
@@ -934,4 +942,72 @@ export function partnerUnifiedWeeksCoveringRange(
     cursor.setUTCDate(cursor.getUTCDate() + 1);
   }
   return cells;
+}
+
+export function partnerUnifiedFindTourDepartureEvent(
+  events: PartnerUnifiedCalendarEvent[],
+  focus: {
+    listingId?: string | null;
+    ymd?: string | null;
+    optionKey?: string | null;
+    scheduleId?: string | null;
+    timeHm?: string | null;
+  }
+): PartnerUnifiedCalendarEvent | null {
+  const listingId = (focus.listingId ?? '').trim();
+  const ymd = (focus.ymd ?? '').trim();
+  const optionKey = (focus.optionKey ?? '').trim();
+  const scheduleId = (focus.scheduleId ?? '').trim();
+  const timeHm = normalizeStartTimeHm(focus.timeHm);
+  const matches = events.filter((event) => {
+    if (event.kind !== 'tour_departure') return false;
+    if (listingId && event.listingId !== listingId) return false;
+    if (ymd && event.ymd !== ymd) return false;
+    if (timeHm && normalizeStartTimeHm(event.timeHm) !== timeHm) return false;
+    if (scheduleId && (event.scheduleId ?? '').trim() && (event.scheduleId ?? '').trim() !== scheduleId) {
+      return false;
+    }
+    if (optionKey) {
+      const optionId = (event.optionId ?? '').trim();
+      const label = (event.optionLabel ?? '').trim();
+      if (optionId !== optionKey && label !== optionKey) return false;
+    }
+    return true;
+  });
+  return matches[0] ?? null;
+}
+
+export function partnerUnifiedBookingMatchesTourDeparture(
+  booking: PartnerUnifiedCalendarBooking,
+  event: Pick<
+    PartnerUnifiedCalendarEvent,
+    'listingId' | 'ymd' | 'timeHm' | 'optionId' | 'optionLabel' | 'scheduleId'
+  >,
+  nowMs: number = Date.now()
+): boolean {
+  if (booking.listing_id !== event.listingId) return false;
+  if (String(booking.booking_date ?? '').slice(0, 10) !== event.ymd) return false;
+  if (!bookingOccupiesInventory(booking, nowMs)) return false;
+  const snap = isPurchaseSnapshot(booking.purchase_snapshot) ? booking.purchase_snapshot : null;
+  const bookingOptionId = String(snap?.optionId || booking.booking_option_id || '').trim();
+  const eventOptionId = (event.optionId ?? '').trim();
+  if (eventOptionId && bookingOptionId && bookingOptionId !== eventOptionId) return false;
+  const bookingScheduleId = String(snap?.scheduleId || '').trim();
+  const eventScheduleId = (event.scheduleId ?? '').trim();
+  if (eventScheduleId && bookingScheduleId && bookingScheduleId !== eventScheduleId) return false;
+  const eventTime = normalizeStartTimeHm(event.timeHm);
+  const bookingTime = inventoryStartTimeHmFromBooking(booking);
+  if (eventTime && bookingTime && bookingTime !== eventTime) return false;
+  return true;
+}
+
+export function partnerUnifiedBookingsForTourDeparture<B extends PartnerUnifiedCalendarBooking>(
+  bookings: B[],
+  event: Pick<
+    PartnerUnifiedCalendarEvent,
+    'listingId' | 'ymd' | 'timeHm' | 'optionId' | 'optionLabel' | 'scheduleId'
+  >,
+  nowMs: number = Date.now()
+): B[] {
+  return bookings.filter((booking) => partnerUnifiedBookingMatchesTourDeparture(booking, event, nowMs));
 }

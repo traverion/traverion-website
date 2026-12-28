@@ -2,15 +2,18 @@ import { describe, expect, it } from 'vitest';
 import {
   aggregateListingRows,
   aggregateMoneyByCurrency,
+  averagePartySize,
   bookingLeadTimeDays,
   buildEarningsSeries,
   chartBucketForDay,
   chooseChartGrain,
+  funnelStepRate,
   leadTimeBucketDays,
   moneyForBooking,
   percentChange,
   previousAnalyticsRange,
   resolveAnalyticsDateRange,
+  summarizeAnalyticsDaily,
 } from './partner-analytics';
 
 describe('partner-analytics', () => {
@@ -212,5 +215,53 @@ describe('partner-analytics', () => {
       listingsById: { a: { id: 'a', title: 'Tour A', family: 'tour' } },
     });
     expect(rows[0].gross - rows[0].commission).toBeCloseTo(rows[0].net);
+  });
+
+  it('keeps party size and funnel rates consistent with paid bookings', () => {
+    expect(averagePartySize(1, 1)).toBe(1);
+    expect(averagePartySize(0, 0)).toBeNull();
+    expect(funnelStepRate(8, 85)).toBeCloseTo(8 / 85);
+    expect(funnelStepRate(1, 8)).toBeCloseTo(0.125);
+    expect(funnelStepRate(197, 11)).toBeNull();
+  });
+
+  it('fills zero-activity days across the selected 30-day range', () => {
+    const summary = summarizeAnalyticsDaily({
+      rows: [
+        {
+          service_day: '2026-12-29',
+          created_day: '2026-12-28',
+          listing_id: 'listing-a',
+          currency: 'EUR',
+          booking_currency: 'EUR',
+          bucket: 'collected',
+          booking_count: 1,
+          guest_count: 1,
+          gross_minor: 50,
+          commission_minor: 7,
+          supplier_minor: 43,
+          legacy_gross: 0,
+          cancel_count: 0,
+          supplier_cancel_count: 0,
+        },
+      ],
+      listingsById: { 'listing-a': { id: 'listing-a', title: 'Royal Nordic', family: 'tour' } },
+      basis: 'booking',
+      productType: 'all',
+      listingId: null,
+      rangeKey: '30d',
+      from: '2026-11-29',
+      to: '2026-12-28',
+    });
+    expect(summary.collectedCount).toBe(1);
+    expect(summary.money[0]?.guests).toBe(1);
+    expect(summary.money[0]?.gross).toBeCloseTo(0.5);
+    expect(summary.money[0]?.commission).toBeCloseTo(0.07);
+    expect(summary.money[0]?.net).toBeCloseTo(0.43);
+    expect(summary.series).toHaveLength(30);
+    expect(summary.series[0]?.key).toBe('2026-11-29');
+    expect(summary.series[29]?.key).toBe('2026-12-28');
+    expect(summary.series.find((point) => point.key === '2026-12-28')?.bookings).toBe(1);
+    expect(summary.series.find((point) => point.key === '2026-12-27')?.bookings).toBe(0);
   });
 });

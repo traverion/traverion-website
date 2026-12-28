@@ -556,6 +556,37 @@ export function percentChange(current: number, previous: number): number | null 
   return ((current - previous) / Math.abs(previous)) * 100;
 }
 
+/** Average guests per paid booking. Null when there are no paid bookings. */
+export function averagePartySize(guests: number, bookings: number): number | null {
+  if (!Number.isFinite(guests) || !Number.isFinite(bookings) || bookings <= 0) return null;
+  return guests / bookings;
+}
+
+/**
+ * Conversion from the previous funnel step.
+ * Returns null when the prior step is empty or the next step is not a subset of it.
+ */
+export function funnelStepRate(current: number, previous: number): number | null {
+  if (!Number.isFinite(current) || !Number.isFinite(previous) || previous <= 0) return null;
+  if (current < 0 || current > previous) return null;
+  return current / previous;
+}
+
+export function completedCollectedFromDaily(
+  rows: PartnerAnalyticsDailyRow[],
+  now = new Date()
+): number {
+  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  let count = 0;
+  for (const row of rows) {
+    if (row.bucket !== 'collected') continue;
+    const service = String(row.service_day ?? '').slice(0, 10);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(service) || service > today) continue;
+    count += Number(row.booking_count) || 0;
+  }
+  return count;
+}
+
 export function leadTimeBucketDays(days: number | null): LeadTimeBucket {
   if (days == null || !Number.isFinite(days) || days < 0) return 'unknown';
   if (days < 1) return 'same_day';
@@ -835,7 +866,14 @@ export function summarizeAnalyticsDaily(input: {
 
   const buckets = new Map<string, AnalyticsSeriesPoint>();
   const days = [...dayCounts.keys()].sort();
-  const span = days.length > 1 ? daysBetweenInclusive(days[0], days[days.length - 1]) : 1;
+  const boundFrom = input.from ?? days[0] ?? null;
+  const boundTo = input.to ?? days[days.length - 1] ?? null;
+  const span =
+    boundFrom && boundTo
+      ? daysBetweenInclusive(boundFrom, boundTo)
+      : days.length > 1
+        ? daysBetweenInclusive(days[0], days[days.length - 1])
+        : 1;
   const grain = chooseChartGrain(span, input.rangeKey ?? 'all');
   if (primary) {
     for (const row of scoped) {
@@ -850,6 +888,32 @@ export function summarizeAnalyticsDaily(input: {
       point.bookings += Number(row.booking_count) || 0;
       buckets.set(key, point);
     }
+    if (
+      buckets.size > 0 &&
+      boundFrom &&
+      boundTo &&
+      /^\d{4}-\d{2}-\d{2}$/.test(boundFrom) &&
+      /^\d{4}-\d{2}-\d{2}$/.test(boundTo)
+    ) {
+      const startMeta = chartBucketForDay(boundFrom, grain);
+      const endMeta = chartBucketForDay(boundTo, grain);
+      const cursor = new Date(
+        `${startMeta.key.length === 4 ? `${startMeta.key}-01-01` : startMeta.key.length === 7 ? `${startMeta.key}-01` : startMeta.key}T12:00:00`
+      );
+      const end = new Date(
+        `${endMeta.key.length === 4 ? `${endMeta.key}-01-01` : endMeta.key.length === 7 ? `${endMeta.key}-01` : endMeta.key}T12:00:00`
+      );
+      let guard = 0;
+      while (cursor.getTime() <= end.getTime() && guard < 800) {
+        const day = ymdLocal(cursor);
+        const { key, label } = chartBucketForDay(day, grain);
+        if (!buckets.has(key)) {
+          buckets.set(key, { key, label, gross: 0, commission: 0, net: 0, bookings: 0 });
+        }
+        advanceBucketCursor(cursor, grain);
+        guard += 1;
+      }
+    }
   }
   let busiest: { day: string; count: number } | null = null;
   for (const [day, count] of dayCounts) {
@@ -858,7 +922,10 @@ export function summarizeAnalyticsDaily(input: {
   const cancelledOnly = scoped
     .filter((row) => row.bucket !== 'collected')
     .reduce((sum, row) => sum + (Number(row.booking_count) || 0), 0);
-  const denom = collectedCount + cancelledOnly + scoped
+  const primaryCollected = primary
+    ? money.find((row) => row.currency === primary)?.bookings ?? 0
+    : collectedCount;
+  const denom = primaryCollected + cancelledOnly + scoped
     .filter((row) => row.bucket === 'collected')
     .reduce((sum, row) => sum + (Number(row.cancel_count) || 0), 0);
   return {

@@ -525,7 +525,9 @@ export default function SupplierBookings({
   const [cancelFlow, setCancelFlow] = useState<{
     pool: CancellationCandidate[];
     initialIds: string[];
+    poolComplete: boolean;
   } | null>(null);
+  const [cancelOpening, setCancelOpening] = useState(false);
   const [openCancels, setOpenCancels] = useState<Record<string, CancellationRequestRow>>({});
 
   const loadGenRef = useRef(0);
@@ -1104,13 +1106,46 @@ export default function SupplierBookings({
     });
   }, [listingMeta]);
 
-  const openCancellationWorkflow = useCallback((rows: BookingRow[], initialIds: string[]) => {
-    if (!canEditBookings) return;
-    setCancelFlow({
-      pool: rows.map(cancellationCandidateFor),
-      initialIds,
-    });
-  }, [canEditBookings, cancellationCandidateFor]);
+  const openCancellationWorkflow = useCallback(async (initialIds: string[], fallbackRows: BookingRow[] = []) => {
+    if (!canEditBookings || !user?.id || cancelOpening) return;
+    setCancelOpening(true);
+    try {
+      const listings = await fetchMyListings(user.id);
+      const rentalListingIds: string[] = [];
+      const stayListingIds: string[] = [];
+      for (const listing of listings) {
+        const family = inventoryFamilyFromListing(listing);
+        if (family === 'rental') rentalListingIds.push(listing.id);
+        if (family === 'stay') stayListingIds.push(listing.id);
+      }
+      const rows = (await fetchAllSupplierBookingDeskRows(user.id, {
+        family: inventoryFamily,
+        rentalListingIds,
+        stayListingIds,
+        ops: 'all',
+        travel: 'all',
+        today: localYmd(new Date()),
+      })).filter(partnerBookingIsLiveTrip);
+      const poolRows = rows.length ? rows : fallbackRows;
+      setCancelFlow({
+        pool: poolRows.map(cancellationCandidateFor),
+        initialIds,
+        poolComplete: rows.length > 0,
+      });
+    } catch (openError) {
+      if (fallbackRows.length) {
+        setCancelFlow({
+          pool: fallbackRows.map(cancellationCandidateFor),
+          initialIds,
+          poolComplete: false,
+        });
+      } else {
+        setError(userFacingError(openError, 'Could not load bookings to cancel.'));
+      }
+    } finally {
+      setCancelOpening(false);
+    }
+  }, [canEditBookings, cancelOpening, cancellationCandidateFor, inventoryFamily, user?.id]);
 
   const confirmPaidCancellation = useCallback(async (input: {
     bookings: CancellationCandidate[];
@@ -1202,7 +1237,7 @@ export default function SupplierBookings({
     if (rows.some((row) => row.ok)) await load();
     const inventoryNote = rows.some((row) => row.ok)
       ? closeFullDepartures && batch.closeApplied === false
-        ? 'Bookings were cancelled. The departure stayed open because this environment still uses the previous cancellation function. Close it in Calendar if you want to stop new sales.'
+        ? 'Entire-departure cancellation did not close the departure. Check Calendar before selling again.'
         : cancellationClosedInventoryNote({
             closeFullDepartures,
             closed: batch.closed,
@@ -1516,6 +1551,16 @@ export default function SupplierBookings({
                 ? 'Export filtered bookings'
                 : 'Export all bookings'}
             </button>
+            {canEditBookings ? (
+              <button
+                type="button"
+                className="tv-btn-secondary"
+                disabled={cancelOpening}
+                onClick={() => void openCancellationWorkflow([])}
+              >
+                {cancelOpening ? 'Loading bookings…' : 'Cancel bookings'}
+              </button>
+            ) : null}
           </div>
           ) : undefined
         }
@@ -2419,7 +2464,7 @@ export default function SupplierBookings({
                 }}
                 onMessageGuest={() => openBookingInbox(booking.id)}
                 onConfirm={() => void handleStatusChange(booking, 'confirmed')}
-                onRequestCancel={() => openCancellationWorkflow([booking], [booking.id])}
+                onRequestCancel={() => void openCancellationWorkflow([booking.id], [booking])}
                 onOpenFinancialStatement={() =>
                   navigateSupplierUrl(`${PARTNER_APP_BASE}/money?tab=documents`)
                 }
@@ -2687,7 +2732,7 @@ export default function SupplierBookings({
                 }}
                 onMessageCustomer={() => openBookingInbox(booking.id)}
                 onConfirm={() => void handleStatusChange(booking, 'confirmed')}
-                onRequestCancel={() => openCancellationWorkflow([booking], [booking.id])}
+                onRequestCancel={() => void openCancellationWorkflow([booking.id], [booking])}
                 onOpenFinancialStatement={() =>
                   navigateSupplierUrl(`${PARTNER_APP_BASE}/money?tab=documents`)
                 }
@@ -2948,7 +2993,7 @@ export default function SupplierBookings({
                 }}
                 onMessageGuest={() => openBookingInbox(booking.id)}
                 onConfirm={() => void handleStatusChange(booking, 'confirmed')}
-                onRequestCancel={() => openCancellationWorkflow([booking], [booking.id])}
+                onRequestCancel={() => void openCancellationWorkflow([booking.id], [booking])}
                 onOpenFinancialStatement={() =>
                   navigateSupplierUrl(`${PARTNER_APP_BASE}/money?tab=documents`)
                 }
@@ -2984,6 +3029,7 @@ export default function SupplierBookings({
       {cancelFlow ? (
         <SupplierCancellationWorkflow
           pool={cancelFlow.pool}
+          poolComplete={cancelFlow.poolComplete}
           initialSelectedIds={cancelFlow.initialIds}
           canSubmit={canEditBookings}
           onClose={() => {

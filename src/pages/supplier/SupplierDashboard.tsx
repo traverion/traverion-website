@@ -10,6 +10,7 @@ import SupplierVerificationCard from '../../components/supplier/SupplierVerifica
 import { supabase } from '../../lib/supabase';
 import { useSupplierAuth } from '../../contexts/SupplierAuthContext';
 import { fetchMyListings } from '../../data/supabase-listings';
+import { fetchAvailabilityForListings } from '../../data/supabase-availability';
 import { fetchBookingsForSupplier, type BookingRow } from '../../data/supabase-bookings';
 import { fetchSupplierCommercialSnapshots } from '../../data/supabase-earnings';
 import { fromMinorUnits } from '../../lib/commercial-money';
@@ -34,10 +35,14 @@ import {
   partnerHomeBookingCountsAsReceived,
   partnerHomeBookingReceivedOnDay,
 } from '../../lib/partner-home-received';
+import { partnerHomeDepartureCapacity } from '../../lib/partner-home-capacity';
 import {
-  partnerHomeRemainingCapacity,
-  partnerHomeRemainingCapacityLabel,
-} from '../../lib/partner-home-capacity';
+  groupPartnerHomeScheduleEvents,
+  partnerHomeBookingCountLabel,
+  partnerHomeParticipantBreakdown,
+  partnerHomeParticipantLabel,
+} from '../../lib/partner-home-schedule-groups';
+import PartnerHomeScheduleGroupRow from '../../components/supplier/PartnerHomeScheduleGroupRow';
 import { rentalBookingSimpleStatusLabel } from '../../lib/rental-booking-status';
 import { bookingPaymentWasCollected, isCollectedBooking, isRefundDueBooking } from '../../lib/payment-states';
 import type { TourPackage } from '../../types/tour';
@@ -205,6 +210,8 @@ export default function SupplierDashboard() {
   const [draftListingsCount, setDraftListingsCount] = useState<number | null>(null);
   const [listingTitlesById, setListingTitlesById] = useState<Record<string, string>>({});
   const [listingsById, setListingsById] = useState<Record<string, TourPackage>>({});
+  const [dayCapacityByListingDate, setDayCapacityByListingDate] = useState<Record<string, number>>({});
+  const [expandedScheduleGroup, setExpandedScheduleGroup] = useState<string | null>(null);
   const [openCancels, setOpenCancels] = useState<
     Awaited<ReturnType<typeof fetchCancellationRequestsForBookings>>
   >([]);
@@ -232,6 +239,7 @@ export default function SupplierDashboard() {
       setDraftListingsCount(0);
       setListingTitlesById({});
       setListingsById({});
+      setDayCapacityByListingDate({});
       setSupplierBookings([]);
       setOpenCancels([]);
       profileUpdatedAtRef.current = '';
@@ -283,6 +291,22 @@ export default function SupplierDashboard() {
       setDraftListingsCount(listings.filter((t) => t.status === 'draft').length);
       setListingTitlesById(Object.fromEntries(listings.map((t) => [t.id, t.title])));
       setListingsById(Object.fromEntries(listings.map((t) => [t.id, t])));
+      try {
+        const grouped = await fetchAvailabilityForListings(
+          listings.map((t) => t.id),
+          { fromDate: windowFrom, toDate: windowTo }
+        );
+        if (gen !== dashboardLoadGenRef.current) return;
+        const nextCaps: Record<string, number> = {};
+        for (const [listingId, rows] of grouped) {
+          for (const row of rows) {
+            nextCaps[`${listingId}|${String(row.available_date).slice(0, 10)}`] = Number(row.capacity);
+          }
+        }
+        setDayCapacityByListingDate(nextCaps);
+      } catch {
+        // Keep prior day caps — a failed availability read must not invent remaining seats.
+      }
     } else {
       // Phase 1306: keep prior listing maps — failure ≠ zero live listings.
       noteFailure('listings');
@@ -377,6 +401,7 @@ export default function SupplierDashboard() {
       setDraftListingsCount(null);
       setListingTitlesById({});
       setListingsById({});
+      setDayCapacityByListingDate({});
       setSupplierBookings([]);
       setOpenCancels([]);
       profileUpdatedAtRef.current = '';
@@ -674,6 +699,10 @@ export default function SupplierDashboard() {
       : scheduleTab === 'tomorrow'
         ? tomorrowScheduleEvents
         : weekScheduleEvents;
+  const scheduleGroups = useMemo(
+    () => groupPartnerHomeScheduleEvents(scheduleEvents),
+    [scheduleEvents]
+  );
 
   return (
     <div className={`${SUPPLIER_PAGE_CLASS} partner-home motion-safe:animate-fade-in`}>
@@ -708,6 +737,8 @@ export default function SupplierDashboard() {
           </button>
         </div>
       </header>
+
+      {isSupabase && user && <SupplierPortalNoticePanel userId={user.id} />}
 
       {dashboardError && (
         <ErrorState
@@ -863,8 +894,8 @@ export default function SupplierDashboard() {
         <SectionHead
           title="Upcoming schedule"
           meta={
-            !metricsLoading && !bookingsLoadFailed && scheduleEvents.length > 0
-              ? `${scheduleEvents.length} event${scheduleEvents.length === 1 ? '' : 's'}`
+            !metricsLoading && !bookingsLoadFailed && scheduleGroups.length > 0
+              ? `${scheduleGroups.length} departure${scheduleGroups.length === 1 ? '' : 's'}`
               : undefined
           }
           action={
@@ -875,7 +906,10 @@ export default function SupplierDashboard() {
                   role="tab"
                   aria-selected={scheduleTab === 'today'}
                   className="partner-home__tab lux-flat"
-                  onClick={() => setScheduleTab('today')}
+                  onClick={() => {
+                    setScheduleTab('today');
+                    setExpandedScheduleGroup(null);
+                  }}
                 >
                   Today
                 </button>
@@ -884,7 +918,10 @@ export default function SupplierDashboard() {
                   role="tab"
                   aria-selected={scheduleTab === 'tomorrow'}
                   className="partner-home__tab lux-flat"
-                  onClick={() => setScheduleTab('tomorrow')}
+                  onClick={() => {
+                    setScheduleTab('tomorrow');
+                    setExpandedScheduleGroup(null);
+                  }}
                 >
                   Tomorrow
                 </button>
@@ -893,7 +930,10 @@ export default function SupplierDashboard() {
                   role="tab"
                   aria-selected={scheduleTab === 'week'}
                   className="partner-home__tab lux-flat"
-                  onClick={() => setScheduleTab('week')}
+                  onClick={() => {
+                    setScheduleTab('week');
+                    setExpandedScheduleGroup(null);
+                  }}
                 >
                   Next 7 days
                 </button>
@@ -953,8 +993,9 @@ export default function SupplierDashboard() {
           />
         ) : (
           <ul className="partner-home__panel">
-            {scheduleEvents.map((ev) => {
-              const b = ev.booking;
+            {scheduleGroups.map((group) => {
+              const b = group.bookings[0];
+              if (!b) return null;
               const deskFamily = partnerBookingDeskFamily(b);
               const isRental = deskFamily === 'rental';
               const isStay = deskFamily === 'stay';
@@ -964,37 +1005,32 @@ export default function SupplierDashboard() {
               const dep = partnerOpsDepartureDisplay(b.purchase_snapshot, opsHm);
               const eventHm =
                 isRental
-                  ? ev.timeHm
+                  ? group.timeHm
                   : deskFamily === 'tour'
-                    ? dep.displayHm || null
+                    ? dep.displayHm || group.timeHm
                     : null;
               const pickupMissing =
-                deskFamily === 'tour' && pickupGaps.some((g) => g.id === b.id);
-              const kindLabel = partnerHomeScheduleEventKindLabel(ev.kind);
-              // Event label (Collection/Return · time) stays separate from lifecycle status.
-              // Event clock/date stays separate from lifecycle status in meta (e.g. Awaiting collection).
-              const timeLabel =
-                scheduleTab === 'week'
-                  ? formatBookingDateDisplay(ev.ymd)
-                  : isRental
-                    ? eventHm || kindLabel
-                    : isStay
-                      ? kindLabel
-                      : eventHm || '—';
-              const remainingLabel = partnerHomeRemainingCapacityLabel(
-                partnerHomeRemainingCapacity({
-                  booking: b,
-                  listing: listingsById[b.listing_id],
-                  bookings: supplierBookings,
-                })
-              );
+                deskFamily === 'tour' && group.bookings.some((row) => pickupGaps.some((g) => g.id === row.id));
+              const kindLabel = partnerHomeScheduleEventKindLabel(group.kind);
+              const timeLabel = isRental
+                ? eventHm || kindLabel
+                : isStay
+                  ? kindLabel
+                  : eventHm || '—';
+              const listing = listingsById[b.listing_id];
+              const dayCapacity = dayCapacityByListingDate[`${b.listing_id}|${group.ymd}`];
+              const capacity = partnerHomeDepartureCapacity({
+                booking: b,
+                listing,
+                bookings: supplierBookings,
+                dayCapacity: Number.isFinite(dayCapacity) ? dayCapacity : null,
+              });
               const fallbackTitle = bookingProductNoun(b);
               const liveOpt =
                 deskFamily === 'tour'
                   ? (() => {
                       const opts = materializedBookingOptions(
-                        parseListingExtras(listingsById[b.listing_id]?.listingExtras as unknown)
-                          .bookingOptions
+                        parseListingExtras(listing?.listingExtras as unknown).bookingOptions
                       );
                       return b.booking_option_id
                         ? opts.find((o) => o.id === b.booking_option_id) ?? null
@@ -1008,12 +1044,14 @@ export default function SupplierDashboard() {
               );
               const optionLabel = isRental
                 ? rentalSnap?.variantName?.trim() || ''
-                : displayOptionLabelFromPurchase(
-                    b.purchase_snapshot,
-                    liveOpt?.name?.trim() || ''
-                  );
+                : isStay && stay
+                  ? `${formatStayNightHuman(stay.checkIn)} → ${formatStayNightHuman(stay.checkOut)}`
+                  : displayOptionLabelFromPurchase(
+                      b.purchase_snapshot,
+                      liveOpt?.name?.trim() || ''
+                    );
+              const extras = parseListingExtras(listing?.listingExtras as unknown);
               // Phase 1742: Today Meet line honors Pickup planner overrides (Bookings parity).
-              const listing = listingsById[b.listing_id];
               const pickupCopy =
                 deskFamily === 'tour'
                   ? resolvePartnerPickupCopy({
@@ -1046,68 +1084,90 @@ export default function SupplierDashboard() {
                   : isRental
                     ? (rentalSnap?.pickupAddress ?? '').trim()
                     : '';
-              const customer = b.guest_name?.trim() || 'Guest';
-              const extras = parseListingExtras(
-                listingsById[b.listing_id]?.listingExtras as unknown
-              );
               const participantLabel = isRental
                 ? formatRentalQuantityLabel(
-                    rentalSnap?.quantity ?? b.guests ?? 1,
+                    group.bookings.reduce(
+                      (sum, row) =>
+                        sum + (parseRentalPurchaseSnapshot(row.purchase_snapshot)?.quantity ?? row.guests ?? 1),
+                      0
+                    ),
                     extras.rental?.category
                   )
-                : formatBookingParticipantsLabel(b);
-              const metaParts = [
-                customer,
-                participantLabel,
-                remainingLabel,
-                optionLabel || null,
-                scheduleTab === 'week' && eventHm ? eventHm : null,
-                isStay && stay
-                  ? `${formatStayNightHuman(stay.checkIn)} → ${formatStayNightHuman(stay.checkOut)}`
-                  : null,
-                scheduleTab === 'today' && meetingPoint && deskFamily === 'tour'
-                  ? meetingPoint
-                  : null,
-                dep.purchasedNote || null,
-              ].filter(Boolean);
+                : partnerHomeParticipantLabel(partnerHomeParticipantBreakdown(group.bookings));
+              const openBooking = (bookingId: string) =>
+                navigateSupplierUrl(
+                  partnerBookingDeskPath({
+                    bookingId,
+                    family: partnerBookingDeskFamily(
+                      group.bookings.find((row) => row.id === bookingId) ?? b
+                    ),
+                  })
+                );
+              const snap = isPurchaseSnapshot(b.purchase_snapshot) ? b.purchase_snapshot : null;
+              const optionId = String(snap?.optionId || b.booking_option_id || '').trim();
+              const scheduleId = String(snap?.scheduleId || '').trim();
               return (
-                <li key={ev.key}>
-                  <button
-                    type="button"
-                    onClick={() =>
-                      navigateSupplierUrl(
-                        partnerBookingDeskPath({
-                          bookingId: b.id,
-                          family: deskFamily,
+                <PartnerHomeScheduleGroupRow
+                  key={group.key}
+                  timeLabel={timeLabel}
+                  dateLabel={
+                    scheduleTab === 'week'
+                      ? new Date(`${group.ymd}T12:00:00Z`).toLocaleDateString('en-GB', {
+                          weekday: 'short',
+                          day: 'numeric',
+                          month: 'short',
+                          timeZone: 'UTC',
                         })
-                      )
+                      : null
+                  }
+                  kindLabel={kindLabel}
+                  title={title}
+                  optionLabel={optionLabel || null}
+                  meetLabel={
+                    scheduleTab === 'today' && meetingPoint && deskFamily === 'tour'
+                      ? meetingPoint
+                      : null
+                  }
+                  bookingCountLabel={partnerHomeBookingCountLabel(group.bookings.length)}
+                  participantLabel={participantLabel}
+                  capacity={capacity}
+                  pickupMissing={pickupMissing}
+                  expanded={deskFamily !== 'tour' && expandedScheduleGroup === group.key}
+                  guests={
+                    deskFamily === 'tour'
+                      ? undefined
+                      : group.bookings.map((row) => ({
+                          id: row.id,
+                          name: row.guest_name?.trim() || 'Guest',
+                          detail: isRental
+                            ? formatRentalQuantityLabel(
+                                parseRentalPurchaseSnapshot(row.purchase_snapshot)?.quantity ??
+                                  row.guests ??
+                                  1,
+                                extras.rental?.category
+                              )
+                            : formatBookingParticipantsLabel(row),
+                        }))
+                  }
+                  onOpen={() => {
+                    if (deskFamily === 'tour') {
+                      openSupplierCalendar(b.listing_id, {
+                        day: group.ymd,
+                        category: 'tour',
+                        option: optionId || optionLabel || undefined,
+                        schedule: scheduleId || undefined,
+                        time: eventHm || group.timeHm || undefined,
+                      });
+                      return;
                     }
-                    className="partner-home__sched-row lux-flat"
-                  >
-                    <span className="min-w-0">
-                      <span className="partner-home__sched-time">{timeLabel}</span>
-                      <span className="partner-home__sched-kind">{kindLabel}</span>
-                    </span>
-                    <span className="min-w-0">
-                      <span className="partner-home__sched-title" title={title}>
-                        {title}
-                      </span>
-                      <span className="partner-home__sched-meta" title={metaParts.join(' · ')}>
-                        {metaParts.join(' · ')}
-                      </span>
-                      {pickupMissing ? (
-                        <span className="partner-home__sched-flag">
-                          <span className="h-1.5 w-1.5 rounded-full bg-amber-500" aria-hidden />
-                          Pickup details missing
-                        </span>
-                      ) : null}
-                    </span>
-                    <ChevronRight
-                      className="mt-1 h-4 w-4 shrink-0 text-slate-300"
-                      aria-hidden
-                    />
-                  </button>
-                </li>
+                    if (group.bookings.length === 1) {
+                      openBooking(b.id);
+                      return;
+                    }
+                    setExpandedScheduleGroup((current) => (current === group.key ? null : group.key));
+                  }}
+                  onOpenGuest={openBooking}
+                />
               );
             })}
           </ul>
@@ -1379,7 +1439,6 @@ export default function SupplierDashboard() {
         </section>
       )}
 
-      {isSupabase && user && <SupplierPortalNoticePanel userId={user.id} />}
     </div>
   );
 }

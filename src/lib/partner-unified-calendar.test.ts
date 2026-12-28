@@ -24,6 +24,8 @@ import {
   partnerUnifiedEventIsUpcomingOrOngoing,
   partnerUnifiedEventIsBookableInventory,
   partnerUnifiedSmartDefaultFocusYmd,
+  partnerUnifiedFindTourDepartureEvent,
+  partnerUnifiedBookingsForTourDeparture,
   partnerUnifiedNormalizeRange,
   partnerUnifiedRollingRange,
   partnerUnifiedShiftRange,
@@ -708,5 +710,168 @@ describe('partnerUnifiedSmartDefaultFocusYmd', () => {
       '2026-11-14'
     );
     expect(days.map((day) => day.iso)).toEqual(['2026-11-10', '2026-11-14']);
+  });
+});
+
+describe('tour departure focus', () => {
+  const events: PartnerUnifiedCalendarEvent[] = [
+    {
+      key: 'dep:a',
+      ymd: '2026-12-29',
+      kind: 'tour_departure',
+      category: 'tour',
+      listingId: 'listing-1',
+      listingTitle: 'Northern Lights',
+      optionId: 'opt-1',
+      scheduleId: 'sch-1',
+      optionLabel: 'Small group',
+      guestName: null,
+      reference: null,
+      bookingId: null,
+      timeHm: '18:30',
+      quantityLabel: null,
+      metaLine: null,
+      activeTodayIso: '2026-12-28',
+    },
+    {
+      key: 'dep:b',
+      ymd: '2026-12-29',
+      kind: 'tour_departure',
+      category: 'tour',
+      listingId: 'listing-1',
+      listingTitle: 'Northern Lights',
+      optionId: 'opt-2',
+      scheduleId: 'sch-2',
+      optionLabel: 'Private',
+      guestName: null,
+      reference: null,
+      bookingId: null,
+      timeHm: '18:30',
+      quantityLabel: null,
+      metaLine: null,
+      activeTodayIso: '2026-12-28',
+    },
+    {
+      key: 'dep:c',
+      ymd: '2026-12-29',
+      kind: 'tour_departure',
+      category: 'tour',
+      listingId: 'listing-1',
+      listingTitle: 'Northern Lights',
+      optionId: 'opt-1',
+      scheduleId: 'sch-1',
+      optionLabel: 'Small group',
+      guestName: null,
+      reference: null,
+      bookingId: null,
+      timeHm: '21:00',
+      quantityLabel: null,
+      metaLine: null,
+      activeTodayIso: '2026-12-28',
+    },
+  ];
+
+  it('finds the departure by listing, date, option, schedule and time', () => {
+    expect(
+      partnerUnifiedFindTourDepartureEvent(events, {
+        listingId: 'listing-1',
+        ymd: '2026-12-29',
+        optionKey: 'opt-1',
+        scheduleId: 'sch-1',
+        timeHm: '18:30',
+      })?.key
+    ).toBe('dep:a');
+    expect(
+      partnerUnifiedFindTourDepartureEvent(events, {
+        listingId: 'listing-1',
+        ymd: '2026-12-29',
+        optionKey: 'Private',
+        timeHm: '18:30',
+      })?.key
+    ).toBe('dep:b');
+  });
+
+  it('keeps same-time departures on different schedules distinct', () => {
+    const sameTimeOtherSchedule: PartnerUnifiedCalendarEvent = {
+      ...events[0]!,
+      key: 'dep:d',
+      scheduleId: 'sch-other',
+    };
+    expect(
+      partnerUnifiedFindTourDepartureEvent([...events, sameTimeOtherSchedule], {
+        listingId: 'listing-1',
+        ymd: '2026-12-29',
+        optionKey: 'opt-1',
+        scheduleId: 'sch-other',
+        timeHm: '18:30',
+      })?.key
+    ).toBe('dep:d');
+  });
+
+  it('filters calendar events by option id or label', () => {
+    expect(
+      filterPartnerUnifiedCalendarEvents(events, {
+        category: 'tour',
+        listingId: 'listing-1',
+        optionKey: 'opt-2',
+        includePast: true,
+      }).map((event) => event.key)
+    ).toEqual(['dep:b']);
+  });
+
+  it('lists only occupying bookings for the focused departure', () => {
+    const rows = partnerUnifiedBookingsForTourDeparture(
+      [
+        {
+          id: 'b1',
+          listing_id: 'listing-1',
+          booking_date: '2026-12-29',
+          booking_option_id: 'opt-1',
+          start_time: '18:30',
+          guests: 2,
+          status: 'confirmed',
+          payment_status: 'paid',
+        },
+        {
+          id: 'b2',
+          listing_id: 'listing-1',
+          booking_date: '2026-12-29',
+          booking_option_id: 'opt-1',
+          start_time: '21:00',
+          guests: 1,
+          status: 'confirmed',
+          payment_status: 'paid',
+        },
+        {
+          id: 'b3',
+          listing_id: 'listing-1',
+          booking_date: '2026-12-29',
+          booking_option_id: 'opt-1',
+          start_time: '18:30',
+          guests: 4,
+          status: 'cancelled',
+          payment_status: 'paid',
+        },
+        {
+          id: 'b4',
+          listing_id: 'listing-1',
+          booking_date: '2026-12-29',
+          booking_option_id: 'opt-1',
+          start_time: '18:30',
+          guests: 2,
+          status: 'confirmed',
+          payment_status: 'paid',
+          purchase_snapshot: {
+            listingTitle: 'Northern Lights',
+            capturedAt: '2026-12-01T00:00:00Z',
+            optionId: 'opt-1',
+            scheduleId: 'sch-other',
+            startTimeHm: '18:30',
+          },
+        },
+      ],
+      events[0]!
+    );
+    expect(rows.map((row) => row.id)).toEqual(['b1']);
   });
 });

@@ -11,7 +11,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
-import { CalendarCheck, ChevronLeft, ChevronRight, ImageOff, ListFilter, Pencil } from 'lucide-react';
+import { CalendarCheck, ChevronDown, ChevronLeft, ChevronRight, ImageOff, ListFilter, Pencil } from 'lucide-react';
 import { useSupplierAuth } from '../../contexts/SupplierAuthContext';
 import { useSupplierRole } from '../../hooks/useSupplierRole';
 import { canManageBookings } from '../../lib/supplierTeamRoles';
@@ -45,6 +45,7 @@ import {
   partnerUnifiedApplyViewChange,
   partnerUnifiedDisplayRangeForView,
   partnerUnifiedEventKindLabel,
+  partnerUnifiedFindTourDepartureEvent,
   partnerUnifiedFocusInRange,
   partnerUnifiedNormalizeRange,
   partnerUnifiedOptionChoices,
@@ -87,7 +88,13 @@ import PartnerSelect from '../../components/supplier/PartnerSelect';
 import PartnerUnifiedBulkEditPanel from '../../components/supplier/PartnerUnifiedBulkEditPanel';
 import PartnerUnifiedInlineAvailabilityEdit from '../../components/supplier/PartnerUnifiedInlineAvailabilityEdit';
 import PartnerUnifiedEventEditPopover from '../../components/supplier/PartnerUnifiedEventEditPopover';
+import PartnerUnifiedAgendaTourDepartureDetails from '../../components/supplier/PartnerUnifiedAgendaTourDepartureDetails';
+import {
+  partnerUnifiedConfirmedBookingsForTourDeparture,
+  partnerUnifiedViewBookingsLabel,
+} from '../../lib/partner-unified-departure-bookings';
 import PartnerUnifiedWeekView from '../../components/supplier/PartnerUnifiedWeekView';
+import { normalizeStartTimeHm } from '../../lib/listing-slot-overrides';
 import ErrorState from '../../components/ErrorState';
 import { USER_ERROR, userFacingError } from '../../lib/userFacingError';
 
@@ -302,6 +309,8 @@ export default function SupplierUnifiedCalendar() {
       category: parsePartnerUnifiedCategoryFilter(q.get('category')),
       listingId: (q.get('listing') ?? '').trim(),
       optionKey: (q.get('option') ?? '').trim(),
+      scheduleId: (q.get('schedule') ?? '').trim(),
+      timeHm: normalizeStartTimeHm(q.get('time')),
       includePast: q.get('history') === '1',
       fromYmd: range.fromYmd,
       toYmd: range.toYmd,
@@ -314,7 +323,10 @@ export default function SupplierUnifiedCalendar() {
   const [category, setCategory] = useState<PartnerUnifiedCategoryFilter>(initial.category);
   const [listingId, setListingId] = useState(initial.listingId);
   const [optionKey, setOptionKey] = useState(initial.optionKey);
+  const [focusScheduleId] = useState(initial.scheduleId);
+  const [focusTimeHm] = useState(initial.timeHm);
   const [includePast, setIncludePast] = useState(initial.includePast);
+  const openedDepartureRef = useRef<string | null>(null);
   const [fromYmd, setFromYmd] = useState(initial.fromYmd);
   const [toYmd, setToYmd] = useState(initial.toYmd);
   const [selectedYmd, setSelectedYmd] = useState(initial.selectedYmd);
@@ -325,6 +337,7 @@ export default function SupplierUnifiedCalendar() {
   const [bulkOpen, setBulkOpen] = useState(false);
   const [calendarEpoch, setCalendarEpoch] = useState(0);
   const [expandedKey, setExpandedKey] = useState<string | null>(null);
+  const [highlightedKey, setHighlightedKey] = useState<string | null>(null);
   /** Month "+N more" day sheet — lists every event for that date without leaving Month. */
   const [monthDaySheetIso, setMonthDaySheetIso] = useState<string | null>(null);
   const [dayCapsByListing, setDayCapsByListing] = useState<Map<string, Map<string, number>>>(
@@ -414,6 +427,10 @@ export default function SupplierUnifiedCalendar() {
     else q.delete('listing');
     if (optionKey) q.set('option', optionKey);
     else q.delete('option');
+    if (focusScheduleId) q.set('schedule', focusScheduleId);
+    else q.delete('schedule');
+    if (focusTimeHm) q.set('time', focusTimeHm);
+    else q.delete('time');
     if (includePast) q.set('history', '1');
     else q.delete('history');
     q.delete('date');
@@ -439,11 +456,12 @@ export default function SupplierUnifiedCalendar() {
     const next = qs ? `${url.pathname}?${qs}` : url.pathname;
     const cur = `${url.pathname}${url.search}`;
     if (next !== cur) window.history.replaceState({}, '', next);
-  }, [view, category, listingId, optionKey, includePast, range.fromYmd, range.toYmd, focusYmd, todayIso]);
+  }, [view, category, listingId, optionKey, focusScheduleId, focusTimeHm, includePast, range.fromYmd, range.toYmd, focusYmd, todayIso]);
 
   useEffect(() => {
     setExpandedKey(null);
     setMonthDaySheetIso(null);
+    openedDepartureRef.current = null;
   }, [view, category, listingId, optionKey, range.fromYmd, range.toYmd]);
 
   useEffect(() => {
@@ -779,6 +797,30 @@ export default function SupplierUnifiedCalendar() {
     [allEvents, category, listingId, optionKey, includePast]
   );
 
+  useEffect(() => {
+    if (loading || !visibilityReady || (!focusTimeHm && !focusScheduleId)) return;
+    const match = partnerUnifiedFindTourDepartureEvent(filteredEvents, {
+      listingId,
+      ymd: selectedYmd,
+      optionKey,
+      scheduleId: focusScheduleId,
+      timeHm: focusTimeHm,
+    });
+    if (!match) return;
+    const openKey = `${match.key}|${focusScheduleId}|${focusTimeHm}`;
+    if (openedDepartureRef.current === openKey) return;
+    openedDepartureRef.current = openKey;
+    setExpandedKey(match.key);
+    setHighlightedKey(match.key);
+    window.requestAnimationFrame(() => {
+      const node = document.querySelector(`[data-cal-departure="${CSS.escape(match.key)}"]`);
+      node?.scrollIntoView({ block: 'center', behavior: 'smooth' });
+    });
+    window.setTimeout(() => {
+      setHighlightedKey((current) => (current === match.key ? null : current));
+    }, 1800);
+  }, [loading, visibilityReady, filteredEvents, listingId, selectedYmd, optionKey, focusScheduleId, focusTimeHm]);
+
   /**
    * One-shot smart default: today if still bookable, else next future bookable date.
    * Skipped when URL had day=, after manual navigation, or before visibility overlays settle.
@@ -908,12 +950,25 @@ export default function SupplierUnifiedCalendar() {
   }, [allEvents, category, listingId, listings]);
 
   useEffect(() => {
+    if (loading || listings.length === 0) return;
     if (listingId && !listingOptions.some((o) => o.value === listingId)) setListingId('');
-  }, [listingId, listingOptions]);
+  }, [listingId, listingOptions, listings.length, loading]);
 
   useEffect(() => {
-    if (optionKey && !optionChoices.some((o) => o.value === optionKey)) setOptionKey('');
-  }, [optionKey, optionChoices]);
+    if (!optionKey || loading || listings.length === 0) return;
+    if (optionChoices.some((o) => o.value === optionKey)) return;
+    for (const listing of listings) {
+      const match = materializedBookingOptions(listing.listingExtras?.bookingOptions).find(
+        (option) => option.id === optionKey
+      );
+      const label = (match?.name ?? '').trim();
+      if (label) {
+        setOptionKey(label);
+        return;
+      }
+    }
+    setOptionKey('');
+  }, [optionKey, optionChoices, listings, loading]);
 
   const pinFocus = () => {
     userPinnedFocusRef.current = true;
@@ -1325,6 +1380,10 @@ export default function SupplierUnifiedCalendar() {
                     const blocked =
                       status === 'Blocked' || event.departureStatus === 'closed';
                     const isTourDeparture = event.kind === 'tour_departure';
+                    const departureBookingCount = isTourDeparture
+                      ? partnerUnifiedConfirmedBookingsForTourDeparture(bookings, event).length
+                      : 0;
+                    const canExpandBookings = isTourDeparture && departureBookingCount > 0;
                     const isStayAvail =
                       event.kind === 'stay_listing' || event.kind === 'stay_blocked';
                     const isRentalAvail =
@@ -1333,9 +1392,10 @@ export default function SupplierUnifiedCalendar() {
                     const dayCap = event.listingId
                       ? dayCapsByListing.get(event.listingId)?.get(event.ymd)
                       : undefined;
-                    const dayClosed =
-                      blocked ||
-                      (typeof dayCap === 'number' && Number.isFinite(dayCap) && dayCap < 1);
+                    const dayClosed = isTourDeparture
+                      ? typeof dayCap === 'number' && Number.isFinite(dayCap) && dayCap < 1
+                      : blocked ||
+                        (typeof dayCap === 'number' && Number.isFinite(dayCap) && dayCap < 1);
                     const rentalQty =
                       event.category === 'rental' &&
                       event.quantityLabel &&
@@ -1348,58 +1408,132 @@ export default function SupplierUnifiedCalendar() {
                     return (
                       <article
                         key={event.key}
+                        data-cal-departure={isTourDeparture ? event.key : undefined}
                         className={`partner-unified-cal__card partner-unified-cal__card--${event.category}${
                           isInlineAvailOps ? ' partner-unified-cal__card--tour-ops' : ''
-                        }${expanded ? ' is-expanded' : ''}${dayClosed || blocked ? ' is-blocked' : ''}${
+                        }${expanded ? ' is-expanded' : ''}${
+                          highlightedKey === event.key ? ' is-highlighted' : ''
+                        }${dayClosed || blocked ? ' is-blocked' : ''}${
                           event.departureStatus === 'cutoff' ? ' is-cutoff' : ''
                         }${event.departureStatus === 'sold_out' ? ' is-sold_out' : ''}`}
                       >
                         {isTourDeparture && listing ? (
-                          <div
-                            className="partner-unified-cal__card-main partner-unified-cal__card-main--tour-ops"
-                            title={agendaCardTooltip(event.listingTitle, optionLine)}
-                          >
-                            <span className="partner-unified-cal__card-time">
-                              {event.timeHm ?? '—'}
-                            </span>
-                            <AgendaListingThumb listing={listing} category="tour" />
-                            <span className="partner-unified-cal__card-body">
-                              <span className="partner-unified-cal__card-title">
-                                {event.listingTitle}
-                              </span>
-                              {optionLine || status === 'Cutoff' ? (
-                                <span className="partner-unified-cal__card-meta">
-                                  {optionLine ? (
-                                    <span className="partner-unified-cal__card-option">
-                                      {optionLine}
-                                    </span>
-                                  ) : null}
-                                  {status === 'Cutoff' ? (
-                                    <span
-                                      className={`partner-unified-cal__badge${badgeToneClass(event, false)}`}
-                                    >
-                                      {status}
-                                    </span>
-                                  ) : null}
-                                </span>
-                              ) : null}
-                              {status && status !== 'Blocked' && status !== 'Cutoff' ? (
-                                <span
-                                  className={`partner-unified-cal__badge${badgeToneClass(event, false)}`}
+                          <>
+                            <div
+                              className="partner-unified-cal__card-main partner-unified-cal__card-main--tour-ops"
+                              title={agendaCardTooltip(event.listingTitle, optionLine)}
+                            >
+                              {canExpandBookings ? (
+                                <button
+                                  type="button"
+                                  className="partner-unified-cal__card-open"
+                                  aria-expanded={expanded}
+                                  onClick={() => toggleExpand(event.key, event)}
                                 >
-                                  {status}
-                                </span>
+                                  <span className="partner-unified-cal__card-time">
+                                    {event.timeHm ?? '—'}
+                                  </span>
+                                  <AgendaListingThumb listing={listing} category="tour" />
+                                  <span className="partner-unified-cal__card-body">
+                                    <span className="partner-unified-cal__card-title">
+                                      {event.listingTitle}
+                                    </span>
+                                    {optionLine || status === 'Cutoff' ? (
+                                      <span className="partner-unified-cal__card-meta">
+                                        {optionLine ? (
+                                          <span className="partner-unified-cal__card-option">
+                                            {optionLine}
+                                          </span>
+                                        ) : null}
+                                        {status === 'Cutoff' ? (
+                                          <span
+                                            className={`partner-unified-cal__badge${badgeToneClass(event, false)}`}
+                                          >
+                                            {status}
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                    ) : null}
+                                    {status && status !== 'Blocked' && status !== 'Cutoff' ? (
+                                      <span
+                                        className={`partner-unified-cal__badge${badgeToneClass(event, false)}`}
+                                      >
+                                        {status}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </button>
+                              ) : (
+                                <div className="partner-unified-cal__card-open is-static">
+                                  <span className="partner-unified-cal__card-time">
+                                    {event.timeHm ?? '—'}
+                                  </span>
+                                  <AgendaListingThumb listing={listing} category="tour" />
+                                  <span className="partner-unified-cal__card-body">
+                                    <span className="partner-unified-cal__card-title">
+                                      {event.listingTitle}
+                                    </span>
+                                    {optionLine || status === 'Cutoff' ? (
+                                      <span className="partner-unified-cal__card-meta">
+                                        {optionLine ? (
+                                          <span className="partner-unified-cal__card-option">
+                                            {optionLine}
+                                          </span>
+                                        ) : null}
+                                        {status === 'Cutoff' ? (
+                                          <span
+                                            className={`partner-unified-cal__badge${badgeToneClass(event, false)}`}
+                                          >
+                                            {status}
+                                          </span>
+                                        ) : null}
+                                      </span>
+                                    ) : null}
+                                    {status && status !== 'Blocked' && status !== 'Cutoff' ? (
+                                      <span
+                                        className={`partner-unified-cal__badge${badgeToneClass(event, false)}`}
+                                      >
+                                        {status}
+                                      </span>
+                                    ) : null}
+                                  </span>
+                                </div>
+                              )}
+                              {canExpandBookings ? (
+                                <button
+                                  type="button"
+                                  className="partner-unified-cal__view-bookings"
+                                  aria-expanded={expanded}
+                                  onClick={() => toggleExpand(event.key, event)}
+                                >
+                                  {partnerUnifiedViewBookingsLabel(departureBookingCount)}
+                                  <ChevronDown
+                                    className={`partner-unified-cal__view-bookings-chevron${
+                                      expanded ? ' is-open' : ''
+                                    }`}
+                                    strokeWidth={2}
+                                    aria-hidden
+                                  />
+                                </button>
                               ) : null}
-                            </span>
-                            <PartnerUnifiedAgendaTourControls
-                              event={event}
-                              listing={listing}
-                              bookings={bookings}
-                              canEdit={canEdit}
-                              dayClosed={dayClosed}
-                              onPatch={applyTourAgendaPatch}
-                            />
-                          </div>
+                              <PartnerUnifiedAgendaTourControls
+                                event={event}
+                                listing={listing}
+                                bookings={bookings}
+                                canEdit={canEdit}
+                                dayClosed={dayClosed}
+                                onPatch={applyTourAgendaPatch}
+                              />
+                            </div>
+                            {expanded && canExpandBookings ? (
+                              <PartnerUnifiedAgendaTourDepartureDetails
+                                event={event}
+                                listing={listing}
+                                bookings={bookings}
+                                supplierId={user?.id}
+                              />
+                            ) : null}
+                          </>
                         ) : isStayAvail && listing ? (
                           <div
                             className="partner-unified-cal__card-main partner-unified-cal__card-main--tour-ops"

@@ -1,5 +1,5 @@
 import { useId, useMemo, useState } from 'react';
-import { formatMoney } from '../../../lib/money';
+import { formatIncomeMoney } from '../../../lib/money';
 
 type SeriesPoint = { key: string; label: string; value: number };
 
@@ -12,40 +12,59 @@ type LineChartProps = {
   height?: number;
 };
 
-function formatAxisValue(value: number, kind: 'money' | 'count', currency?: string): string {
+export function niceChartCeiling(max: number, kind: 'money' | 'count'): number {
+  if (!Number.isFinite(max) || max <= 0) return kind === 'count' ? 1 : 1;
+  if (kind === 'count') return Math.max(1, Math.ceil(max));
+  if (max <= 1) return Math.max(0.5, Math.ceil(max * 20) / 20);
+  if (max <= 5) return Math.ceil(max * 4) / 4;
+  if (max <= 10) return Math.ceil(max * 2) / 2;
+  const magnitude = 10 ** Math.floor(Math.log10(max));
+  const step = magnitude / 2;
+  return Math.ceil(max / step) * step;
+}
+
+export function chartYTicks(max: number, kind: 'money' | 'count'): number[] {
+  const ceiling = niceChartCeiling(max, kind);
+  if (kind === 'count') {
+    if (ceiling <= 1) return [0, 1];
+    if (ceiling === 2) return [0, 1, 2];
+    if (ceiling <= 4) return Array.from({ length: ceiling + 1 }, (_, i) => i);
+  }
+  return [0, ceiling / 2, ceiling];
+}
+
+export function formatAnalyticsAxisValue(value: number, kind: 'money' | 'count', currency?: string): string {
   if (kind === 'count') return String(Math.round(value));
-  if (currency) {
+  if (!currency) return value.toLocaleString('en-GB', { maximumFractionDigits: 2 });
+  if (Math.abs(value) >= 10000) {
     try {
       return new Intl.NumberFormat('en-GB', {
         style: 'currency',
         currency,
-        maximumFractionDigits: value >= 100 ? 0 : 0,
-        notation: value >= 10000 ? 'compact' : 'standard',
+        notation: 'compact',
+        maximumFractionDigits: 1,
       }).format(value);
     } catch {
-      return Math.round(value).toLocaleString('en-GB');
+      return formatIncomeMoney(value, currency);
     }
   }
-  return Math.round(value).toLocaleString('en-GB');
+  if (Math.abs(value) >= 100 && Number.isInteger(value)) {
+    try {
+      return new Intl.NumberFormat('en-GB', {
+        style: 'currency',
+        currency,
+        maximumFractionDigits: 0,
+      }).format(value);
+    } catch {
+      return formatIncomeMoney(value, currency);
+    }
+  }
+  return formatIncomeMoney(value, currency);
 }
 
 function formatTooltipValue(value: number, kind: 'money' | 'count', currency?: string): string {
   if (kind === 'count') return String(Math.round(value));
-  return currency ? formatMoney(value, currency) : value.toLocaleString('en-GB');
-}
-
-/** Nice integer ticks for count charts; avoid duplicate labels when max is small. */
-function yTicks(max: number, kind: 'money' | 'count'): number[] {
-  if (max <= 0) return [0];
-  if (kind === 'count') {
-    const ceiling = Math.max(1, Math.ceil(max));
-    if (ceiling === 1) return [0, 1];
-    if (ceiling === 2) return [0, 1, 2];
-    return [0, Math.round(ceiling / 2), ceiling];
-  }
-  const ceiling = max;
-  if (ceiling < 2) return [0, ceiling];
-  return [0, ceiling / 2, ceiling];
+  return currency ? formatIncomeMoney(value, currency) : value.toLocaleString('en-GB');
 }
 
 export function AnalyticsLineChart({
@@ -53,13 +72,13 @@ export function AnalyticsLineChart({
   currency = 'EUR',
   valueKind = 'money',
   ariaLabel,
-  emptyLabel = 'No data in this range',
-  height = 168,
+  emptyLabel = 'No activity in this range',
+  height = 220,
 }: LineChartProps) {
   const gradId = useId();
   const [hover, setHover] = useState<number | null>(null);
-  const width = 640;
-  const pad = { top: 14, right: 14, bottom: 30, left: valueKind === 'money' ? 52 : 36 };
+  const width = 720;
+  const pad = { top: 18, right: 18, bottom: 42, left: valueKind === 'money' ? 68 : 44 };
   const innerW = width - pad.left - pad.right;
   const innerH = height - pad.top - pad.bottom;
 
@@ -68,16 +87,10 @@ export function AnalyticsLineChart({
 
   const { max, path, area, xs, ticks } = useMemo(() => {
     const maxVal = Math.max(...activePoints.map((p) => p.value), 0);
-    const ceiling =
-      valueKind === 'count'
-        ? Math.max(1, Math.ceil(maxVal))
-        : maxVal > 0
-          ? maxVal * 1.12
-          : 1;
+    const ceiling = niceChartCeiling(maxVal, valueKind);
     const coords = activePoints.map((p, i) => {
-      const x =
-        activePoints.length <= 1 ? innerW / 2 : (i / (activePoints.length - 1)) * innerW;
-      const y = innerH - (p.value / ceiling) * innerH;
+      const x = activePoints.length <= 1 ? innerW / 2 : (i / (activePoints.length - 1)) * innerW;
+      const y = innerH - (ceiling > 0 ? p.value / ceiling : 0) * innerH;
       return { x, y, ...p };
     });
     const line =
@@ -93,7 +106,7 @@ export function AnalyticsLineChart({
       path: line,
       area: areaPath,
       xs: coords,
-      ticks: yTicks(ceiling, valueKind),
+      ticks: chartYTicks(maxVal, valueKind),
     };
   }, [activePoints, innerW, innerH, valueKind]);
 
@@ -107,9 +120,9 @@ export function AnalyticsLineChart({
 
   const active = hover != null ? xs[hover] : null;
   const labelIndexes =
-    xs.length <= 6
+    xs.length <= 8
       ? xs.map((_, i) => i)
-      : [0, Math.floor(xs.length / 2), xs.length - 1].filter(
+      : [0, Math.floor((xs.length - 1) / 2), xs.length - 1].filter(
           (v, i, arr) => arr.indexOf(v) === i
         );
 
@@ -118,17 +131,17 @@ export function AnalyticsLineChart({
       <svg viewBox={`0 0 ${width} ${height}`} className="h-auto w-full" preserveAspectRatio="xMidYMid meet">
         <defs>
           <linearGradient id={gradId} x1="0" y1="0" x2="0" y2="1">
-            <stop offset="0%" stopColor="#073b83" stopOpacity="0.14" />
+            <stop offset="0%" stopColor="#073b83" stopOpacity="0.16" />
             <stop offset="100%" stopColor="#073b83" stopOpacity="0" />
           </linearGradient>
         </defs>
         {ticks.map((tick) => {
-          const y = pad.top + innerH - (tick / max) * innerH;
+          const y = pad.top + innerH - (max > 0 ? tick / max : 0) * innerH;
           return (
             <g key={`tick-${tick}`}>
               <line x1={pad.left} x2={width - pad.right} y1={y} y2={y} stroke="#eef0f3" strokeWidth="1" />
-              <text x={pad.left - 6} y={y + 3} textAnchor="end" className="tv-analytics-chart__axis">
-                {formatAxisValue(tick, valueKind, currency)}
+              <text x={pad.left - 8} y={y + 3} textAnchor="end" className="tv-analytics-chart__axis">
+                {formatAnalyticsAxisValue(tick, valueKind, currency)}
               </text>
             </g>
           );
@@ -136,15 +149,17 @@ export function AnalyticsLineChart({
         <g transform={`translate(${pad.left},${pad.top})`}>
           {area ? <path d={area} fill={`url(#${gradId})`} /> : null}
           {path ? (
-            <path d={path} fill="none" stroke="#073b83" strokeWidth="2" strokeLinejoin="round" strokeLinecap="round" />
+            <path d={path} fill="none" stroke="#073b83" strokeWidth="2.25" strokeLinejoin="round" strokeLinecap="round" />
+          ) : null}
+          {active ? (
+            <line x1={active.x} x2={active.x} y1={0} y2={innerH} stroke="#cbd5e1" strokeDasharray="3 3" />
           ) : null}
           {xs.map((c, i) => (
             <g key={c.key}>
-              {/* Wide invisible hit target — visible dots only on hover or single-point series */}
               <circle
                 cx={c.x}
                 cy={c.y}
-                r={10}
+                r={12}
                 fill="transparent"
                 onMouseEnter={() => setHover(i)}
                 onMouseLeave={() => setHover(null)}
@@ -154,11 +169,11 @@ export function AnalyticsLineChart({
                 role="listitem"
                 aria-label={`${c.label}: ${formatTooltipValue(c.value, valueKind, currency)}`}
               />
-              {xs.length === 1 || hover === i ? (
+              {c.value > 0 || xs.length === 1 || hover === i ? (
                 <circle
                   cx={c.x}
                   cy={c.y}
-                  r={xs.length === 1 ? 4 : 4.25}
+                  r={hover === i || xs.length === 1 ? 4.5 : 3}
                   fill="#073b83"
                   stroke="#fff"
                   strokeWidth="1.5"
@@ -175,7 +190,7 @@ export function AnalyticsLineChart({
             <text
               key={`lbl-${c.key}`}
               x={pad.left + c.x}
-              y={height - 8}
+              y={height - 10}
               textAnchor="middle"
               className="tv-analytics-chart__axis"
             >
@@ -198,7 +213,11 @@ export function AnalyticsLineChart({
             {formatTooltipValue(xs[0].value, valueKind, currency)}
           </span>
         </div>
-      ) : null}
+      ) : (
+        <div className="tv-analytics-chart__tooltip tv-analytics-chart__tooltip--hint" aria-hidden>
+          <span className="tv-analytics-chart__tooltip-label">&nbsp;</span>
+        </div>
+      )}
     </div>
   );
 }
@@ -213,7 +232,7 @@ type BarChartProps = {
 export function AnalyticsBarChart({
   bars,
   ariaLabel,
-  emptyLabel = 'No data in this range',
+  emptyLabel = 'No activity in this range',
   formatValue = (v) => String(v),
 }: BarChartProps) {
   const max = Math.max(...bars.map((b) => b.value), 0);
@@ -228,7 +247,6 @@ export function AnalyticsBarChart({
     <div className="tv-analytics-bars" role="img" aria-label={ariaLabel}>
       <ul>
         {bars.map((bar) => {
-          // Exact shared-scale proportion — no artificial minimum that equalizes small counts.
           const width = max > 0 ? (bar.value / max) * 100 : 0;
           return (
             <li key={bar.key}>

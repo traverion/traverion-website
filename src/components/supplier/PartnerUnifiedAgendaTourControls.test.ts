@@ -12,6 +12,8 @@ describe('PartnerUnifiedAgendaTourControls', () => {
     const week = readFileSync(resolve(__dirname, 'PartnerUnifiedWeekView.tsx'), 'utf8');
 
     expect(controls).toContain('partnerUnifiedSetTourDayClosed');
+    expect(controls).toContain('partnerUnifiedReopenTourDeparture');
+    expect(controls).toContain('Departure closed');
     expect(controls).toContain('partnerUnifiedSaveTourDepartureWithListing');
     expect(controls).toContain('/ {capacity} booked');
     expect(controls).toContain('cutoffClockLabel');
@@ -23,6 +25,8 @@ describe('PartnerUnifiedAgendaTourControls', () => {
 
     expect(page).toContain('PartnerUnifiedAgendaTourControls');
     expect(page).toContain('applyTourAgendaPatch');
+    expect(page).toContain('const dayClosed = isTourDeparture');
+    expect(page).toContain('dayCap < 1');
     expect(page).toContain('tourListingIdsKey');
     expect(page).toContain("event.kind === 'tour_departure'");
     expect(page).toContain('partner-unified-cal__card-main--tour-ops');

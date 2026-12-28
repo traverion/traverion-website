@@ -155,9 +155,13 @@ describe('Mission 03: Partner Home dashboard wiring', () => {
     expect(home).toContain('Departures today');
     expect(home).toContain('Bookings received today');
     expect(home).toContain('Tomorrow');
-    expect(home).toContain('partnerHomeRemainingCapacity');
-    expect(home).toContain('scheduleEvents.length');
-    expect(home).toMatch(/event\$\{scheduleEvents\.length === 1 \? '' : 's'\}/);
+    expect(home).toContain('partnerHomeDepartureCapacity');
+    expect(home).toContain('groupPartnerHomeScheduleEvents');
+    expect(home).toContain("deskFamily === 'tour'");
+    expect(home).toContain('openSupplierCalendar(b.listing_id');
+    expect(home).toContain('schedule: scheduleId || undefined');
+    expect(home).toContain('scheduleGroups.length');
+    expect(home).toMatch(/departure\$\{scheduleGroups\.length === 1 \? '' : 's'\}/);
     expect(home).toContain('partnerHomeScheduleEventKindLabel');
     expect(home).toContain('formatRentalQuantityLabel');
     expect(home).toContain('rentalBookingSimpleStatusLabel');

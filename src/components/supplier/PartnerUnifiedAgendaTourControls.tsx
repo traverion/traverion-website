@@ -8,6 +8,7 @@ import type { TourPackage } from '../../types/tour';
 import type { BookingRow } from '../../data/supabase-bookings';
 import PartnerSelect from './PartnerSelect';
 import {
+  partnerUnifiedReopenTourDeparture,
   partnerUnifiedSaveTourDepartureWithListing,
   partnerUnifiedSetTourDayClosed,
   partnerUnifiedTourDeparturesForDay,
@@ -106,8 +107,22 @@ function PartnerUnifiedAgendaTourControls({
     });
     if (deps.length === 0) return null;
     const hm = normalizeStartTimeHm(event.timeHm) || (event.timeHm ?? '').slice(0, 5);
+    const optionId = (event.optionId ?? '').trim();
+    const scheduleId = (event.scheduleId ?? '').trim();
+    if (hm && scheduleId) {
+      const match = deps.find((d) => d.startTimeHm === hm && d.scheduleId === scheduleId);
+      if (match) return match;
+    }
+    if (hm && optionId) {
+      const match = deps.find((d) => d.startTimeHm === hm && d.optionId === optionId);
+      if (match) return match;
+    }
     if (hm) {
       const match = deps.find((d) => d.startTimeHm === hm);
+      if (match) return match;
+    }
+    if (optionId) {
+      const match = deps.find((d) => d.optionId === optionId);
       if (match) return match;
     }
     if (event.optionLabel) {
@@ -115,12 +130,13 @@ function PartnerUnifiedAgendaTourControls({
       if (match) return match;
     }
     return deps[0] ?? null;
-  }, [listing, event.ymd, event.timeHm, event.optionLabel, listingBookings]);
+  }, [listing, event.ymd, event.timeHm, event.optionId, event.optionLabel, event.scheduleId, listingBookings]);
 
   const booked = focusedDep?.occupying ?? event.bookedCount ?? 0;
   const capacity = localCapacity ?? focusedDep?.capacity ?? event.capacityCount ?? 0;
   const cutoffHours = localCutoffHours ?? focusedDep?.cutoffHours ?? event.cutoffHours ?? 0;
   const closed = localClosed ?? dayClosed;
+  const slotClosed = !closed && capacity < 1;
   const clock = cutoffClockLabel(event.timeHm ?? focusedDep?.startTimeHm, cutoffHours);
 
   // Clear local overrides once parent state matches.
@@ -146,7 +162,7 @@ function PartnerUnifiedAgendaTourControls({
   }, [editing, capacity, cutoffHours]);
 
   const busy = saving != null || inFlightRef.current;
-  const fieldsLocked = closed || busy || !canEdit;
+  const fieldsLocked = closed || slotClosed || busy || !canEdit;
 
   const toggleBlock = async () => {
     if (!canEdit || inFlightRef.current) return;
@@ -278,6 +294,41 @@ function PartnerUnifiedAgendaTourControls({
           </span>
         </label>
         {closed ? <span className="puc-tour-ops__blocked">Blocked</span> : null}
+        {slotClosed ? <span className="puc-tour-ops__blocked">Departure closed</span> : null}
+        {slotClosed && canEdit && focusedDep ? (
+          <button
+            type="button"
+            className="puc-tour-ops__icon-btn"
+            disabled={busy}
+            onClick={() => {
+              if (!focusedDep || inFlightRef.current) return;
+              inFlightRef.current = true;
+              setSaving('capacity');
+              setError(null);
+              void enqueueListingSave(listing.id, async () => {
+                const res = await partnerUnifiedReopenTourDeparture({
+                  listing: listingRef.current,
+                  iso: event.ymd,
+                  startTimeHm: focusedDep.startTimeHm,
+                  occupying: focusedDep.occupying,
+                  scheduleCapacity: focusedDep.scheduleCapacity,
+                  cutoffHours: localCutoffHours ?? focusedDep.cutoffHours,
+                  baselineCutoffHours: focusedDep.baselineCutoffHours,
+                });
+                if (!res.ok) {
+                  setError(res.error ?? 'Could not reopen this departure.');
+                  return;
+                }
+                if (res.listing) onPatch({ type: 'listing', listing: res.listing });
+              }).finally(() => {
+                inFlightRef.current = false;
+                setSaving(null);
+              });
+            }}
+          >
+            Reopen
+          </button>
+        ) : null}
       </div>
 
       <div className="puc-tour-ops__seg puc-tour-ops__seg--capacity">

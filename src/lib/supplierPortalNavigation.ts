@@ -126,6 +126,9 @@ export function openSupplierCalendar(
     view?: string;
     day?: string;
     category?: 'tour' | 'stay' | 'rental' | 'all';
+    option?: string;
+    schedule?: string;
+    time?: string;
   }
 ): void {
   const q = new URLSearchParams();
@@ -141,6 +144,12 @@ export function openSupplierCalendar(
   }
   if (opts?.view && opts.view !== 'agenda') q.set('view', opts.view);
   if (opts?.category && opts.category !== 'all') q.set('category', opts.category);
+  const option = String(opts?.option ?? '').trim();
+  if (option) q.set('option', option);
+  const schedule = String(opts?.schedule ?? '').trim();
+  if (schedule) q.set('schedule', schedule);
+  const time = String(opts?.time ?? '').trim();
+  if (/^\d{1,2}:\d{2}$/.test(time)) q.set('time', time.padStart(5, '0'));
   const qs = q.toString();
   navigateSupplierUrl(qs ? `${PARTNER_APP_BASE}/calendar?${qs}` : `${PARTNER_APP_BASE}/calendar`);
 }
