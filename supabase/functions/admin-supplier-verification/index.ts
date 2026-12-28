@@ -243,6 +243,7 @@ type Body = {
     | 'support_cases_list'
     | 'support_case_resolve'
     | 'support_case_action'
+    | 'support_case_email_retry'
     | 'commercial_terms_get'
     | 'commercial_terms_set'
     | 'traveler_checkout_get'
@@ -367,6 +368,8 @@ type Body = {
   supportPartialAmountMinor?: number | null;
   supportCaseAction?: string;
   supportCaseNote?: string;
+  supportCustomerMessage?: string;
+  supportCasesFolder?: string;
 };
 
 function isAdminUser(user: { app_metadata?: Record<string, unknown> } | null): boolean {
@@ -1248,17 +1251,89 @@ serve(async (req) => {
   }
 
   if (body.action === 'support_cases_list') {
-    const { data: rows, error } = await admin
+    const folderRaw = typeof body.supportCasesFolder === 'string' ? body.supportCasesFolder.trim().toLowerCase() : 'open';
+    const folder = folderRaw === 'resolved' || folderRaw === 'all' ? folderRaw : 'open';
+    const openStatuses = ['submitted', 'awaiting_review', 'under_review', 'waiting_traveler', 'waiting_operator', 'escalated'];
+    const resolvedStatuses = ['resolved', 'closed'];
+    let query = admin
       .from('booking_support_cases')
       .select(
-        'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_request_message, supplier_involvement_requested_at, traveler_info_request_message, resolution_code, financial_hold_id, currency, amount_paid, customer_email'
+        'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_request_message, supplier_involvement_requested_at, traveler_info_request_message, resolution_code, resolution_note, customer_resolution_message, resolved_at, resolved_by, financial_hold_id, currency, amount_paid, customer_email'
       )
-      .in('status', ['submitted', 'awaiting_review', 'under_review', 'waiting_traveler', 'waiting_operator', 'escalated'])
-      .order('priority', { ascending: true })
-      .order('reported_at', { ascending: false })
-      .limit(100);
+      .order(folder === 'resolved' ? 'resolved_at' : 'reported_at', { ascending: false })
+      .limit(200);
+    if (folder === 'open') query = query.in('status', openStatuses);
+    if (folder === 'resolved') query = query.in('status', resolvedStatuses);
+    const { data: rows, error } = await query;
     if (error) return json({ error: error.message }, 500);
-    return json({ items: rows ?? [] });
+
+    const items = rows ?? [];
+    const caseIds = items.map((row: { id?: string }) => String(row.id ?? '')).filter(Boolean);
+    const bookingIds = [...new Set(items.map((row: { booking_id?: string }) => String(row.booking_id ?? '')).filter(Boolean))];
+
+    const [{ data: events }, { data: emails }, { data: bookings }, { data: statusRows }] = await Promise.all([
+      caseIds.length
+        ? admin
+            .from('booking_support_case_events')
+            .select('id, case_id, actor_role, event_type, body, created_at')
+            .in('case_id', caseIds)
+            .order('created_at', { ascending: true })
+        : Promise.resolve({ data: [] }),
+      caseIds.length
+        ? admin
+            .from('transactional_email_log')
+            .select('entity_id, template_key, channel, status, attempt_count, error_message, created_at, updated_at')
+            .eq('entity_type', 'booking_support_case')
+            .in('entity_id', caseIds)
+        : Promise.resolve({ data: [] }),
+      bookingIds.length
+        ? admin.from('bookings').select('id, public_reference, payment_status').in('id', bookingIds)
+        : Promise.resolve({ data: [] }),
+      admin.from('booking_support_cases').select('status'),
+    ]);
+
+    const eventsByCase = new Map<string, unknown[]>();
+    for (const event of events ?? []) {
+      const id = String((event as { case_id?: string }).case_id ?? '');
+      const list = eventsByCase.get(id) ?? [];
+      list.push(event);
+      eventsByCase.set(id, list);
+    }
+    const emailsByCase = new Map<string, unknown[]>();
+    for (const email of emails ?? []) {
+      const id = String((email as { entity_id?: string }).entity_id ?? '');
+      const list = emailsByCase.get(id) ?? [];
+      list.push(email);
+      emailsByCase.set(id, list);
+    }
+    const bookingById = new Map(
+      (bookings ?? []).map((row: { id: string; public_reference?: string | null; payment_status?: string | null }) => [
+        row.id,
+        row,
+      ])
+    );
+    const counts = { open: 0, resolved: 0, all: 0 };
+    for (const row of statusRows ?? []) {
+      const status = String((row as { status?: string }).status ?? '');
+      counts.all += 1;
+      if (resolvedStatuses.includes(status)) counts.resolved += 1;
+      else counts.open += 1;
+    }
+
+    return json({
+      folder,
+      counts,
+      items: items.map((row: Record<string, unknown>) => {
+        const booking = bookingById.get(String(row.booking_id ?? ''));
+        return {
+          ...row,
+          booking_reference: booking?.public_reference ?? null,
+          payment_status: booking?.payment_status ?? null,
+          events: eventsByCase.get(String(row.id ?? '')) ?? [],
+          emails: emailsByCase.get(String(row.id ?? '')) ?? [],
+        };
+      }),
+    });
   }
 
   if (body.action === 'support_case_action') {
@@ -1303,6 +1378,8 @@ serve(async (req) => {
       typeof body.supportResolutionCode === 'string' ? body.supportResolutionCode.trim() : '';
     const note =
       typeof body.supportResolutionNote === 'string' ? body.supportResolutionNote.trim() : '';
+    const customerMessage =
+      typeof body.supportCustomerMessage === 'string' ? body.supportCustomerMessage.trim() : '';
     const releaseHold = body.supportReleaseHold !== false;
     const warn = body.supportSupplierWarning === true;
     const partialMinor =
@@ -1310,6 +1387,9 @@ serve(async (req) => {
     if (!caseId) return json({ error: 'supportCaseId required' }, 400);
     if (!resolutionCode) return json({ error: 'supportResolutionCode required' }, 400);
     if (note.length < 3) return json({ error: 'supportResolutionNote required' }, 400);
+    if (resolutionCode !== 'escalated_further' && customerMessage.length < 12) {
+      return json({ error: 'supportCustomerMessage required' }, 400);
+    }
     const { data, error } = await admin.rpc('admin_resolve_booking_support_case', {
       p_case_id: caseId,
       p_resolution_code: resolutionCode,
@@ -1318,9 +1398,10 @@ serve(async (req) => {
       p_release_hold: releaseHold,
       p_supplier_warning: warn,
       p_partial_amount_minor: Number.isFinite(partialMinor) ? partialMinor : null,
+      p_customer_message: customerMessage || null,
     });
     if (error) return json({ error: error.message }, 500);
-    const result = data as { ok?: boolean; error?: string; refund_prep?: { ok?: boolean; id?: string } } | null;
+    const result = data as { ok?: boolean; error?: string; already?: boolean; refund_prep?: { ok?: boolean; id?: string } } | null;
     if (!result?.ok) return json({ error: result?.error ?? 'Could not resolve case' }, 400);
 
     // When full refund instruction was queued on a cancelled booking, execute Stripe (TEST).
@@ -1347,7 +1428,52 @@ serve(async (req) => {
         }
       }
     }
+    if (resolutionCode !== 'escalated_further' && result.already !== true) {
+      try {
+        await fetch(`${url}/functions/v1/notify-booking-support-case`, {
+          method: 'POST',
+          headers: {
+            Authorization: `Bearer ${serviceKey}`,
+            apikey: serviceKey,
+            'Content-Type': 'application/json',
+          },
+          body: JSON.stringify({ kind: 'resolved', caseId }),
+        });
+      } catch {
+        // Resolution already committed. Email retry uses the same idempotency keys.
+      }
+    }
     return json(result);
+  }
+
+  if (body.action === 'support_case_email_retry') {
+    const caseId = typeof body.supportCaseId === 'string' ? body.supportCaseId.trim() : '';
+    if (!caseId) return json({ error: 'supportCaseId required' }, 400);
+    const { data: caseRow, error: caseError } = await admin
+      .from('booking_support_cases')
+      .select('id, status')
+      .eq('id', caseId)
+      .maybeSingle();
+    if (caseError) return json({ error: caseError.message }, 500);
+    if (!caseRow) return json({ error: 'Case not found' }, 404);
+    const status = String(caseRow.status ?? '').trim().toLowerCase();
+    if (status !== 'resolved' && status !== 'closed') {
+      return json({ error: 'Only resolved cases can retry resolution emails.' }, 400);
+    }
+    const notifyRes = await fetch(`${url}/functions/v1/notify-booking-support-case`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ kind: 'resolved', caseId }),
+    });
+    const notifyJson = (await notifyRes.json().catch(() => ({}))) as { success?: boolean; error?: string };
+    if (!notifyRes.ok || notifyJson.success === false) {
+      return json({ error: notifyJson.error ?? 'Could not retry resolution emails.' }, 400);
+    }
+    return json({ ok: true, ...notifyJson });
   }
 
   if (body.action === 'content_reports_list') {

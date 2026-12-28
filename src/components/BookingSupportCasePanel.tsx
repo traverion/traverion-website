@@ -155,7 +155,7 @@ export default function BookingSupportCasePanel({
           </p>
           <p className="mt-1 text-sm text-ink-muted">
             {supportCaseReasonLabel(latest.reason_code)}
-            {latest.resolution_note ? ` — ${latest.resolution_note}` : null}
+            {latest.customer_resolution_message ? ` — ${latest.customer_resolution_message}` : null}
           </p>
         </NoticeCallout>
       ) : null}

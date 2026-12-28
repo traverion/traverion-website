@@ -183,3 +183,137 @@ export function supplierSupportRequestHtml(params: {
     footerNote: 'Traverion Support · info@traverion.com',
   });
 }
+
+export function refundProviderConfirmed(paymentStatus: string | null | undefined): boolean {
+  return String(paymentStatus ?? '').trim().toLowerCase() === 'refunded';
+}
+
+export function supportCaseOutcomeLabel(
+  resolutionCode: string | null | undefined,
+  paymentStatus?: string | null
+): string {
+  const code = String(resolutionCode ?? '').trim().toLowerCase();
+  if (code === 'full_refund') {
+    return refundProviderConfirmed(paymentStatus)
+      ? 'Full refund completed'
+      : 'Full refund approved';
+  }
+  if (code === 'partial_refund') return 'Partial refund approved';
+  if (code === 'closed_duplicate') return 'Closed as a duplicate';
+  return 'Resolved without a refund';
+}
+
+export function supportCaseRefundFollowUp(
+  resolutionCode: string | null | undefined,
+  paymentStatus?: string | null
+): string | null {
+  const code = String(resolutionCode ?? '').trim().toLowerCase();
+  if (code !== 'full_refund' && code !== 'partial_refund') return null;
+  if (code === 'full_refund' && refundProviderConfirmed(paymentStatus)) {
+    return 'The payment provider has confirmed the refund.';
+  }
+  return 'A refund was approved. This email does not mean the refund has already been paid. My bookings will show when the payment provider confirms it.';
+}
+
+export function travelerSupportResolvedSubject(caseRef: string): string {
+  return `Your support case has been resolved – ${caseRef}`;
+}
+
+export function travelerSupportResolvedText(params: {
+  firstName: string;
+  caseRef: string;
+  bookingRef: string;
+  outcome: string;
+  customerMessage: string;
+  refundFollowUp?: string | null;
+}): string {
+  return [
+    `Hi ${params.firstName},`,
+    '',
+    'Traverion Support has finished reviewing your report.',
+    '',
+    `Case reference: ${params.caseRef}`,
+    `Booking reference: ${params.bookingRef}`,
+    `Outcome: ${params.outcome}`,
+    '',
+    params.customerMessage,
+    params.refundFollowUp ? '' : null,
+    params.refundFollowUp ?? null,
+    '',
+    'Kind regards,',
+    'Traverion Support',
+  ]
+    .filter((line) => line !== null)
+    .join('\n');
+}
+
+export function travelerSupportResolvedHtml(params: {
+  firstName: string;
+  caseRef: string;
+  bookingRef: string;
+  outcome: string;
+  customerMessage: string;
+  refundFollowUp?: string | null;
+}): string {
+  return transactionalEmailDocument({
+    headline: 'Your support case has been resolved',
+    preheader: `Case ${params.caseRef}`,
+    introHtml: `<p style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#FFFFFF;">Hi ${escapeHtml(params.firstName)},</p>
+<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#FFFFFF;">Traverion Support has finished reviewing your report.</p>`,
+    bodyHtml: `<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Case reference: <strong>${escapeHtml(params.caseRef)}</strong></p>
+<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Booking reference: <strong>${escapeHtml(params.bookingRef)}</strong></p>
+<p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Outcome: <strong>${escapeHtml(params.outcome)}</strong></p>
+<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;white-space:pre-wrap;">${escapeHtml(params.customerMessage)}</p>
+${
+  params.refundFollowUp
+    ? `<p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#AEB8C8;">${escapeHtml(params.refundFollowUp)}</p>`
+    : ''
+}
+<p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Kind regards,<br/>Traverion Support</p>`,
+    ctaUrl: 'https://www.traverion.com/bookings',
+    ctaLabel: 'Open My bookings',
+    footerNote: 'Traverion Support · info@traverion.com',
+  });
+}
+
+export function supplierSupportResolvedSubject(caseRef: string): string {
+  return `Support case update – ${caseRef}`;
+}
+
+export function supplierSupportResolvedText(params: {
+  caseRef: string;
+  bookingRef: string;
+  outcome: string;
+}): string {
+  return [
+    'Traverion Support has resolved a booking case you were asked to help with.',
+    '',
+    `Case reference: ${params.caseRef}`,
+    `Booking reference: ${params.bookingRef}`,
+    `Outcome: ${params.outcome}`,
+    '',
+    'Traveler statements remain confidential. No further response is needed unless Traverion Support contacts you.',
+    '',
+    'Kind regards,',
+    'Traverion Support',
+  ].join('\n');
+}
+
+export function supplierSupportResolvedHtml(params: {
+  caseRef: string;
+  bookingRef: string;
+  outcome: string;
+}): string {
+  return transactionalEmailDocument({
+    headline: 'Support case update',
+    preheader: params.caseRef,
+    introHtml: `<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:15px;line-height:1.55;color:#FFFFFF;">Traverion Support has resolved a booking case you were asked to help with.</p>`,
+    bodyHtml: `<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Case reference: <strong>${escapeHtml(params.caseRef)}</strong></p>
+<p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Booking reference: <strong>${escapeHtml(params.bookingRef)}</strong></p>
+<p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Outcome: <strong>${escapeHtml(params.outcome)}</strong></p>
+<p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#AEB8C8;">Traveler statements remain confidential. No further response is needed unless Traverion Support contacts you.</p>`,
+    ctaUrl: 'https://partner.traverion.com/partner/bookings',
+    ctaLabel: 'Open Partner Bookings',
+    footerNote: 'Traverion Support · info@traverion.com',
+  });
+}

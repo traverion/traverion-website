@@ -38,7 +38,8 @@ describe('support case confidentiality and admin investigation', () => {
     expect(client).not.toContain('notifySupplierEvent');
     expect(client).not.toContain('booking_detail_changed');
     expect(client).toContain('notify-booking-support-case');
-    expect(client).toContain('resolved_at, created_at');
+    expect(client).toContain('customer_resolution_message, resolved_at, created_at');
+    expect(client).not.toContain('resolution_note');
     expect(client).not.toContain('financial_hold_id, currency');
   });
 

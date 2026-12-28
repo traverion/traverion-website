@@ -1,8 +1,9 @@
 /**
  * Support-case emails.
  * opened: traveler JWT, traveler confirmation + admin notification.
- * supplier_request / traveler_info: service role only, after an admin action.
- * Never emails the supplier on case creation. Idempotent per case + kind.
+ * supplier_request / traveler_info / resolved: service role only, after an admin action.
+ * Never emails the supplier on case creation. Resolution emails the supplier
+ * only when they were previously asked to respond. Idempotent per case + kind.
  */
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
@@ -20,10 +21,18 @@ import {
   supplierSupportRequestHtml,
   supplierSupportRequestSubject,
   supplierSupportRequestText,
+  supplierSupportResolvedHtml,
+  supplierSupportResolvedSubject,
+  supplierSupportResolvedText,
+  supportCaseOutcomeLabel,
   supportCaseReasonLabel,
+  supportCaseRefundFollowUp,
   travelerSupportConfirmHtml,
   travelerSupportConfirmSubject,
   travelerSupportConfirmText,
+  travelerSupportResolvedHtml,
+  travelerSupportResolvedSubject,
+  travelerSupportResolvedText,
 } from '../_shared/support-case-email.ts';
 
 const cors = {
@@ -80,7 +89,7 @@ serve(async (req) => {
   const { data: caseRow, error: caseErr } = await admin
     .from('booking_support_cases')
     .select(
-      'id, public_reference, booking_id, listing_id, supplier_id, customer_user_id, customer_email, reason_code, description, priority, status, supplier_request_message, traveler_info_request_message'
+      'id, public_reference, booking_id, listing_id, supplier_id, customer_user_id, customer_email, reason_code, description, priority, status, supplier_request_message, traveler_info_request_message, supplier_involvement_requested_at, resolution_code, customer_resolution_message'
     )
     .eq('id', caseId)
     .maybeSingle();
@@ -88,7 +97,7 @@ serve(async (req) => {
 
   const { data: booking } = await admin
     .from('bookings')
-    .select('id, public_reference, guest_name, guest_email, booking_date, start_time, purchase_snapshot')
+    .select('id, public_reference, guest_name, guest_email, booking_date, start_time, purchase_snapshot, payment_status')
     .eq('id', caseRow.booking_id)
     .maybeSingle();
   const { data: listing } = await admin
@@ -273,6 +282,92 @@ serve(async (req) => {
     });
     kickTransactionalDelivery();
     return json({ success: queued.ok, traveler: queued });
+  }
+
+  if (kind === 'resolved') {
+    const status = String(caseRow.status ?? '').trim().toLowerCase();
+    if (status !== 'resolved' && status !== 'closed') {
+      return json({ success: false, error: 'Case is not resolved.' }, 409);
+    }
+    const customerMessage = String(caseRow.customer_resolution_message ?? '').trim();
+    if (customerMessage.length < 12) {
+      return json({ success: false, error: 'Customer resolution message is missing.' }, 400);
+    }
+    const paymentStatus = typeof booking?.payment_status === 'string' ? booking.payment_status : null;
+    const outcome = supportCaseOutcomeLabel(caseRow.resolution_code, paymentStatus);
+    const refundFollowUp = supportCaseRefundFollowUp(caseRow.resolution_code, paymentStatus);
+    const firstName = firstNameFromGuest(booking?.guest_name);
+    const travelerQueued = travelerEmail
+      ? await enqueueTransactionalEmail(admin, {
+          idempotencyKey: `support-case-traveler-resolved:${caseId}`,
+          channel: 'customer',
+          templateKey: 'support_case_traveler_resolved',
+          recipientEmail: travelerEmail,
+          entityType: 'booking_support_case',
+          entityId: caseId,
+          payload: {
+            from,
+            to: [travelerEmail],
+            subject: travelerSupportResolvedSubject(caseRef),
+            text: travelerSupportResolvedText({
+              firstName,
+              caseRef,
+              bookingRef,
+              outcome,
+              customerMessage,
+              refundFollowUp,
+            }),
+            html: travelerSupportResolvedHtml({
+              firstName,
+              caseRef,
+              bookingRef,
+              outcome,
+              customerMessage,
+              refundFollowUp,
+            }),
+            replyTo: COMM_REPLY_INFO,
+          },
+        })
+      : { ok: false as const, error: 'Traveler email is missing.' };
+
+    const supplierInvolved = Boolean(caseRow.supplier_involvement_requested_at);
+    let supplierQueued:
+      | { ok: true; queued: true; alreadySent: boolean }
+      | { ok: false; error: string }
+      | { ok: true; skipped: true } = { ok: true, skipped: true };
+    if (supplierInvolved) {
+      const supplierEmail = String(supplier?.contact_email ?? '').trim();
+      if (!supplierEmail) {
+        supplierQueued = { ok: false, error: 'Supplier email is missing.' };
+      } else {
+        supplierQueued = await enqueueTransactionalEmail(admin, {
+          idempotencyKey: `support-case-supplier-resolved:${caseId}`,
+          channel: 'supplier',
+          templateKey: 'support_case_supplier_resolved',
+          recipientEmail: supplierEmail,
+          entityType: 'booking_support_case',
+          entityId: caseId,
+          payload: {
+            from,
+            to: [supplierEmail],
+            subject: supplierSupportResolvedSubject(caseRef),
+            text: supplierSupportResolvedText({ caseRef, bookingRef, outcome }),
+            html: supplierSupportResolvedHtml({ caseRef, bookingRef, outcome }),
+            replyTo: COMM_REPLY_INFO,
+          },
+        });
+      }
+    }
+
+    kickTransactionalDelivery();
+    const travelerOk = travelerQueued.ok;
+    const supplierOk = supplierQueued.ok;
+    return json({
+      success: travelerOk && supplierOk,
+      traveler: travelerQueued,
+      supplier: supplierQueued,
+      supplierNotified: supplierInvolved && supplierOk,
+    });
   }
 
   return json({ success: false, error: 'Unknown notification kind.' }, 400);

@@ -31,7 +31,7 @@ export type BookingSupportCaseRow = {
   supplier_response?: string | null;
   supplier_responded_at?: string | null;
   resolution_code?: string | null;
-  resolution_note?: string | null;
+  customer_resolution_message?: string | null;
   resolved_at?: string | null;
   financial_hold_id?: string | null;
   currency?: string | null;
@@ -144,7 +144,7 @@ export async function fetchSupportCasesForBookings(
   const { data, error } = await supabase
     .from('booking_support_cases')
     .select(
-      'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_responded_at, resolution_code, resolution_note, resolved_at, created_at'
+      'id, public_reference, booking_id, listing_id, supplier_id, reason_code, description, evidence_notes, status, priority, reported_at, response_due_at, escalated_at, supplier_response, supplier_responded_at, resolution_code, customer_resolution_message, resolved_at, created_at'
     )
     .in('booking_id', bookingIds)
     .order('created_at', { ascending: false });
