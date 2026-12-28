@@ -169,13 +169,13 @@ export function BookingOpsFinancePanel({
             </div>
             <div>
               <dt>
-                {finance.commissionAdjusted ? 'Remaining commission' : 'Traverion commission'}
+                {finance.commissionAdjusted ? 'Commission after refunds' : 'Traverion commission'}
                 {finance.commissionRate ? ` (${finance.commissionRate})` : ''}
               </dt>
               <dd className="tabular-nums">{finance.commission ? `−${finance.commission}` : '—'}</dd>
             </div>
             <div className="tour-ops-detail__finance-earn-row">
-              <dt>{finance.commissionAdjusted ? 'Remaining supplier payable' : 'Supplier earnings'}</dt>
+              <dt>{finance.commissionAdjusted ? 'Your earnings after refunds' : 'Your earnings'}</dt>
               <dd className="tabular-nums tour-ops-detail__earn">{finance.supplierEarnings || '—'}</dd>
             </div>
           </dl>

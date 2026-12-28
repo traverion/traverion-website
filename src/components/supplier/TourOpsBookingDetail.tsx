@@ -6,6 +6,7 @@ import {
   Calendar,
   Clock,
   FileText,
+  Mail,
   MapPin,
   NotebookPen,
   Phone,
@@ -51,6 +52,7 @@ export type TourOpsDetailModel = {
   finance: TourOpsDetailFinance;
   fulfillmentStatus?: string | null;
   fulfillmentHint?: string | null;
+  serviceStarted?: boolean;
 };
 
 type Props = {
@@ -71,8 +73,17 @@ type Props = {
   onOpenPickupPlanner?: () => void;
   onFulfillmentChange?: (status: 'completed' | 'no_show' | 'disputed' | 'in_progress') => void;
   extraNotices?: ReactNode;
+  pickupHistorySlot?: ReactNode;
   privateNotesSlot?: ReactNode;
 };
+
+function fulfillmentLabel(status: string): string {
+  if (status === 'completed') return 'Completed';
+  if (status === 'no_show') return 'Guest did not arrive';
+  if (status === 'disputed') return 'Under review';
+  if (status === 'in_progress') return 'In progress';
+  return 'Scheduled';
+}
 
 export default function TourOpsBookingDetail({
   model,
@@ -92,13 +103,17 @@ export default function TourOpsBookingDetail({
   onOpenPickupPlanner,
   onFulfillmentChange,
   extraNotices,
+  pickupHistorySlot,
   privateNotesSlot,
 }: Props) {
   const phoneHref = model.guestPhone ? `tel:${model.guestPhone.replace(/[^\d+]/g, '')}` : '';
+  const emailHref = model.guestEmail ? `mailto:${model.guestEmail}` : '';
   const showOpsNotices = Boolean(
     model.unpaidHoldMessage || model.cancelWaitingMessage || extraNotices
   );
   const fulfillment = String(model.fulfillmentStatus ?? 'scheduled').toLowerCase();
+  const serviceStarted = model.serviceStarted === true;
+  const outcomeLocked = !serviceStarted && fulfillment === 'scheduled';
 
   return (
     <div className="tour-ops-detail">
@@ -144,9 +159,13 @@ export default function TourOpsBookingDetail({
                   </a>
                 </BookingOpsFact>
               ) : null}
-              <BookingOpsFact label="Participants" icon={Users}>
-                {model.participantLabel}
-              </BookingOpsFact>
+              {model.guestEmail ? (
+                <BookingOpsFact label="Email" icon={Mail}>
+                  <a href={emailHref} className="text-finland hover:underline">
+                    {model.guestEmail}
+                  </a>
+                </BookingOpsFact>
+              ) : null}
             </dl>
             {model.requestNotes ? (
               <div className="tour-ops-detail__notes">
@@ -197,6 +216,7 @@ export default function TourOpsBookingDetail({
                 Open Pickup planner
               </button>
             ) : null}
+            {pickupHistorySlot}
           </section>
 
           {showOpsNotices ? (
@@ -214,18 +234,18 @@ export default function TourOpsBookingDetail({
 
           {onFulfillmentChange ? (
             <section className="tour-ops-detail__section">
-              <h2 className="tour-ops-detail__heading">Service fulfillment</h2>
+              <h2 className="tour-ops-detail__heading">Tour outcome</h2>
               <p className="text-[13px] text-ink">
-                Status: <span className="font-semibold">{fulfillment.replace('_', ' ')}</span>
+                Status: <span className="font-semibold">{fulfillmentLabel(fulfillment)}</span>
               </p>
               {model.fulfillmentHint ? (
-                <p className="mt-1 text-[12.5px] text-amber-900">{model.fulfillmentHint}</p>
+                <p className="mt-1 text-[12.5px] text-ink-muted">{model.fulfillmentHint}</p>
               ) : null}
               <div className="mt-3 flex flex-wrap gap-2">
                 <button
                   type="button"
                   className="tv-btn-secondary text-xs disabled:opacity-50"
-                  disabled={busy || !canEdit || fulfillment === 'completed'}
+                  disabled={busy || !canEdit || fulfillment === 'completed' || !serviceStarted}
                   onClick={() => onFulfillmentChange('completed')}
                 >
                   Mark completed
@@ -233,10 +253,10 @@ export default function TourOpsBookingDetail({
                 <button
                   type="button"
                   className="tv-btn-secondary text-xs disabled:opacity-50"
-                  disabled={busy || !canEdit || fulfillment === 'no_show'}
+                  disabled={busy || !canEdit || fulfillment === 'no_show' || !serviceStarted}
                   onClick={() => onFulfillmentChange('no_show')}
                 >
-                  No-show
+                  Guest did not arrive
                 </button>
                 <button
                   type="button"
@@ -244,12 +264,13 @@ export default function TourOpsBookingDetail({
                   disabled={busy || !canEdit || fulfillment === 'disputed'}
                   onClick={() => onFulfillmentChange('disputed')}
                 >
-                  Disputed
+                  Flag for review
                 </button>
               </div>
-              <p className="mt-2 text-[11.5px] text-ink-muted">
-                Payouts stay held until completed and reconciled. No-show/dispute settlement policy is
-                not defined yet — those stay held.
+              <p className="mt-2 text-[12px] text-ink-muted">
+                {outcomeLocked
+                  ? 'You can mark this tour completed or record a no-show after departure.'
+                  : 'Earnings stay on hold until the tour is completed and the payout date is reached. A no-show or review keeps the booking on hold.'}
               </p>
             </section>
           ) : null}
@@ -267,7 +288,7 @@ export default function TourOpsBookingDetail({
         <aside className="tour-ops-detail__aside">
           <BookingOpsFinancePanel
             finance={model.finance}
-            emptyLabel="Payment breakdown is not recorded for this booking."
+            emptyLabel="Payment details are not available for this booking."
             onOpenFinancialStatement={onOpenFinancialStatement}
           />
           <BookingOpsActionRail

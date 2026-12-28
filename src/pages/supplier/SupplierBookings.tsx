@@ -19,6 +19,7 @@ import { localYmd } from '../../lib/local-ymd';
 import { addCalendarDaysYmd } from '../../lib/booking-lifecycle-calendar';
 import { experienceTodayIsoForListing } from '../../lib/booking-quote';
 import { guestFacingBookingNotes } from '../../lib/booking-notes';
+import { resolveDepartureTimezone, wallTimeInZoneToUtcMs } from '../../lib/tour-departure-cutoff';
 import { formatBookingParticipantsLabel } from '../../lib/participant-mix';
 import { customerFacingCancellationReason } from '../../lib/cancellation-policy';
 import { buildCancellationCandidate, type CancellationBatchRow, type CancellationCandidate, type CancellationFamily } from '../../lib/supplier-cancellation-workflow';
@@ -37,7 +38,6 @@ import { TraverionDateRangeField } from '../../components/calendar/TraverionDate
 import SupplierSupportCaseRespond from '../../components/supplier/SupplierSupportCaseRespond';
 import NoticeCallout from '../../components/NoticeCallout';
 import BookingPickupHistory from '../../components/traveler/BookingPickupHistory';
-import { travelerPickupStatus, travelerPickupStatusLabel } from '../../lib/pickup-area';
 import { PARTNER_CANCEL_REQUEST_SUBMIT_ERROR } from '../../lib/booking-confirmation-copy';
 import { SkeletonListItem } from '../../components/ui/Skeleton';
 import ErrorState from '../../components/ErrorState';
@@ -119,7 +119,7 @@ import {
 import { normalizeRentalDetails } from '../../lib/rental-details';
 import { travelerPublicBookingReference } from '../../lib/public-booking-reference';
 import { fetchSupplierBookingEvents, type SupplierBookingEventRow } from '../../data/supabase-booking-events';
-import { displayListingTitleFromPurchase, displayOptionLabelFromPurchase, displayDurationFromPurchase, displayStayCheckInTimeFromPurchase, displayStayCheckOutTimeFromPurchase, displayCheckInAddressFromPurchase, displayStayHouseRulesFromPurchase, partnerOpsDepartureDisplay, isPurchaseSnapshot, partnerListingFilterLabelFromBookings, displayFulfillmentFromPurchase, type PurchaseSnapshot } from '../../lib/purchase-snapshot';
+import { displayListingTitleFromPurchase, displayOptionLabelFromPurchase, displayDurationFromPurchase, displayStayCheckInTimeFromPurchase, displayStayCheckOutTimeFromPurchase, displayCheckInAddressFromPurchase, displayStayHouseRulesFromPurchase, partnerOpsDepartureDisplay, isPurchaseSnapshot, partnerListingFilterLabelFromBookings, type PurchaseSnapshot } from '../../lib/purchase-snapshot';
 import { optionLogisticsLines, readOptionLogistics } from '../../lib/option-logistics';
 
 const BOOKINGS_PAGE_SIZE = 20;
@@ -341,14 +341,34 @@ function guestPhoneFromNotes(raw: string | null | undefined): string | null {
   return null;
 }
 
-/** Guest writing only. Phone and participant lines already have their own fields. */
+/** Guest writing only. Phone, participants, and place of stay already have their own fields. */
 function customerRequestNotes(raw: string | null | undefined): string {
   return guestFacingBookingNotes(raw)
     .split(/\n+/)
     .map((line) => line.trim())
-    .filter((line) => line.length > 0 && !/^(Guest phone|Participants)\s*:/i.test(line))
+    .filter(
+      (line) =>
+        line.length > 0 &&
+        !/^(Guest phone|Participants|Place of stay)\s*:/i.test(line)
+    )
     .join('\n')
     .trim();
+}
+
+function tourDepartureHasStarted(booking: BookingRow): boolean {
+  const date = (booking.booking_date ?? '').trim();
+  const startHm = booking.start_time ? pgTimeToHm(booking.start_time) : null;
+  if (!date || !startHm) return false;
+  const snapshot =
+    booking.purchase_snapshot && typeof booking.purchase_snapshot === 'object'
+      ? (booking.purchase_snapshot as { departureTimezone?: unknown })
+      : null;
+  const startMs = wallTimeInZoneToUtcMs(
+    date,
+    startHm,
+    resolveDepartureTimezone(snapshot?.departureTimezone)
+  );
+  return startMs != null && Date.now() >= startMs;
 }
 
 async function downloadBookingsCsv(
@@ -2314,10 +2334,17 @@ export default function SupplierBookings({
                     commissionAdjusted,
                   },
                   fulfillmentStatus: booking.service_fulfillment_status ?? 'scheduled',
+                  serviceStarted: tourDepartureHasStarted(booking),
                   fulfillmentHint:
                     String(booking.service_fulfillment_status ?? '').toLowerCase() === 'completed'
-                      ? 'Service attested. Earnings still require reconcile + clearance hold before payout prep.'
-                      : 'Payouts stay held until you mark this tour completed (and ledger reconcile is ok).',
+                      ? 'This tour is marked completed. Earnings stay on hold until the payout date.'
+                      : String(booking.service_fulfillment_status ?? '').toLowerCase() === 'no_show'
+                        ? 'This booking is on hold because the guest did not arrive.'
+                        : String(booking.service_fulfillment_status ?? '').toLowerCase() === 'disputed'
+                          ? 'This booking is on hold while Traverion reviews it.'
+                          : tourDepartureHasStarted(booking)
+                            ? 'Mark the tour completed after it has run.'
+                            : 'Outcome actions become available after departure.',
                 }}
                 busy={busy}
                 canEdit={canEditBookings}
@@ -2363,7 +2390,7 @@ export default function SupplierBookings({
                               status,
                             });
                             if (!res.ok) {
-                              setError(res.error ?? 'Could not update fulfillment');
+                              setError(res.error ?? 'Could not update the tour outcome');
                               return;
                             }
                             setBookings((prev) =>
@@ -2384,29 +2411,18 @@ export default function SupplierBookings({
                     : undefined
                 }
                 extraNotices={
-                  <>
-                    <p className="text-[13px] font-semibold text-ink">
-                      {travelerPickupStatusLabel(
-                        travelerPickupStatus({
-                          fulfillment: displayFulfillmentFromPurchase(booking.purchase_snapshot),
-                          snapshot: booking.purchase_snapshot,
-                          specialRequests: booking.special_requests,
-                        })
-                      )}
-                    </p>
-                    <BookingPickupHistory bookingId={booking.id} />
-                    {['Refund due', 'Refund processing', 'Refund delayed'].includes(
-                      partnerPaymentLabel(booking)
-                    ) ? (
-                      <div className="mt-2 rounded-md border border-black/[0.06] border-l-[3px] border-l-amber-500 bg-paper px-3 py-2">
-                        <p className="text-[13px] font-semibold text-ink">{partnerPaymentLabel(booking)}</p>
-                        <p className="mt-0.5 text-[12px] leading-snug text-ink-muted">
-                          {refundDueManualCopy(inventoryFamily)}
-                        </p>
-                      </div>
-                    ) : null}
-                  </>
+                  ['Refund due', 'Refund processing', 'Refund delayed'].includes(
+                    partnerPaymentLabel(booking)
+                  ) ? (
+                    <div className="mt-2 rounded-md border border-black/[0.06] border-l-[3px] border-l-amber-500 bg-paper px-3 py-2">
+                      <p className="text-[13px] font-semibold text-ink">{partnerPaymentLabel(booking)}</p>
+                      <p className="mt-0.5 text-[12px] leading-snug text-ink-muted">
+                        {refundDueManualCopy(inventoryFamily)}
+                      </p>
+                    </div>
+                  ) : null
                 }
+                pickupHistorySlot={<BookingPickupHistory bookingId={booking.id} />}
                 privateNotesSlot={
                   user?.id ? (
                     <BookingOpsNotesEditor

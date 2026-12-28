@@ -65,7 +65,7 @@ export default function BookingOpsNotesEditor({ supplierId, bookingId, canEdit }
         Private notes
       </h2>
       <p className="tour-ops-detail__muted mb-2">
-        Visible only to your team. Never shown to the traveler or in messages.
+        Visible only to your team. Guests never see these notes.
       </p>
       {loading ? (
         <div className="h-16 rounded-md bg-black/[0.04] animate-pulse" aria-busy="true" />
@@ -81,7 +81,7 @@ export default function BookingOpsNotesEditor({ supplierId, bookingId, canEdit }
             maxLength={4000}
             value={note}
             disabled={!canEdit || saving}
-            placeholder={canEdit ? 'Add a private ops note…' : 'No private note'}
+            placeholder={canEdit ? 'Add a private note…' : 'No private note'}
             onChange={(e) => {
               setNote(e.target.value);
               setDirty(true);
