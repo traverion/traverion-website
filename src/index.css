@@ -17885,6 +17885,32 @@ details:not([open]) > :not(summary) {
   color: var(--tv-income-muted);
 }
 
+.tv-income-stack {
+  margin-left: auto;
+  margin-right: auto;
+  width: 100%;
+  max-width: 1180px;
+  display: flex;
+  flex-direction: column;
+  gap: 1.15rem;
+}
+
+.tv-income-section-title {
+  margin: 0;
+  font-size: 0.9375rem;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--tv-income-ink);
+}
+
+.tv-income-copy {
+  margin: 0;
+  max-width: 42rem;
+  font-size: 0.8125rem;
+  line-height: 1.5;
+  color: var(--tv-income-muted);
+}
+
 
 .tv-income .tv-money-row {
   border-radius: 8px;
@@ -18086,11 +18112,11 @@ details:not([open]) > :not(summary) {
 
 .tv-income-info-strip {
   display: grid;
-  gap: 10px 14px;
+  gap: 14px 18px;
   border: 1px solid var(--tv-income-border);
-  border-radius: 10px;
+  border-radius: 12px;
   background: #fff;
-  padding: 12px 14px;
+  padding: 16px 18px;
 }
 
 @media (min-width: 640px) {
@@ -18107,22 +18133,26 @@ details:not([open]) > :not(summary) {
 
 .tv-income-info-strip__label {
   display: block;
-  margin-bottom: 2px;
+  margin-bottom: 4px;
   font-size: 11px;
-  font-weight: 600;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
   color: var(--tv-income-muted);
 }
 
 .tv-income-info-strip__value {
-  font-size: 13px;
-  font-weight: 600;
+  font-size: 14px;
+  font-weight: 650;
+  letter-spacing: -0.015em;
   color: var(--tv-income-ink);
 }
 
 .tv-income-info-strip__hint {
-  margin-top: 2px;
-  font-size: 11px;
+  margin-top: 4px;
+  font-size: 12px;
   font-weight: 500;
+  line-height: 1.45;
   color: var(--tv-income-muted);
 }
 

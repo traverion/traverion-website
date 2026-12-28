@@ -72,6 +72,18 @@ export function maskIban(iban: string | null | undefined): string {
   return `•••• ${compact.slice(-4)}`;
 }
 
+/** Masked payout account for Income screens. Never returns a full IBAN. */
+export function maskedPayoutAccountLabel(input: {
+  payout_iban?: string | null;
+  payout_iban_last4?: string | null;
+} | null | undefined): string {
+  const iban = (input?.payout_iban ?? '').replace(/\s+/g, '').toUpperCase();
+  const last4 = (input?.payout_iban_last4 ?? '').replace(/\s+/g, '');
+  if (iban.length >= 8) return `${iban.slice(0, 4)} •••• ${iban.slice(-4)}`;
+  if (/^[0-9A-Za-z]{4}$/.test(last4)) return `•••• ${last4}`;
+  return maskIban(iban);
+}
+
 export function earningStatusLabel(status: IncomeEarningStatus): string {
   if (status === 'pending') return 'Pending';
   if (status === 'eligible') return 'Available';

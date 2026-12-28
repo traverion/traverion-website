@@ -69,7 +69,7 @@ import {
   commissionPercentLabel,
   earningStatusExplanation,
   earningStatusLabel,
-  maskIban,
+  maskedPayoutAccountLabel,
   nextPayoutPreparationLabel,
   payoutConfirmedScheduleDate,
   payoutMaySayPaid,
@@ -83,10 +83,9 @@ import {
 import { connectPayoutPresentationStatus } from '../../lib/connect-payout-status';
 import {
   downloadPdf,
-  earningsStatementLines,
+  earningsStatementPdf,
   openPdf,
-  payoutStatementLines,
-  statementPdf,
+  payoutStatementPdf,
 } from '../../lib/supplier-finance-pdf';
 import IncomeFinancialSettings from '../../components/supplier/IncomeFinancialSettings';
 
@@ -909,28 +908,26 @@ export default function SupplierEarnings() {
     ),
   ];
 
-  const openEarningStatement = (row: IncomeEarningRow, download: boolean) => {
+  const openEarningStatement = async (row: IncomeEarningRow, download: boolean) => {
     if (row.grossMinor == null || row.commissionMinor == null || row.commissionBps == null) return;
-    const bytes = statementPdf(
-      earningsStatementLines({
-        reference: `ES-${row.reference}`,
-        issueDate: localYmd(),
-        supplierName: profile?.company_legal_name ?? profile?.display_name ?? null,
-        supplierAddress: supplierAddress || null,
-        businessId: profile?.company_registration_number ?? null,
-        vatId: profile?.vat_id ?? null,
-        bookingReference: row.reference,
-        experience: row.experience,
-        activityDate: row.activityDate,
-        purchaseDate: row.purchaseDate,
-        currency: row.currency,
-        grossMinor: row.grossMinor,
-        commissionMinor: row.commissionMinor,
-        commissionBps: row.commissionBps,
-        netMinor: row.netMinor,
-        payoutStatus: earningStatusLabel(row.status),
-      })
-    );
+    const bytes = await earningsStatementPdf({
+      reference: `ES-${row.reference}`,
+      issueDate: localYmd(),
+      supplierName: profile?.company_legal_name ?? profile?.display_name ?? null,
+      supplierAddress: supplierAddress || null,
+      businessId: profile?.company_registration_number ?? null,
+      vatId: profile?.vat_id ?? null,
+      bookingReference: row.reference,
+      experience: row.experience,
+      activityDate: row.activityDate,
+      purchaseDate: row.purchaseDate,
+      currency: row.currency,
+      grossMinor: row.grossMinor,
+      commissionMinor: row.commissionMinor,
+      commissionBps: row.commissionBps,
+      netMinor: row.netMinor,
+      payoutStatus: earningStatusLabel(row.status),
+    });
     if (download) downloadPdf(`traverion-earnings-${row.reference}.pdf`, bytes);
     else openPdf(bytes);
   };
@@ -945,39 +942,37 @@ export default function SupplierEarnings() {
     }
     const included = await fetchSupplierPayoutPeriodItems(period.id);
     const recon = await payoutReconciliationFor(period, included);
-    const bytes = statementPdf(
-      payoutStatementLines({
-        reference: `PS-${period.period_key}`,
-        issueDate: period.paid_at?.slice(0, 10) || localYmd(),
-        supplierName: profile?.company_legal_name ?? profile?.display_name ?? null,
-        currency: period.currency,
-        periodStart: period.period_start,
-        periodEnd: period.period_end,
-        statusLabel: periodPayoutLabel(period.status, period.paid_at, period.connect_lifecycle),
-        paidAt: period.paid_at,
-        paymentReference: period.paid_via,
-        totalNetMinor: Number(period.amount_minor) || 0,
-        originalBookingRevenueMinor: recon.originalBookingRevenueMinor,
-        customerRefundsMinor: recon.customerRefundsMinor,
-        remainingBookingRevenueMinor: recon.remainingBookingRevenueMinor,
-        platformCommissionMinor: recon.platformCommissionMinor,
-        supplierEarningsMinor: recon.supplierEarningsMinor,
-        previousNegativeBalanceMinor: recon.previousNegativeBalanceMinor,
-        recoveryAppliedMinor: recon.recoveryAppliedMinor,
-        otherAdjustmentsMinor: recon.otherAdjustmentsMinor,
-        outstandingDebtMinor: recon.outstandingDebtMinor,
-        lines: recon.bookings.map((line) => ({
-          reference: line.reference,
-          experience: line.experience,
-          grossMinor: line.originalBookingRevenueMinor,
-          refundsMinor: line.customerRefundsMinor,
-          remainingGrossMinor: line.remainingBookingRevenueMinor,
-          commissionMinor: line.platformCommissionMinor,
-          commissionBps: line.commissionBps,
-          netMinor: line.supplierEarningsMinor,
-        })),
-      })
-    );
+    const bytes = await payoutStatementPdf({
+      reference: `PS-${period.period_key}`,
+      issueDate: period.paid_at?.slice(0, 10) || localYmd(),
+      supplierName: profile?.company_legal_name ?? profile?.display_name ?? null,
+      currency: period.currency,
+      periodStart: period.period_start,
+      periodEnd: period.period_end,
+      statusLabel: periodPayoutLabel(period.status, period.paid_at, period.connect_lifecycle),
+      paidAt: period.paid_at,
+      paymentReference: period.paid_via,
+      totalNetMinor: Number(period.amount_minor) || 0,
+      originalBookingRevenueMinor: recon.originalBookingRevenueMinor,
+      customerRefundsMinor: recon.customerRefundsMinor,
+      remainingBookingRevenueMinor: recon.remainingBookingRevenueMinor,
+      platformCommissionMinor: recon.platformCommissionMinor,
+      supplierEarningsMinor: recon.supplierEarningsMinor,
+      previousNegativeBalanceMinor: recon.previousNegativeBalanceMinor,
+      recoveryAppliedMinor: recon.recoveryAppliedMinor,
+      otherAdjustmentsMinor: recon.otherAdjustmentsMinor,
+      outstandingDebtMinor: recon.outstandingDebtMinor,
+      lines: recon.bookings.map((line) => ({
+        reference: line.reference,
+        experience: line.experience,
+        grossMinor: line.originalBookingRevenueMinor,
+        refundsMinor: line.customerRefundsMinor,
+        remainingGrossMinor: line.remainingBookingRevenueMinor,
+        commissionMinor: line.platformCommissionMinor,
+        commissionBps: line.commissionBps,
+        netMinor: line.supplierEarningsMinor,
+      })),
+    });
     if (download) downloadPdf(`traverion-payout-${period.period_key}.pdf`, bytes);
     else openPdf(bytes);
   };
@@ -985,39 +980,37 @@ export default function SupplierEarnings() {
   const openPreparationStatement = async (period: SupplierPayoutPeriodRow, download: boolean) => {
     const included = await fetchSupplierPayoutPeriodItems(period.id);
     const recon = await payoutReconciliationFor(period, included);
-    const bytes = statementPdf(
-      payoutStatementLines({
-        reference: `PS-${period.period_key}`,
-        issueDate: localYmd(),
-        supplierName: profile?.company_legal_name ?? profile?.display_name ?? null,
-        currency: period.currency,
-        periodStart: period.period_start,
-        periodEnd: period.period_end,
-        statusLabel: periodPayoutLabel(period.status, period.paid_at, period.connect_lifecycle),
-        paidAt: null,
-        paymentReference: null,
-        totalNetMinor: Number(period.amount_minor) || 0,
-        originalBookingRevenueMinor: recon.originalBookingRevenueMinor,
-        customerRefundsMinor: recon.customerRefundsMinor,
-        remainingBookingRevenueMinor: recon.remainingBookingRevenueMinor,
-        platformCommissionMinor: recon.platformCommissionMinor,
-        supplierEarningsMinor: recon.supplierEarningsMinor,
-        previousNegativeBalanceMinor: recon.previousNegativeBalanceMinor,
-        recoveryAppliedMinor: recon.recoveryAppliedMinor,
-        otherAdjustmentsMinor: recon.otherAdjustmentsMinor,
-        outstandingDebtMinor: recon.outstandingDebtMinor,
-        lines: recon.bookings.map((line) => ({
-          reference: line.reference,
-          experience: line.experience,
-          grossMinor: line.originalBookingRevenueMinor,
-          refundsMinor: line.customerRefundsMinor,
-          remainingGrossMinor: line.remainingBookingRevenueMinor,
-          commissionMinor: line.platformCommissionMinor,
-          commissionBps: line.commissionBps,
-          netMinor: line.supplierEarningsMinor,
-        })),
-      })
-    );
+    const bytes = await payoutStatementPdf({
+      reference: `PS-${period.period_key}`,
+      issueDate: localYmd(),
+      supplierName: profile?.company_legal_name ?? profile?.display_name ?? null,
+      currency: period.currency,
+      periodStart: period.period_start,
+      periodEnd: period.period_end,
+      statusLabel: periodPayoutLabel(period.status, period.paid_at, period.connect_lifecycle),
+      paidAt: null,
+      paymentReference: null,
+      totalNetMinor: Number(period.amount_minor) || 0,
+      originalBookingRevenueMinor: recon.originalBookingRevenueMinor,
+      customerRefundsMinor: recon.customerRefundsMinor,
+      remainingBookingRevenueMinor: recon.remainingBookingRevenueMinor,
+      platformCommissionMinor: recon.platformCommissionMinor,
+      supplierEarningsMinor: recon.supplierEarningsMinor,
+      previousNegativeBalanceMinor: recon.previousNegativeBalanceMinor,
+      recoveryAppliedMinor: recon.recoveryAppliedMinor,
+      otherAdjustmentsMinor: recon.otherAdjustmentsMinor,
+      outstandingDebtMinor: recon.outstandingDebtMinor,
+      lines: recon.bookings.map((line) => ({
+        reference: line.reference,
+        experience: line.experience,
+        grossMinor: line.originalBookingRevenueMinor,
+        refundsMinor: line.customerRefundsMinor,
+        remainingGrossMinor: line.remainingBookingRevenueMinor,
+        commissionMinor: line.platformCommissionMinor,
+        commissionBps: line.commissionBps,
+        netMinor: line.supplierEarningsMinor,
+      })),
+    });
     if (download) downloadPdf(`traverion-payout-prep-${period.period_key}.pdf`, bytes);
     else openPdf(bytes);
   };
@@ -1096,13 +1089,14 @@ export default function SupplierEarnings() {
   }, [exportMenuOpen]);
 
   const payoutStatus = supplierOperationalIndicators(profile, payoutGatesOpen).payouts;
+  const maskedBankAccount = maskedPayoutAccountLabel(profile);
 
   return (
     <div className={`${SUPPLIER_PAGE_CLASS} tv-income font-sans`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
           <div className="flex flex-wrap items-center gap-2">
-            <h1 className="partner-page-title">Income & Payouts</h1>
+            <h1 className="tv-income-title">Income & Payouts</h1>
             {showAdminStripeTestDiagnostics() ? (
               <span
                 className="rounded-md border border-amber-300 bg-amber-50 px-2 py-0.5 text-[10px] font-bold uppercase tracking-[0.08em] text-amber-950"
@@ -1174,8 +1168,8 @@ export default function SupplierEarnings() {
           including zero activity (€0 / empty tables). Never replace the dashboard with a page-level empty card.
           Failed loads stay on ErrorState above — never painted as success-like zeros. */}
       {!error && !loading && tab === 'overview' ? (
-        <div className="mx-auto w-full max-w-[1180px] space-y-4">
-          <div className="grid grid-cols-1 gap-3 md:grid-cols-2" data-testid="income-overview-primary-cards">
+        <div className="tv-income-stack">
+          <div className="grid grid-cols-1 gap-4 md:grid-cols-2" data-testid="income-overview-primary-cards">
             <div className="tv-income-metric tv-income-metric--hero">
               <p className="tv-income-metric__label">Next payout — eligible</p>
               <p className="tv-income-metric__value">
@@ -1184,7 +1178,7 @@ export default function SupplierEarnings() {
               <p className="tv-income-metric__hint">
                 {eligibleForNextPayout.length === 0
                   ? 'No cleared earnings waiting for the next payout'
-                  : `${eligibleForNextPayout.length} booking${eligibleForNextPayout.length === 1 ? '' : 's'} · excludes amounts already allocated to a payout period`}
+                  : `${eligibleForNextPayout.length} booking${eligibleForNextPayout.length === 1 ? '' : 's'} ready for the next payout`}
               </p>
               {(() => {
                 const confirmed = payoutConfirmedScheduleDate(nextPeriod);
@@ -1192,7 +1186,7 @@ export default function SupplierEarnings() {
                   <p className="tv-income-metric__hint mt-1">
                     {confirmed
                       ? `Scheduled transfer date · ${incomeDate(confirmed)}`
-                      : 'Transfer date shown only when confirmed'}
+                      : 'Transfer date appears when confirmed'}
                   </p>
                 );
               })()}
@@ -1205,7 +1199,7 @@ export default function SupplierEarnings() {
               <p className="tv-income-metric__hint">
                 {awaitingClearanceRows.length === 0
                   ? 'No earnings waiting on service completion'
-                  : `${awaitingClearanceRows.length} booking${awaitingClearanceRows.length === 1 ? '' : 's'} · moves here to eligible when cleared`}
+                  : `${awaitingClearanceRows.length} booking${awaitingClearanceRows.length === 1 ? '' : 's'} waiting for service completion`}
               </p>
             </div>
           </div>
@@ -1217,7 +1211,7 @@ export default function SupplierEarnings() {
                 <strong className="font-semibold tabular-nums text-red-800">
                   −{formatIncomeMoney(Math.abs(recoveryBalance), summaryCurrency)}
                 </strong>
-                . This debt reduces future prepared payouts and is never hidden as €0.00 without explanation.
+                . This debt reduces future payouts.
               </p>
             </NoticeCallout>
           ) : null}
@@ -1235,8 +1229,8 @@ export default function SupplierEarnings() {
               </p>
               <p className="tv-income-info-strip__hint">
                 {nextPeriod
-                  ? `Period ${nextPeriod.period_key} · eligible earnings ≠ bank transfer`
-                  : 'Eligible earnings stay unallocated until Traverion prepares a period'}
+                  ? `Period ${nextPeriod.period_key}`
+                  : 'Prepared after Traverion opens the next period'}
               </p>
             </div>
             <div>
@@ -1246,7 +1240,7 @@ export default function SupplierEarnings() {
                   ? incomeDate(payoutConfirmedScheduleDate(nextPeriod))
                   : 'Not confirmed'}
               </p>
-              <p className="tv-income-info-strip__hint">Confirmed bank schedule only</p>
+              <p className="tv-income-info-strip__hint">Shown when a bank date is confirmed</p>
             </div>
             <div>
               <span className="tv-income-info-strip__label">Payout account</span>
@@ -1254,14 +1248,17 @@ export default function SupplierEarnings() {
                 <span className={partnerStatusDotClass(payoutStatus.kind)} aria-hidden />
                 <span className="partner-status-label">{payoutStatus.headline}</span>
               </p>
-              <p className="tv-income-info-strip__hint">{payoutStatus.detail}</p>
+              <p className="tv-income-info-strip__hint">
+                {maskedBankAccount || payoutStatus.detail}
+                {maskedBankAccount && profile?.payout_bic ? ` · BIC ${profile.payout_bic}` : ''}
+              </p>
             </div>
           </section>
-          <p className="text-[12px] text-[#52525b]">{nextPayoutLabel}</p>
+          <p className="tv-income-copy">{nextPayoutLabel}</p>
 
           <section>
             <div className="flex items-baseline justify-between gap-2">
-              <h2 className="text-sm font-bold text-[#18181b]">Eligible for next payout</h2>
+              <h2 className="tv-income-section-title">Eligible for next payout</h2>
               <button type="button" className="text-[12px] font-semibold text-[#073b83]" onClick={() => setTabAndUrl('earnings')}>
                 View all earnings
               </button>
@@ -1295,7 +1292,7 @@ export default function SupplierEarnings() {
 
           <section>
             <div className="flex items-baseline justify-between gap-2">
-              <h2 className="text-sm font-bold text-[#18181b]">Last completed payout</h2>
+              <h2 className="tv-income-section-title">Last completed payout</h2>
               <button type="button" className="text-[12px] font-semibold text-[#073b83]" onClick={() => setTabAndUrl('payouts')}>
                 View all payouts
               </button>
@@ -1305,7 +1302,7 @@ export default function SupplierEarnings() {
                 className="partner-empty--inset"
                 icon={Wallet}
                 title="No completed payouts yet"
-                body="When a payout period is confirmed, it appears here with its statement under Documents."
+                body="Confirmed payouts appear here with the statement."
               />
             ) : (
               <div className="mt-2 overflow-hidden rounded-[10px] border border-[#e5e7eb] bg-white">
@@ -1356,14 +1353,14 @@ export default function SupplierEarnings() {
       ) : null}
 
       {!error && !loading && tab === 'earnings' ? (
-        <div className="mx-auto w-full max-w-[1180px] space-y-3">
+        <div className="tv-income-stack">
           {recoveryBalance < 0 ? (
             <NoticeCallout title="Outstanding recovery balance" tone="warn">
               Outstanding recovery balance:{' '}
               <strong className="font-semibold tabular-nums text-red-800">
                 −{formatIncomeMoney(Math.abs(recoveryBalance), summaryCurrency)}
               </strong>
-              . Debt offsets reduce prepared payout nets; they are not silently erased.
+              . This debt reduces future payouts.
             </NoticeCallout>
           ) : null}
           <div className="tv-income-filters">
@@ -1556,12 +1553,11 @@ export default function SupplierEarnings() {
       ) : null}
 
       {!error && !loading && tab === 'payouts' ? (
-        <div className="mx-auto w-full max-w-[1180px] space-y-3">
-          <NoticeCallout title="How payout statuses work" tone="info">
-            Traverion prepares payout periods from cleared earnings. Funds sent to your payout account are not the same as
-            money arriving in your bank — bank payout confirmation is tracked separately.
+        <div className="tv-income-stack">
+          <NoticeCallout title="Payout status" tone="info">
+            Prepared periods are not bank payments. A payout is complete only after bank confirmation.
           </NoticeCallout>
-          <p className="text-[12px] text-[#71717a]">{nextPayoutLabel}</p>
+          <p className="tv-income-copy">{nextPayoutLabel}</p>
           <ul className="divide-y divide-[#e5e7eb] overflow-hidden rounded-[10px] border border-[#e5e7eb] bg-white">
             {payoutPeriods.length === 0 && filteredEarningsInWindow.length === 0 ? (
               <li>
@@ -1612,7 +1608,7 @@ export default function SupplierEarnings() {
       ) : null}
 
       {!error && !loading && tab === 'documents' ? (
-        <div className="mx-auto w-full max-w-[1180px] space-y-3">
+        <div className="tv-income-stack">
           <div className="flex flex-wrap items-end gap-2">
             {(['all', 'payouts', 'confirmations'] as const).map((kind) => (
               <button
@@ -1702,8 +1698,8 @@ export default function SupplierEarnings() {
               </ul>
             );
           })()}
-          <p className="text-[12px] text-[#52525b]">
-            One payout statement per confirmed payout period (included bookings, commission, adjustments, net). Payment confirmations appear only when a transfer is confirmed. READY periods never appear as paid documents. Booking details remain on Earnings.
+          <p className="tv-income-copy">
+            One payout statement per confirmed payout period. Payment confirmations appear after a transfer is confirmed. Booking details stay on Earnings.
           </p>
         </div>
       ) : null}
@@ -1799,7 +1795,7 @@ export default function SupplierEarnings() {
                 type="button"
                 className="tv-btn-primary h-9 px-3 text-[13px]"
                 disabled={selectedEarning.grossMinor == null}
-                onClick={() => openEarningStatement(selectedEarning, false)}
+                onClick={() => void openEarningStatement(selectedEarning, false)}
               >
                 View statement
               </button>
@@ -1865,7 +1861,7 @@ export default function SupplierEarnings() {
               </div>
               <div>
                 <dt className="text-[11px] font-semibold text-[#71717a]">Account</dt>
-                <dd className="tabular-nums">{maskIban(profile?.payout_iban) || 'Not on file'}</dd>
+                <dd className="tabular-nums">{maskedBankAccount || 'Not on file'}</dd>
               </div>
               <div>
                 <dt className="text-[11px] font-semibold text-[#71717a]">Completion</dt>
@@ -1938,7 +1934,7 @@ export default function SupplierEarnings() {
             (selectedPayout.connect_lifecycle ?? 'internal_only') !== 'bank_payout_paid' ? (
               <p className="mt-4 text-[12px] leading-relaxed text-[#52525b]">
                 Status: {periodPayoutLabel(selectedPayout.status, selectedPayout.paid_at, selectedPayout.connect_lifecycle)}.
-                A completed payout statement downloads only after bank payout confirmation. Sending funds to your payout account alone is not a bank payment.
+                The completed statement is available after bank confirmation.
               </p>
             ) : (
               <div className="mt-4 flex flex-wrap gap-2">

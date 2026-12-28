@@ -7,7 +7,7 @@ import {
 import { invokeConnectSupplierOnboarding } from '../../data/supabase-connect-onboarding';
 import type { SupplierCommercialTermsRow } from '../../data/supabase-earnings';
 import { bankAlreadyManaged } from '../../lib/verification-workspace-lifecycle';
-import { maskIban } from '../../lib/supplier-income';
+import { maskedPayoutAccountLabel } from '../../lib/supplier-income';
 import { PARTNER_HELP } from '../../lib/partnerHelpCopy';
 import { partnerStatusDotClass, supplierOperationalIndicators } from '../../lib/supplier-verification-state';
 import { formatBpsAsPercent } from '../../lib/commercial-money';
@@ -109,7 +109,7 @@ export default function IncomeFinancialSettings({
   const hasConnectedAccount = Boolean(profile?.stripe_connected_account_id);
   const operations = supplierOperationalIndicators(profile, payoutGatesOpen);
   const bankOk = bankAlreadyManaged(profile);
-  const maskedIban = maskIban(profile?.payout_iban);
+  const maskedIban = maskedPayoutAccountLabel(profile);
   const currency = (payoutCurrency || 'EUR').toUpperCase();
   const frequencyQuote = payoutFrequencyQuote(commercialTerms?.commission_bps);
 
@@ -204,8 +204,9 @@ export default function IncomeFinancialSettings({
 
       <SettingsCard title="Bank account" help={PARTNER_HELP.bankAccount}>
         {bankOk || maskedIban ? (
-          <dl className="grid grid-cols-1 gap-x-8 gap-y-4 sm:grid-cols-2">
+          <dl className="grid grid-cols-1 gap-x-8 gap-y-5 sm:grid-cols-2">
             <Fact label="Account" value={maskedIban || 'Connected'} />
+            {profile?.payout_bic ? <Fact label="BIC" value={profile.payout_bic} /> : null}
             <Fact
               label="Status"
               value={bankStatusLabel({
@@ -219,8 +220,8 @@ export default function IncomeFinancialSettings({
             <p className="text-sm font-semibold text-[#18181b]">No bank account linked</p>
             <p className="mx-auto mt-1 max-w-sm text-[13px] leading-relaxed text-[#71717a]">
               {operations.account.actionLabel
-                ? 'Add a bank account during verification. The full account number stays hidden.'
-                : 'A bank account appears here after verification. The full account number stays hidden.'}
+                ? 'Add a bank account during verification. Only a masked number is shown here.'
+                : 'A masked account number appears here after verification.'}
             </p>
             {operations.account.actionLabel ? (
               <button
@@ -294,13 +295,13 @@ export default function IncomeFinancialSettings({
             })}
           </div>
           <p className="mt-3 text-[12px] leading-5 text-[#71717a]">
-            Existing bookings keep the commission already agreed. This choice does not send a payout.
+            Existing bookings keep their agreed commission. Saving this does not send a payout.
           </p>
         </fieldset>
         <label className="mt-5 block">
           <span className="text-[13px] font-semibold text-[#18181b]">Minimum payout</span>
           <span className="mt-1 block text-[12px] text-[#71717a]">
-            Leave blank for no minimum. Amounts are in {currency}. Saving this does not send a payout.
+            Leave blank for no minimum. Amounts are in {currency}.
           </span>
           <input
             type="text"

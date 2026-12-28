@@ -3,6 +3,7 @@ import { splitGrossByCommissionBps } from './commercial-money';
 import {
   buildIncomeEarningRows,
   maskIban,
+  maskedPayoutAccountLabel,
   payoutMaySayPaid,
   payoutPresentationStatus,
   sumNetMinor,
@@ -126,6 +127,9 @@ describe('supplier net earnings', () => {
     expect(payoutPresentationStatus('settled_zero', '2027-04-01T00:00:00Z')).toBe('Settled at zero');
     expect(payoutMaySayPaid('settled_zero', '2027-04-01T00:00:00Z')).toBe(false);
     expect(maskIban('FI2112345600000785')).toBe('•••• 0785');
+    expect(maskedPayoutAccountLabel({ payout_iban: 'FI2112345600000785' })).toBe('FI21 •••• 0785');
+    expect(maskedPayoutAccountLabel({ payout_iban: null, payout_iban_last4: '0785' })).toBe('•••• 0785');
+    expect(maskedPayoutAccountLabel({ payout_iban: 'FI2112345600000785' })).not.toContain('123456');
   });
 
   it('puts gross, commission, and net on the statement and keeps the payout statement from claiming a transfer', () => {
