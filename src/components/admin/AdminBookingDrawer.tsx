@@ -29,7 +29,8 @@ import {
   buildAdminBookingTimeline,
 } from '../../lib/admin-booking-ops';
 import { fromMinorUnits, toMinorUnits } from '../../lib/commercial-money';
-import { adminRoleCanUseOwnerControls, fetchAdminStaffRole, type AdminStaffRole } from '../../lib/admin-staff-role';
+import { adminRoleCanUseOwnerControls, fetchAdminAccess, type AdminStaffRole } from '../../lib/admin-staff-role';
+import type { AdminPermission } from '../../lib/admin-team';
 import StatusChip, { toneForPaymentLabel } from '../StatusChip';
 import NoticeCallout from '../NoticeCallout';
 import type { AdminBookingRow } from './AdminBookingsPanel';
@@ -158,7 +159,8 @@ export default function AdminBookingDrawer({
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [tab, setTab] = useState<DetailTab>('overview');
-  const [role, setRole] = useState<AdminStaffRole>('owner');
+  const [role, setRole] = useState<AdminStaffRole | null>(null);
+  const [permissions, setPermissions] = useState<AdminPermission[]>([]);
   const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundKind, setRefundKind] = useState<'full' | 'partial'>('full');
@@ -210,7 +212,10 @@ export default function AdminBookingDrawer({
   }, [load]);
 
   useEffect(() => {
-    void fetchAdminStaffRole().then(setRole);
+    void fetchAdminAccess().then((access) => {
+      setRole(access.role);
+      setPermissions(access.permissions);
+    });
   }, []);
 
   useEffect(() => {
@@ -246,6 +251,8 @@ export default function AdminBookingDrawer({
   const payLabel = booking ? partnerPaymentLabel(booking) : '';
   const paid = booking ? isPaidPaymentStatus(booking.payment_status) : false;
   const owner = adminRoleCanUseOwnerControls(role);
+  const canPrepareRefund = owner || permissions.includes('refunds');
+  const canInvestigate = owner || permissions.includes('investigations');
   const timeline = useMemo(() => {
     if (!booking || !detail) return [];
     return buildAdminBookingTimeline({
@@ -468,7 +475,7 @@ export default function AdminBookingDrawer({
                     <div><dt className="text-[12px] text-[#71717a]">Supplier earnings</dt><dd className="text-base font-semibold tabular-nums">{moneyMinor(snap?.remaining_supplier_minor ?? snap?.supplier_minor ?? detail.investigation?.earning_item?.amount_minor, snap?.currency || currency)}</dd></div>
                     <div><dt className="text-[12px] text-[#71717a]">Payout status</dt><dd>{payoutStatusLabel(detail.investigation?.payout_period?.status)}</dd></div>
                   </dl>
-                  {owner ? (
+                  {canInvestigate ? (
                     <div className="mt-3">
                       <button type="button" className="text-[13px] font-medium text-[#073b83]" onClick={() => setBreakdownOpen((open) => !open)}>
                         {breakdownOpen ? 'Hide financial breakdown' : 'Show financial breakdown'}
@@ -511,13 +518,13 @@ export default function AdminBookingDrawer({
                     {owner && stripeUrl ? (
                       <a className="tv-btn-secondary inline-flex h-9 items-center px-3 text-[13px]" href={stripeUrl} target="_blank" rel="noreferrer">Open payment</a>
                     ) : null}
-                    {owner ? (
+                    {canPrepareRefund ? (
                       <>
                         <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={!paid} onClick={() => openRefund('full')}>Prepare full refund</button>
                         <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={!paid} onClick={() => openRefund('partial')}>Prepare partial refund</button>
                       </>
                     ) : (
-                      <p className="text-[12px] text-[#52525b]">Refunds are limited to owner accounts.</p>
+                      <p className="text-[12px] text-[#52525b]">Refund preparation is limited to finance and owner accounts.</p>
                     )}
                   </div>
                   <div className="rounded-lg border border-[#e5e7eb] bg-[#fafafa] p-3 text-[13px] text-[#52525b]">
@@ -549,7 +556,7 @@ export default function AdminBookingDrawer({
             </div>
           ) : null}
         </div>
-        {refundOpen && booking && owner ? (
+        {refundOpen && booking && canPrepareRefund ? (
           <div className="border-t border-[#e5e7eb] bg-[#fafafa] px-4 py-3">
             <p className="text-sm font-semibold">Prepare {refundKind} refund for {reference}</p>
             <p className="mt-1 text-[12px] text-[#52525b]">

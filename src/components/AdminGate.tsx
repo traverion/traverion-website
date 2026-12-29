@@ -4,6 +4,8 @@ import { verifyTraverionPanelAccess } from '../lib/adminAuth';
 import { supabase } from '../lib/supabase';
 import AdminDashboard from '../pages/AdminDashboard';
 import AdminStaffLogin from './admin/AdminStaffLogin';
+import AdminMfaChallenge from './admin/AdminMfaChallenge';
+import { adminUiMfaEnforcementRequired, jwtAssuranceLevel } from '../lib/admin-mfa';
 import { BRAND_LOGO_SRC } from '../lib/brandAssets';
 import { Loader2, LogOut } from 'lucide-react';
 import { publicMarketingSiteUrl } from '../lib/adminHost';
@@ -19,6 +21,8 @@ type AdminGateProps = {
 export default function AdminGate({ mode = 'gate' }: AdminGateProps) {
   const { user, loading, signOut } = useAuth();
   const [panelAllowed, setPanelAllowed] = useState<boolean | null>(null);
+  const [mfaSatisfied, setMfaSatisfied] = useState(!adminUiMfaEnforcementRequired());
+  const [mfaChecked, setMfaChecked] = useState(!adminUiMfaEnforcementRequired());
   /** Avoid re-running panel verify on every `user` object reference change (TOKEN_REFRESHED, etc.). */
   const panelVerifyUserIdRef = useRef<string | null>(null);
 
@@ -45,8 +49,20 @@ export default function AdminGate({ mode = 'gate' }: AdminGateProps) {
     }
 
     let cancelled = false;
-    void verifyTraverionPanelAccess(supabase, user).then((ok) => {
-      if (!cancelled) setPanelAllowed(ok);
+    void verifyTraverionPanelAccess(supabase, user).then(async (ok) => {
+      if (cancelled) return;
+      setPanelAllowed(ok);
+      if (!ok || !adminUiMfaEnforcementRequired() || !supabase) {
+        setMfaSatisfied(true);
+        setMfaChecked(true);
+        return;
+      }
+      const { data } = await supabase.auth.getSession();
+      const aal = data.session?.access_token ? jwtAssuranceLevel(data.session.access_token) : null;
+      if (!cancelled) {
+        setMfaSatisfied(aal === 'aal2');
+        setMfaChecked(true);
+      }
     });
     return () => {
       cancelled = true;
@@ -70,6 +86,18 @@ export default function AdminGate({ mode = 'gate' }: AdminGateProps) {
         <p className="text-sm">Verifying access…</p>
       </div>
     );
+  }
+
+  if (user && panelAllowed === true && !mfaChecked) {
+    return (
+      <div className="min-h-screen flex flex-col items-center justify-center gap-3 bg-paper text-ink-muted">
+        <p className="text-sm">Checking authenticator…</p>
+      </div>
+    );
+  }
+
+  if (user && panelAllowed === true && !mfaSatisfied) {
+    return <AdminMfaChallenge onVerified={() => setMfaSatisfied(true)} />;
   }
 
   if (user && panelAllowed === true) {

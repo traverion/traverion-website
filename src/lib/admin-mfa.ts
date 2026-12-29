@@ -22,3 +22,7 @@ export function adminMfaChallengeSatisfied(input: {
   if (!adminMfaEnforcementRequired(input.enforcement)) return true;
   return input.aal === 'aal2';
 }
+
+export function adminUiMfaEnforcementRequired(): boolean {
+  return adminMfaEnforcementRequired(import.meta.env.VITE_ADMIN_MFA_ENFORCEMENT);
+}

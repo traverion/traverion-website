@@ -442,8 +442,8 @@ export default function AdminShell() {
       <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-5 lg:py-6" key={activeTab}>
         <AdminMfaBanner />
         <Suspense fallback={<AdminPanelFallback />}>
-          {activeTab === 'overview' && <LiveOverview onJump={setTab} />}
-          {activeTab === 'bookings' && <AdminBookingsPanel />}
+          {activeTab === 'overview' && tabAllowed('overview', permissions) && <LiveOverview onJump={setTab} />}
+          {activeTab === 'bookings' && tabAllowed('bookings', permissions) && <AdminBookingsPanel />}
           {activeTab === 'finance' && tabAllowed('finance', permissions) && <AdminFinancePanel />}
           {activeTab === 'commercial' && tabAllowed('commercial', permissions) && <AdminCommercialPanel />}
           {activeTab === 'live_v2_pilot' && tabAllowed('live_v2_pilot', permissions) && (
@@ -456,43 +456,43 @@ export default function AdminShell() {
           )}
           {activeTab === 'team' && tabAllowed('team', permissions) && <AdminTeamPanel />}
           {activeTab === 'auth_records' && tabAllowed('auth_records', permissions) && <AdminAuthRecordsPanel />}
-          {activeTab === 'suppliers_dir' && (
+          {activeTab === 'suppliers_dir' && tabAllowed('suppliers_dir', permissions) && (
             <Suspense fallback={<AdminPanelFallback />}>
               <AdminSupplierDirectoryPanel />
             </Suspense>
           )}
-          {activeTab === 'customers' && (
+          {activeTab === 'customers' && tabAllowed('customers', permissions) && (
             <Suspense fallback={<AdminPanelFallback />}>
               <AdminCustomersPanel />
             </Suspense>
           )}
-          {activeTab === 'suppliers' && (
+          {activeTab === 'suppliers' && tabAllowed('suppliers', permissions) && (
             <PanelFrame title="Supplier reviews" subtitle="Review business and payout submissions.">
               <AdminSupplierVerificationPanel />
             </PanelFrame>
           )}
-          {activeTab === 'past_verifications' && (
+          {activeTab === 'past_verifications' && tabAllowed('past_verifications', permissions) && (
             <PanelFrame title="Past reviews" subtitle="Previous verification decisions.">
               <AdminPastVerificationsPanel />
             </PanelFrame>
           )}
-          {activeTab === 'listings' && (
+          {activeTab === 'listings' && tabAllowed('listings', permissions) && (
             <PanelFrame title="Listings" subtitle="Review published tours and stays.">
               <AdminListingsModerationPanel />
             </PanelFrame>
           )}
-          {activeTab === 'destinations' && (
+          {activeTab === 'destinations' && tabAllowed('destinations', permissions) && (
             <PanelFrame title="Destinations" subtitle="Country, region, and city pages.">
               <AdminDestinationsPanel />
             </PanelFrame>
           )}
-          {activeTab === 'inquiries' && <AdminInquiriesPanel />}
-          {activeTab === 'reports' && (
+          {activeTab === 'inquiries' && tabAllowed('inquiries', permissions) && <AdminInquiriesPanel />}
+          {activeTab === 'reports' && tabAllowed('reports', permissions) && (
             <PanelFrame title="Reports" subtitle="Review reported content and reviews.">
               <AdminContentReportsPanel />
             </PanelFrame>
           )}
-          {activeTab === 'support_cases' && (
+          {activeTab === 'support_cases' && tabAllowed('support_cases', permissions) && (
             <PanelFrame
               title="Support"
               subtitle="Customer booking protection cases."
@@ -500,7 +500,7 @@ export default function AdminShell() {
               <AdminSupportCasesPanel />
             </PanelFrame>
           )}
-          {activeTab === 'portal_messages' && <AdminSupplierPortalMessagesPanel />}
+          {activeTab === 'portal_messages' && tabAllowed('portal_messages', permissions) && <AdminSupplierPortalMessagesPanel />}
         </Suspense>
       </main>
     </div>

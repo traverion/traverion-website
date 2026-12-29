@@ -264,6 +264,7 @@ serve(async (req) => {
       .update({ status: next, previous_status: null, spam_reason: null, awaiting_response: false })
       .eq('id', inquiryId);
     if (updated.error) return json({ error: 'Could not reopen this inquiry.' }, 500);
+    await recordAdminAudit(admin, email, 'reopen_inquiry', inquiryId, { status: next });
     return json({ ok: true });
   }
 
@@ -281,6 +282,7 @@ serve(async (req) => {
         .eq('id', row.id);
       if (updated.error) return json({ error: 'Could not move inquiries to spam.' }, 500);
     }
+    await recordAdminAudit(admin, email, 'mark_inquiry_spam', targetIds[0] ?? null, { count: targetIds.length });
     return json({ ok: true, updated: targetIds.length });
   }
 
@@ -291,7 +293,9 @@ serve(async (req) => {
     if (assignee && !allowed.some((item) => item.email === assignee)) {
       return json({ error: 'Choose a Traverion employee.' }, 400);
     }
-    return updateIds({ assigned_to: assignee || null }, targetIds);
+    const response = await updateIds({ assigned_to: assignee || null }, targetIds);
+    if (response.ok) await recordAdminAudit(admin, email, 'assign_inquiry', targetIds[0] ?? null, { count: targetIds.length });
+    return response;
   }
 
   if (action === 'add_note') {

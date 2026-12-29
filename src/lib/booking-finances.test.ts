@@ -131,6 +131,7 @@ describe('booking finances summary', () => {
     expect(panel).toContain('Prepare refund');
     expect(panel).toContain('View transaction history');
     expect(panel).toContain('adminRoleCanUseOwnerControls');
+    expect(panel).toContain('canPrepareRefund');
     expect(panel).not.toContain('Booking financial investigation');
   });
 

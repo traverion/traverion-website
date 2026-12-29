@@ -41,15 +41,16 @@ describe('Batch E financial permission matrix', () => {
     }
   });
 
-  it('lets finance read reports and investigations and mutate holds, refunds, and payouts', () => {
+  it('lets finance read reports and investigations and prepare refunds without execution', () => {
     expect(allowed('finance', 'finance_summary')).toBe(true);
     expect(allowed('finance', 'booking_financial_investigation')).toBe(true);
     expect(allowed('finance', 'tour_payout_readiness')).toBe(true);
-    expect(allowed('finance', 'financial_hold_set')).toBe(true);
-    expect(allowed('finance', 'financial_hold_release')).toBe(true);
+    expect(allowed('finance', 'payout_periods_list')).toBe(true);
     expect(allowed('finance', 'prepare_refund_instruction')).toBe(true);
-    expect(allowed('finance', 'record_supplier_payout')).toBe(true);
-    expect(allowed('finance', 'prepare_due_payouts')).toBe(true);
+    expect(allowed('finance', 'financial_hold_set')).toBe(false);
+    expect(allowed('finance', 'financial_hold_release')).toBe(false);
+    expect(allowed('finance', 'record_supplier_payout')).toBe(false);
+    expect(allowed('finance', 'prepare_due_payouts')).toBe(false);
     expect(allowed('finance', 'commercial_terms_set')).toBe(false);
     expect(allowed('finance', 'traveler_checkout_set')).toBe(false);
   });
@@ -81,8 +82,9 @@ describe('Batch E financial permission matrix', () => {
     );
     expect(edge).toContain('actionAllowed');
     expect(edge).not.toContain("OWNER_ONLY_ACTIONS.has(body.action) && staffRole !== 'owner'");
-    expect(permissions).toContain("financial_hold_set: 'refunds'");
+    expect(permissions).toContain("financial_hold_set: 'owner'");
     expect(permissions).toContain("prepare_refund_instruction: 'refunds'");
+    expect(permissions).toContain("record_supplier_payout: 'owner'");
     expect(permissions).toContain("booking_financial_investigation: 'investigations'");
   });
 

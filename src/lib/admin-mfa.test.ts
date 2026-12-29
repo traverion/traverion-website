@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { adminMfaChallengeSatisfied, adminMfaEnforcementRequired, jwtAssuranceLevel } from './admin-mfa';
 
@@ -21,5 +23,14 @@ describe('admin MFA enforcement readiness', () => {
     expect(adminMfaChallengeSatisfied({ enforcement: 'required', aal: 'aal1' })).toBe(false);
     expect(adminMfaChallengeSatisfied({ enforcement: 'required', aal: 'aal2' })).toBe(true);
     expect(adminMfaChallengeSatisfied({ enforcement: 'required', aal: null })).toBe(false);
+  });
+});
+
+describe('admin MFA recovery documentation', () => {
+  it('documents owner lockout recovery without enabling production enforcement', () => {
+    const recovery = readFileSync(resolve(__dirname, '../../supabase/manual/admin_mfa_recovery.md'), 'utf8');
+    expect(recovery).toContain('Owner lockout recovery');
+    expect(recovery).toContain('grant_traverion_admin.sql');
+    expect(recovery).toContain('Do not enforce MFA in production');
   });
 });

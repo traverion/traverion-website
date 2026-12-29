@@ -57,15 +57,24 @@ export function effectivePermissions(input: {
 
 export function actionAllowed(action: string, role: AdminRole, permissions: readonly string[]): boolean {
   if (action === 'marketplace_reset') return false;
+  if (action === 'admin_session') return true;
   if (role === 'owner') return true;
-  const required: Record<string, AdminPermission> = {
+  const required: Record<string, AdminPermission | 'owner'> = {
     prepare_refund_instruction: 'refunds',
+    financial_hold_set: 'owner',
+    financial_hold_release: 'owner',
+    record_supplier_payout: 'owner',
+    mark_payout_period_paid: 'owner',
+    prepare_due_payouts: 'owner',
     bookings_list: 'bookings',
+    booking_financial_investigation: 'investigations',
     consumers_directory: 'customers',
     users_list: 'technical',
+    commercial_terms_set: 'financial_settings',
   };
   const permission = required[action];
-  return permission ? permissions.includes(permission) : false;
+  if (!permission || permission === 'owner') return false;
+  return permissions.includes(permission);
 }
 
 export function protectsOwnerAccount(targetEmail: string, ownerEmail: string): boolean {

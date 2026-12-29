@@ -15,7 +15,10 @@ import {
 } from '../../lib/admin-finance-dashboard';
 import AdminStripeTestNotice from './AdminStripeTestNotice';
 import AdminStripeDiscrepancySection from './AdminStripeDiscrepancySection';
+import BookingFinancesPanel from './BookingFinancesPanel';
 import NoticeCallout from '../NoticeCallout';
+import { adminRoleCanUseOwnerControls, fetchAdminAccess } from '../../lib/admin-staff-role';
+import type { AdminPermission, AdminRole } from '../../lib/admin-team';
 
 type RecordPayoutPayload = { ok: true; id: string };
 type MetricKey =
@@ -163,6 +166,17 @@ export default function AdminFinancePanel() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [advanced, setAdvanced] = useState(false);
+  const [role, setRole] = useState<AdminRole | null>(null);
+  const [permissions, setPermissions] = useState<AdminPermission[]>([]);
+  const owner = adminRoleCanUseOwnerControls(role);
+  const canInvestigate = owner || permissions.includes('investigations');
+
+  useEffect(() => {
+    void fetchAdminAccess().then((access) => {
+      setRole(access.role);
+      setPermissions(access.permissions);
+    });
+  }, []);
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured()) return;
@@ -410,6 +424,8 @@ export default function AdminFinancePanel() {
         </div>
       </section>
 
+      {canInvestigate ? <BookingFinancesPanel suppliers={[]} /> : null}
+
       <section className="rounded-lg border border-[#e5e7eb] bg-white">
         <button type="button" className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm font-semibold" onClick={() => setAdvanced((open) => !open)} aria-expanded={advanced}>
           Reconciliation and payout records
@@ -417,11 +433,17 @@ export default function AdminFinancePanel() {
         </button>
         {advanced ? (
           <div className="border-t border-[#e5e7eb] px-3 py-3">
-            <p className="text-[13px] text-[#52525b]">Recording a payout does not send money. It records a transfer that already happened.</p>
-            <RecordPayoutForm onRecorded={() => void load()} />
-            <div className="mt-4">
-              <AdminStripeDiscrepancySection />
-            </div>
+            {owner ? (
+              <>
+                <p className="text-[13px] text-[#52525b]">Recording a payout does not send money. It records a transfer that already happened.</p>
+                <RecordPayoutForm onRecorded={() => void load()} />
+                <div className="mt-4">
+                  <AdminStripeDiscrepancySection />
+                </div>
+              </>
+            ) : (
+              <p className="text-[13px] text-[#52525b]">Payout records are visible in the reports above. Recording a payout and Stripe reconciliation stay with the owner.</p>
+            )}
           </div>
         ) : null}
       </section>

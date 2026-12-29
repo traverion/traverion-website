@@ -70,4 +70,20 @@ describe('support case confidentiality and admin investigation', () => {
     expect(panel).toContain('At least {SUPPORT_CASE_DESCRIPTION_MIN} characters');
     expect(panel).toContain('more character');
   });
+
+  it('keeps booking-message SQL coverage aligned with support-case confidentiality', () => {
+    const sql = readFileSync(
+      resolve(root, 'supabase/tests/booking_messages_support_case_confidentiality.test.sql'),
+      'utf8'
+    );
+    const visibility = readFileSync(
+      resolve(root, 'supabase/migrations/20261228293000_support_case_resolved_visibility.sql'),
+      'utf8'
+    );
+    expect(sql).toContain('is_support_case_system_message');
+    expect(sql).toContain('traveler should not see support-case system messages');
+    expect(sql).toContain('supplier should not see support-case system messages');
+    expect(visibility).toContain('is_support_case_system_message');
+    expect(notify).toContain('supplierNotified: false');
+  });
 });

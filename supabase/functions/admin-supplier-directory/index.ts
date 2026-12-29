@@ -7,6 +7,7 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
 import { recordAdminAudit } from '../_shared/admin-audit.ts';
 import { adminMfaChallengeSatisfied, jwtAssuranceLevel } from '../_shared/admin-mfa.ts';
+import { effectivePermissions, isStaffRole, type AdminRole } from '../_shared/admin-permissions.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -94,10 +95,19 @@ serve(async (req) => {
   const allowed = String((adminRows[0] as { email?: string | null }).email ?? '').trim().toLowerCase();
   const role = allowed === email ? 'owner' : await resolveRole(admin, email);
   if (role !== 'owner') {
-    const staff = await admin.from('admin_staff').select('email, role, status').eq('email', email).maybeSingle();
+    const staff = await admin.from('admin_staff').select('email, role, status, permissions, use_custom_permissions').eq('email', email).maybeSingle();
     const staffRole = String(staff.data?.role ?? '');
     const status = String(staff.data?.status ?? '');
-    if (staff.error || !staff.data || status !== 'active' || (staffRole !== 'operations' && staffRole !== 'finance' && staffRole !== 'employee')) {
+    const effectiveRole = staffRole === 'employee' ? 'operations' : staffRole;
+    if (staff.error || !staff.data || status !== 'active' || !isStaffRole(effectiveRole)) {
+      return json({ error: 'Forbidden: email not allowed for admin API.' }, 403);
+    }
+    const permissions = effectivePermissions({
+      role: effectiveRole as AdminRole,
+      custom: staff.data.permissions,
+      useCustom: Boolean(staff.data.use_custom_permissions),
+    });
+    if (!permissions.includes('suppliers')) {
       return json({ error: 'Forbidden: email not allowed for admin API.' }, 403);
     }
   }

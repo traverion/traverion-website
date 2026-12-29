@@ -1,7 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Loader2, Search } from 'lucide-react';
 import { invokeAdminEdgeFunction } from '../../lib/adminEdgeFunction';
-import { adminRoleCanUseOwnerControls, fetchAdminStaffRole, type AdminStaffRole } from '../../lib/admin-staff-role';
+import { adminRoleCanUseOwnerControls, fetchAdminAccess, type AdminStaffRole } from '../../lib/admin-staff-role';
+import type { AdminPermission } from '../../lib/admin-team';
 import {
   bookingFinancesHistory,
   formatBookingMoney,
@@ -70,6 +71,7 @@ export default function BookingFinancesPanel({ suppliers }: { suppliers: Commerc
   const [busy, setBusy] = useState(false);
   const [msg, setMsg] = useState<string | null>(null);
   const [role, setRole] = useState<AdminStaffRole | null>(null);
+  const [permissions, setPermissions] = useState<AdminPermission[]>([]);
   const [historyOpen, setHistoryOpen] = useState(false);
   const [advanced, setAdvanced] = useState(false);
   const [holdOpen, setHoldOpen] = useState(false);
@@ -80,9 +82,13 @@ export default function BookingFinancesPanel({ suppliers }: { suppliers: Commerc
   const [refundReason, setRefundReason] = useState('');
   const [refundConfirm, setRefundConfirm] = useState(false);
   const owner = adminRoleCanUseOwnerControls(role);
+  const canPrepareRefund = owner || permissions.includes('refunds');
 
   useEffect(() => {
-    void fetchAdminStaffRole().then(setRole);
+    void fetchAdminAccess().then((access) => {
+      setRole(access.role);
+      setPermissions(access.permissions);
+    });
   }, []);
 
   const loadBooking = async (match: BookingMatch) => {
@@ -271,14 +277,14 @@ export default function BookingFinancesPanel({ suppliers }: { suppliers: Commerc
           ))}
           <div className="flex flex-wrap gap-2">
             {owner ? (
-              <>
-                <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={busy} onClick={() => setHoldOpen((open) => !open)}>
-                  Place payout on hold
-                </button>
-                <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={busy} onClick={() => setRefundOpen((open) => !open)}>
-                  Prepare refund
-                </button>
-              </>
+              <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={busy} onClick={() => setHoldOpen((open) => !open)}>
+                Place payout on hold
+              </button>
+            ) : null}
+            {canPrepareRefund ? (
+              <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={busy} onClick={() => setRefundOpen((open) => !open)}>
+                Prepare refund
+              </button>
             ) : null}
             <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" onClick={() => setHistoryOpen((open) => !open)}>
               {historyOpen ? 'Hide transaction history' : 'View transaction history'}
@@ -308,7 +314,7 @@ export default function BookingFinancesPanel({ suppliers }: { suppliers: Commerc
               </button>
             </div>
           ) : null}
-          {owner && refundOpen ? (
+          {canPrepareRefund && refundOpen ? (
             <div className="grid gap-2 sm:grid-cols-2">
               <input className="tv-input text-sm" value={refundReason} onChange={(e) => setRefundReason(e.target.value)} placeholder="Refund reason" aria-label="Refund reason" />
               <button

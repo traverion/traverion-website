@@ -826,6 +826,7 @@ serve(async (req) => {
           .eq('id', supplierId)
           .maybeSingle()
       : { data: null };
+    const canInvestigate = actionAllowed('booking_financial_investigation', staffRole, permissions);
     const [eventsRes, emailRes, cancelRes, investigationRes] = await Promise.all([
       admin
         .from('booking_payment_events')
@@ -846,7 +847,9 @@ serve(async (req) => {
         .eq('booking_id', bookingId)
         .order('created_at', { ascending: true })
         .limit(10),
-      admin.rpc('admin_booking_financial_investigation', { p_booking_id: bookingId }),
+      canInvestigate
+        ? admin.rpc('admin_booking_financial_investigation', { p_booking_id: bookingId })
+        : Promise.resolve({ data: null, error: null }),
     ]);
     if (eventsRes.error) return json({ error: eventsRes.error.message }, 500);
     if (emailRes.error) return json({ error: emailRes.error.message }, 500);
@@ -861,7 +864,7 @@ serve(async (req) => {
       paymentEvents: eventsRes.data ?? [],
       emails: emailRes.data ?? [],
       cancellations: cancelRes.data ?? [],
-      investigation: investigationRes.data ?? { ok: false },
+      investigation: canInvestigate ? (investigationRes.data ?? { ok: false }) : null,
     });
   }
 
@@ -1859,11 +1862,13 @@ serve(async (req) => {
       result: data ?? {},
     });
     await admin.from('financial_audit_log').insert({
+      actor_id: adminUserId,
       action: 'prepare_due_supplier_payouts',
       supplier_id: supplierId,
       reason: 'Admin payout preparation for one supplier (no bank transfer)',
       after_state: { triggered_by: 'admin:prepare_due_payouts', supplier_id: supplierId, result: data },
     });
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'prepare_due_payouts', supplierId, { executes_transfer: false });
     return json(data ?? { ok: true });
   }
 
@@ -3153,6 +3158,7 @@ serve(async (req) => {
       console.error('[approve_payout] could not mark email sent', supplierId, markErr.message);
     }
 
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'approve_payout', supplierId, { decision: 'approve' });
     return json({
       ok: true,
       email: { sent: true, skipped: false, providerMessageId: sent.id, to },
@@ -3241,6 +3247,7 @@ serve(async (req) => {
       console.error('[reject_payout] could not mark email sent', supplierId, markErr.message);
     }
 
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'reject_payout', supplierId, { decision: 'reject' });
     return json({
       ok: true,
       email: { sent: true, skipped: false, providerMessageId: sent.id, to },

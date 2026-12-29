@@ -50,6 +50,8 @@ describe('Traverion booking voucher', () => {
     expect(modelSrc).toContain('This booking is cancelled. This voucher is not valid for travel.');
     expect(modelSrc).not.toContain('resolution_note');
     expect(modelSrc).not.toContain('payment_intent_id');
+    expect(modelSrc).not.toContain('support_case');
+    expect(modelSrc).not.toContain('support case');
     expect(modelSrc).toContain('reconstructedOriginal');
   });
 });

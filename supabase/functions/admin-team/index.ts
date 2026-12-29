@@ -123,6 +123,8 @@ serve(async (req) => {
       permissions: access.permissions,
       status: access.status,
       mfa_enrolled: factors.some((factor) => factor.status === 'verified'),
+      mfa_enforcement: Deno.env.get('ADMIN_MFA_ENFORCEMENT') ?? '',
+      aal: jwtAssuranceLevel(jwt),
       owner_email: access.role === 'owner' ? owner : null,
     });
   }

@@ -19,17 +19,21 @@ export async function fetchAdminAccess(): Promise<{ role: AdminRole; permissions
       });
       if (!error && data?.role === 'owner') return { role: 'owner', permissions: defaultPermissions('owner') };
       if (!error && data?.role && isStaffRole(data.role)) {
-        return { role: data.role, permissions: (data.permissions ?? defaultPermissions(data.role)) as AdminPermission[] };
+        return { role: data.role, permissions: (data.permissions ?? []) as AdminPermission[] };
       }
     }
     const { data, error } = await supabase.rpc('admin_staff_role');
     if (!error && data === 'owner') return { role: 'owner', permissions: defaultPermissions('owner') };
-    if (!error && typeof data === 'string' && isStaffRole(data)) return { role: data, permissions: defaultPermissions(data) };
+    if (!error && typeof data === 'string' && isStaffRole(data)) {
+      return { role: data, permissions: [] };
+    }
   }
   try {
-    const session = await invokeAdminEdgeFunction<{ role?: string }>({ action: 'admin_session' });
+    const session = await invokeAdminEdgeFunction<{ role?: string; permissions?: string[] }>({ action: 'admin_session' });
     if (session.role === 'owner') return { role: 'owner', permissions: defaultPermissions('owner') };
-    if (session.role && isStaffRole(session.role)) return { role: session.role, permissions: defaultPermissions(session.role) };
+    if (session.role && isStaffRole(session.role)) {
+      return { role: session.role, permissions: (session.permissions ?? []) as AdminPermission[] };
+    }
   } catch {
     /* Role stays unresolved rather than escalating to owner. */
   }

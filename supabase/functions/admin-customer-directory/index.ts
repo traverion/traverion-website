@@ -7,6 +7,7 @@ import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supa
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
 import { recordAdminAudit } from '../_shared/admin-audit.ts';
 import { adminMfaChallengeSatisfied, jwtAssuranceLevel } from '../_shared/admin-mfa.ts';
+import { effectivePermissions, isStaffRole, type AdminRole } from '../_shared/admin-permissions.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -82,10 +83,19 @@ serve(async (req) => {
   const ownerEmail = String(adminRows[0]?.email ?? '').trim().toLowerCase();
   const role = await roleFor(admin, email, ownerEmail);
   if (role !== 'owner') {
-    const staff = await admin.from('admin_staff').select('email, role, status').eq('email', email).maybeSingle();
+    const staff = await admin.from('admin_staff').select('email, role, status, permissions, use_custom_permissions').eq('email', email).maybeSingle();
     const staffRole = String(staff.data?.role ?? '');
     const status = String(staff.data?.status ?? '');
-    if (!staff.data || status !== 'active' || staffRole === 'content') {
+    if (!staff.data || status !== 'active' || !isStaffRole(staffRole === 'employee' ? 'operations' : staffRole)) {
+      return json({ error: 'Forbidden: email not allowed for admin API.' }, 403);
+    }
+    const effectiveRole = (staffRole === 'employee' ? 'operations' : staffRole) as AdminRole;
+    const permissions = effectivePermissions({
+      role: effectiveRole,
+      custom: staff.data.permissions,
+      useCustom: Boolean(staff.data.use_custom_permissions),
+    });
+    if (!permissions.includes('customers')) {
       return json({ error: 'Forbidden: email not allowed for admin API.' }, 403);
     }
   }
@@ -123,7 +133,7 @@ serve(async (req) => {
       ban_duration: body.action === 'restrict' ? '876000h' : 'none',
     });
     if (updated.error) return json({ error: 'Could not update account access.' }, 500);
-    await recordAdminAudit(admin, email, body.action === 'restrict' ? 'restrict_customer' : 'restore_customer', customerId, {});
+    await recordAdminAudit(admin, email, body.action === 'restrict' ? 'restrict_customer' : 'restore_customer', customerId, { reason });
     return json({ ok: true });
   }
 

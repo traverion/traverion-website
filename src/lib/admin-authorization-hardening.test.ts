@@ -29,15 +29,20 @@ describe('admin authorization hardening', () => {
     expect(read('supabase/functions/admin-team/index.ts')).toContain("body.action === 'activate'");
   });
 
-  it('does not expand finance UI privileges while documenting the investigation gap', () => {
+  it('lets finance investigate and prepare refunds without commercial or execution controls', () => {
     expect(tabAllowed('finance', defaultPermissions('finance'))).toBe(true);
     expect(tabAllowed('commercial', defaultPermissions('finance'))).toBe(false);
     expect(tabAllowed('bookings', defaultPermissions('finance'))).toBe(true);
     expect(actionAllowed('booking_financial_investigation', 'finance', defaultPermissions('finance'))).toBe(true);
     expect(actionAllowed('prepare_refund_instruction', 'finance', defaultPermissions('finance'))).toBe(true);
+    expect(actionAllowed('financial_hold_set', 'finance', defaultPermissions('finance'))).toBe(false);
+    expect(actionAllowed('record_supplier_payout', 'finance', defaultPermissions('finance'))).toBe(false);
     expect(actionAllowed('commercial_terms_set', 'finance', defaultPermissions('finance'))).toBe(false);
-    expect(read('src/components/admin/BookingFinancesPanel.tsx')).toContain('adminRoleCanUseOwnerControls');
+    expect(read('src/components/admin/BookingFinancesPanel.tsx')).toContain('canPrepareRefund');
+    expect(read('src/components/admin/AdminFinancePanel.tsx')).toContain('BookingFinancesPanel');
+    expect(read('src/components/admin/AdminFinancePanel.tsx')).toContain('adminRoleCanUseOwnerControls');
     expect(read('src/lib/admin-team.ts')).toContain("commercial: 'financial_settings'");
+    expect(read('src/components/admin/AdminShell.tsx')).toContain("tabAllowed('bookings', permissions)");
   });
 
   it('restores booking-message insert denial and revokes anonymous sensitive execute', () => {

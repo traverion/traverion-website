@@ -1,5 +1,7 @@
 -- Phase 582: adversarial regression coverage for the booking_messages /
 -- cancellation_requests party-authorization system (migration 055).
+-- Support-case confidentiality on the current SELECT policy is covered by
+-- supabase/tests/booking_messages_support_case_confidentiality.test.sql.
 --
 -- This subsystem had ZERO SQL-level regression coverage before this phase
 -- despite being among the most security- and financial-critical code in
