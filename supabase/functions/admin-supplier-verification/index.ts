@@ -37,6 +37,28 @@ const cors = {
 const SIGNED_URL_TTL = 3600;
 const PARTNER_PORTAL = 'https://partner.traverion.com';
 
+async function attachBookingProcessingFee(
+  admin: ReturnType<typeof createClient>,
+  bookingId: string,
+  investigation: unknown
+): Promise<Record<string, unknown>> {
+  const payload =
+    investigation && typeof investigation === 'object'
+      ? { ...(investigation as Record<string, unknown>) }
+      : { ok: false };
+  if (payload.ok === false) return payload;
+  const { data: fee, error } = await admin
+    .from('booking_stripe_processing_fees')
+    .select(
+      'booking_id, currency, charge_currency, fee_currency, stripe_fee_minor, commission_minor, platform_revenue_after_fee_minor, conversion_required, refund_fee_returned_minor, recorded_at'
+    )
+    .eq('booking_id', bookingId)
+    .maybeSingle();
+  payload.processing_fee = error ? null : (fee ?? null);
+  payload.processing_fee_unavailable = Boolean(error);
+  return payload;
+}
+
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
@@ -155,6 +177,8 @@ type Body = {
     | 'booking_ops_detail'
     | 'rental_ops_exceptions'
     | 'finance_summary'
+    | 'finance_processing_fees_list'
+    | 'finance_ledger_list'
     | 'record_supplier_payout'
     | 'list_contact_inquiries'
     | 'update_contact_inquiry_status'
@@ -864,7 +888,9 @@ serve(async (req) => {
       paymentEvents: eventsRes.data ?? [],
       emails: emailRes.data ?? [],
       cancellations: cancelRes.data ?? [],
-      investigation: canInvestigate ? (investigationRes.data ?? { ok: false }) : null,
+      investigation: canInvestigate
+        ? await attachBookingProcessingFee(admin, bookingId, investigationRes.data ?? { ok: false })
+        : null,
     });
   }
 
@@ -1956,6 +1982,28 @@ serve(async (req) => {
     });
   }
 
+  if (body.action === 'finance_processing_fees_list') {
+    const { data, error } = await admin
+      .from('booking_stripe_processing_fees')
+      .select(
+        'booking_id, currency, charge_currency, fee_currency, stripe_fee_minor, commission_minor, platform_revenue_after_fee_minor, conversion_required, refund_fee_returned_minor, recorded_at'
+      )
+      .order('recorded_at', { ascending: false })
+      .limit(5000);
+    if (error) return json({ error: error.message, processingFeesUnavailable: true }, 500);
+    return json({ processingFees: data ?? [], processingFeesUnavailable: false });
+  }
+
+  if (body.action === 'finance_ledger_list') {
+    const { data, error } = await admin
+      .from('supplier_ledger_entries')
+      .select('supplier_id, booking_id, kind, amount, currency, created_at, source_id')
+      .order('created_at', { ascending: false })
+      .limit(5000);
+    if (error) return json({ error: error.message, ledgerUnavailable: true }, 500);
+    return json({ ledger: data ?? [], ledgerUnavailable: false });
+  }
+
   if (body.action === 'booking_financial_investigation') {
     const bookingId =
       typeof body.investigateBookingId === 'string' ? body.investigateBookingId.trim() : '';
@@ -1964,7 +2012,7 @@ serve(async (req) => {
       p_booking_id: bookingId,
     });
     if (error) return json({ error: error.message }, 500);
-    return json(data ?? { ok: false });
+    return json(await attachBookingProcessingFee(admin, bookingId, data ?? { ok: false }));
   }
 
   // B2B.9.2: read-only Tour payment/ledger reconciliation (no money mutations).

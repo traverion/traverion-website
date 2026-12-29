@@ -40,6 +40,10 @@ describe('admin authorization hardening', () => {
     expect(actionAllowed('commercial_terms_set', 'finance', defaultPermissions('finance'))).toBe(false);
     expect(read('src/components/admin/BookingFinancesPanel.tsx')).toContain('canPrepareRefund');
     expect(read('src/components/admin/AdminFinancePanel.tsx')).toContain('BookingFinancesPanel');
+    expect(read('src/data/admin-finance-dashboard.ts')).toContain('finance_processing_fees_list');
+    expect(read('src/data/admin-finance-dashboard.ts')).toContain('finance_ledger_list');
+    expect(read('src/data/admin-finance-dashboard.ts')).not.toContain('admin-stripe-reconcile');
+    expect(read('src/components/admin/BookingFinancesPanel.tsx')).toContain('Stripe processing fee');
     expect(read('src/components/admin/AdminFinancePanel.tsx')).toContain('adminRoleCanUseOwnerControls');
     expect(read('src/lib/admin-team.ts')).toContain("commercial: 'financial_settings'");
     expect(read('src/components/admin/AdminShell.tsx')).toContain("tabAllowed('bookings', permissions)");

@@ -71,23 +71,30 @@ export async function loadAdminFinanceSources(): Promise<{
   ]);
 
   let fees: FinanceFeeRow[] | null = null;
-  if (supabase) {
-    const { data: sessionData } = await supabase.auth.getSession();
-    const token = sessionData.session?.access_token;
-    if (token) {
-      const { data, error } = await supabase.functions.invoke<{
-        processingFees?: FinanceFeeRow[] | null;
-        processingFeesUnavailable?: boolean;
-        installed?: boolean;
-      }>('admin-stripe-reconcile', { body: { action: 'list' }, headers: { Authorization: `Bearer ${token}` } });
-      if (!error && data && data.processingFeesUnavailable !== true && Array.isArray(data.processingFees)) {
-        fees = data.processingFees;
-      }
+  try {
+    const feePayload = await invokeAdminEdgeFunction<{
+      processingFees?: FinanceFeeRow[] | null;
+      processingFeesUnavailable?: boolean;
+    }>({ action: 'finance_processing_fees_list' });
+    if (feePayload.processingFeesUnavailable !== true && Array.isArray(feePayload.processingFees)) {
+      fees = feePayload.processingFees;
     }
+  } catch {
+    fees = null;
   }
 
-  // Admin JWTs cannot read supplier_ledger_entries. An empty RLS result is not zero revenue.
-  const ledger: FinanceLedgerRow[] | null = null;
+  let ledger: FinanceLedgerRow[] | null = null;
+  try {
+    const ledgerPayload = await invokeAdminEdgeFunction<{
+      ledger?: FinanceLedgerRow[] | null;
+      ledgerUnavailable?: boolean;
+    }>({ action: 'finance_ledger_list' });
+    if (ledgerPayload.ledgerUnavailable !== true && Array.isArray(ledgerPayload.ledger)) {
+      ledger = ledgerPayload.ledger;
+    }
+  } catch {
+    ledger = null;
+  }
 
   return {
     bookings,

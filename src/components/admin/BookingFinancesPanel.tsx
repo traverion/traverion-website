@@ -259,6 +259,7 @@ export default function BookingFinancesPanel({ suppliers }: { suppliers: Commerc
             <div className="flex justify-between gap-3 border-b border-[#f4f4f5] py-1.5"><dt>Supplier earnings</dt><dd className="font-medium tabular-nums">{formatBookingMoney(summary.supplierEarningsMinor, summary.currency)}</dd></div>
             <div className="flex justify-between gap-3 border-b border-[#f4f4f5] py-1.5"><dt>Refunded</dt><dd className="font-medium tabular-nums">{formatBookingMoney(summary.refundedMinor, summary.currency)}</dd></div>
             <div className="flex justify-between gap-3 border-b border-[#f4f4f5] py-1.5"><dt>Supplier recovery</dt><dd className="font-medium tabular-nums">{formatBookingMoney(summary.supplierRecoveryMinor, summary.currency)}</dd></div>
+            <div className="flex justify-between gap-3 border-b border-[#f4f4f5] py-1.5"><dt>Stripe processing fee</dt><dd className="font-medium tabular-nums">{formatBookingMoney(summary.stripeFeeMinor, summary.currency)}</dd></div>
           </dl>
           <dl className="grid gap-2 sm:grid-cols-3 text-[13px]">
             <div><dt className="text-[#71717a]">Payout status</dt><dd className="font-medium">{summary.payoutStatus}</dd></div>

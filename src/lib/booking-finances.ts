@@ -12,6 +12,14 @@ export type BookingFinancesInvestigation = {
   supplier_recovery_minor?: number | null;
   blocks_payout?: boolean | null;
   payout_hold_hours?: number | null;
+  processing_fee?: {
+    stripe_fee_minor?: number | null;
+    refund_fee_returned_minor?: number | null;
+    fee_currency?: string | null;
+    currency?: string | null;
+    conversion_required?: boolean | null;
+  } | null;
+  processing_fee_unavailable?: boolean | null;
 };
 
 export type BookingFinancesSummary = {
@@ -21,6 +29,7 @@ export type BookingFinancesSummary = {
   supplierEarningsMinor: number | null;
   refundedMinor: number | null;
   supplierRecoveryMinor: number;
+  stripeFeeMinor: number | null;
   payoutStatus: string;
   reason: string;
   holdingPeriodHours: number | null;
@@ -93,6 +102,15 @@ export function summarizeBookingFinances(
   const supplierEarningsMinor =
     num(snapshot.remaining_supplier_minor) ?? num(snapshot.supplier_minor) ?? num(earning.amount_minor);
   const supplierRecoveryMinor = num(payload.supplier_recovery_minor) ?? 0;
+  const fee = payload.processing_fee;
+  const stripeFeeMinor =
+    payload.processing_fee_unavailable === true || !fee
+      ? null
+      : (() => {
+          const recorded = num(fee.stripe_fee_minor);
+          if (recorded == null) return null;
+          return recorded - Math.max(0, num(fee.refund_fee_returned_minor) ?? 0);
+        })();
   const earningStatus = text(earning.status) || null;
   const fulfillment = text(booking.service_fulfillment_status).toLowerCase();
   const disputeStatus = text(booking.dispute_status).toLowerCase();
@@ -135,6 +153,7 @@ export function summarizeBookingFinances(
     supplierEarningsMinor,
     refundedMinor,
     supplierRecoveryMinor,
+    stripeFeeMinor,
     payoutStatus: bookingFinancesPayoutStatus(earningStatus),
     reason,
     holdingPeriodHours: holdHours,

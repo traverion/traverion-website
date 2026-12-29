@@ -352,7 +352,7 @@ function eventBody(payload: Payload): string {
       payload.unpaidCheckout === true
         ? 'No payment was collected. The hold is released; nothing is Refund due.'
         : payload.refundChoice === 'full_refund'
-          ? 'A full refund is due. For stays Traverion submits the refund to Stripe automatically. Inventory is released.'
+          ? 'A full refund is due. For tours and stays Traverion submits the refund to Stripe automatically. Rental refunds are reviewed by Traverion and are not submitted automatically. Status becomes Refunded only after Stripe confirms. Inventory is released.'
           : payload.refundChoice === 'no_refund'
             ? 'No refund applies for this traveler-initiated cancellation. Inventory is released.'
             : 'When a refund applies, traveler status updates when Stripe confirms the refund.',
@@ -361,7 +361,7 @@ function eventBody(payload: Payload): string {
     lines.push('Traveler chose cancellation after your cancellation request.');
     lines.push(`Listing: ${listing}`);
     lines.push(
-      'This booking is cancelled. For stays Traverion submits a full refund to Stripe automatically. Status becomes Refunded when Stripe confirms it.',
+      'This booking is cancelled. A full refund is due. For tours and stays Traverion submits it to Stripe automatically. Rental refunds are reviewed by Traverion and are not submitted automatically. Status becomes Refunded only after Stripe confirms.',
     );
   } else if (payload.eventType === 'refund_initiated') {
     lines.push('A refund was submitted to Stripe for this cancelled booking.');
@@ -602,14 +602,14 @@ function eventHtml(payload: Payload): string {
       : payload.unpaidCheckout === true
         ? 'The traveler cancelled an unpaid checkout. No payment was collected. The hold is released; nothing is Refund due. Check Bookings if you need the record.'
         : payload.refundChoice === 'full_refund'
-          ? 'The traveler cancelled this booking. A full refund is due until Stripe records it — Traverion does not send refunds automatically. Inventory is released; check Bookings and Income.'
+          ? 'The traveler cancelled this booking. A full refund is due. For tours and stays Traverion submits it to Stripe automatically. Rental refunds are reviewed by Traverion and are not submitted automatically. Status becomes Refunded only after Stripe confirms. Inventory is released; check Bookings and Income.'
           : payload.refundChoice === 'no_refund'
             ? 'The traveler cancelled this booking. No refund applies for this traveler-initiated cancellation. Inventory is released; check Bookings.'
-            : 'The traveler cancelled this booking. When a refund applies, traveler status is Refund due until Stripe records a refund — Traverion does not send refunds automatically. Inventory is released; check Bookings and Money.';
+            : 'The traveler cancelled this booking. When a refund applies, tours and stays are submitted to Stripe automatically. Rental refunds are reviewed by Traverion and are not submitted automatically. Status becomes Refunded only after Stripe confirms. Inventory is released; check Bookings and Income.';
   } else if (payload.eventType === 'cancellation_accepted') {
     headline = 'Traveler chose cancellation';
     sub =
-      'The traveler accepted your cancellation request (they chose cancel, not to keep the booking). The booking is cancelled. Traveler status is Refund due until Stripe records a refund — Traverion does not send refunds automatically.';
+      'The traveler accepted your cancellation request (they chose cancel, not to keep the booking). The booking is cancelled. A full refund is due. For tours and stays Traverion submits it to Stripe automatically. Rental refunds are reviewed by Traverion and are not submitted automatically. Status becomes Refunded only after Stripe confirms.';
   } else if (payload.eventType === 'cancellation_declined') {
     headline = 'Traveler declined cancellation';
     // Keep in sync with SUPPLIER_CANCELLATION_DECLINED_NOTIFY_SUB
@@ -1447,7 +1447,7 @@ const handler = async (req: Request): Promise<Response> => {
       const after = unpaid
         ? 'Unpaid checkout cancelled — no payment collected'
         : refundChoice === 'full_refund'
-          ? 'Cancelled — full refund due until Stripe records it (not automatic)'
+          ? 'Cancelled — full refund due until Stripe records it'
           : refundChoice === 'no_refund'
             ? 'Cancelled — no refund for this traveler-initiated cancellation'
             : 'Cancelled — refund status follows Trips / Stripe';

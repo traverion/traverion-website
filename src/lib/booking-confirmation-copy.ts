@@ -394,14 +394,15 @@ export const TRAVELER_SELF_CANCEL_SYSTEM_MESSAGE_NO_REFUND =
  * Fallback when refund_choice is unknown; prefer FULL_REFUND / NO_REFUND variants.
  */
 export const SUPPLIER_BOOKING_CANCELLED_NOTIFY_SUB =
-  'The traveler cancelled this booking. When a refund applies, Traverion submits it to Stripe for stays and My bookings updates when Stripe confirms Refunded. Inventory is released; check Bookings and Income.';
+  'The traveler cancelled this booking. When a refund applies, tours and stays are submitted to Stripe automatically. Rental refunds are reviewed by Traverion and are not submitted automatically. Status becomes Refunded only after Stripe confirms. Inventory is released; check Bookings and Income.';
 
 /**
  * Phase 1724: partner cancel notify when booking.refund_choice is full_refund.
  * Keep in sync with notify-supplier-event booking_cancelled HTML subcopy.
+ * Never claim the refund has completed before Stripe confirms it.
  */
 export const SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB =
-  'The traveler cancelled this booking. A full refund is due. For stays Traverion submits it to Stripe automatically. Inventory is released; check Bookings and Income.';
+  'The traveler cancelled this booking. A full refund is due. For tours and stays Traverion submits it to Stripe automatically. Rental refunds are reviewed by Traverion and are not submitted automatically. Status becomes Refunded only after Stripe confirms. Inventory is released; check Bookings and Income.';
 
 /**
  * Phase 1724: partner cancel notify when booking.refund_choice is no_refund.

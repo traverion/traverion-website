@@ -53,6 +53,8 @@ const ACTION_PERMISSION: Record<string, AdminPermission | 'owner'> = {
   approve_payout: 'payouts',
   reject_payout: 'payouts',
   finance_summary: 'finance_reports',
+  finance_processing_fees_list: 'finance_reports',
+  finance_ledger_list: 'finance_reports',
   booking_financial_investigation: 'investigations',
   tour_payment_ledger_reconcile: 'investigations',
   tour_payout_readiness: 'investigations',

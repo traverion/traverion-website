@@ -52,6 +52,7 @@ describe('booking finances summary', () => {
     expect(formatBookingMoney(summary.supplierEarningsMinor)).toBe('€0.43');
     expect(formatBookingMoney(summary.refundedMinor)).toBe('€0.00');
     expect(formatBookingMoney(summary.supplierRecoveryMinor)).toBe('€0.00');
+    expect(formatBookingMoney(summary.stripeFeeMinor)).toBe('Unavailable');
     expect(summary.payoutStatus).toBe('Pending');
     expect(summary.reason).toBe('Awaiting service completion');
     expect(summary.holdingPeriodHours).toBe(48);
@@ -93,6 +94,20 @@ describe('booking finances summary', () => {
     });
     expect(held.manualHold).toBe('Support case');
     expect(held.reason).toBe('Manual payout hold');
+  });
+
+  it('shows a recorded Stripe processing fee and leaves a missing fee unavailable', () => {
+    const withFee = summarizeBookingFinances({
+      ...liveBooking,
+      processing_fee: { stripe_fee_minor: 26, refund_fee_returned_minor: 0, fee_currency: 'EUR' },
+    });
+    expect(formatBookingMoney(withFee.stripeFeeMinor)).toBe('€0.26');
+    const missing = summarizeBookingFinances({
+      ...liveBooking,
+      processing_fee: null,
+    });
+    expect(missing.stripeFeeMinor).toBeNull();
+    expect(formatBookingMoney(missing.stripeFeeMinor)).toBe('Unavailable');
   });
 
   it('separates a manual hold and a dispute from automatic eligibility', () => {

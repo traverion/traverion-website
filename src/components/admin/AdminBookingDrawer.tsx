@@ -107,6 +107,8 @@ type Detail = {
     disputes?: Array<{ id: string; event_type: string; status: string; stripe_event_id?: string; created_at: string }>;
     payout_period?: { status?: string; period_key?: string } | null;
     earning_item?: { amount_minor?: number } | null;
+    processing_fee?: { stripe_fee_minor?: number | null; refund_fee_returned_minor?: number | null } | null;
+    processing_fee_unavailable?: boolean | null;
   };
 };
 
@@ -474,6 +476,16 @@ export default function AdminBookingDrawer({
                     <div><dt className="text-[12px] text-[#71717a]">Commission</dt><dd className="text-base font-semibold tabular-nums">{moneyMinor(snap?.remaining_commission_minor ?? snap?.commission_minor, snap?.currency || currency)}</dd></div>
                     <div><dt className="text-[12px] text-[#71717a]">Supplier earnings</dt><dd className="text-base font-semibold tabular-nums">{moneyMinor(snap?.remaining_supplier_minor ?? snap?.supplier_minor ?? detail.investigation?.earning_item?.amount_minor, snap?.currency || currency)}</dd></div>
                     <div><dt className="text-[12px] text-[#71717a]">Payout status</dt><dd>{payoutStatusLabel(detail.investigation?.payout_period?.status)}</dd></div>
+                    <div><dt className="text-[12px] text-[#71717a]">Stripe processing fee</dt><dd className="text-base font-semibold tabular-nums">{
+                      detail.investigation?.processing_fee_unavailable ||
+                      detail.investigation?.processing_fee?.stripe_fee_minor == null
+                        ? 'Unavailable'
+                        : moneyMinor(
+                            Number(detail.investigation.processing_fee.stripe_fee_minor) -
+                              Math.max(0, Number(detail.investigation.processing_fee.refund_fee_returned_minor) || 0),
+                            snap?.currency || currency
+                          )
+                    }</dd></div>
                   </dl>
                   {canInvestigate ? (
                     <div className="mt-3">

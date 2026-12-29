@@ -23,6 +23,8 @@ const FINANCIAL_MUTATIONS = [
 
 const FINANCIAL_READS = [
   'finance_summary',
+  'finance_processing_fees_list',
+  'finance_ledger_list',
   'booking_financial_investigation',
   'tour_payout_readiness',
   'tour_payment_ledger_reconcile',
@@ -43,6 +45,8 @@ describe('Batch E financial permission matrix', () => {
 
   it('lets finance read reports and investigations and prepare refunds without execution', () => {
     expect(allowed('finance', 'finance_summary')).toBe(true);
+    expect(allowed('finance', 'finance_processing_fees_list')).toBe(true);
+    expect(allowed('finance', 'finance_ledger_list')).toBe(true);
     expect(allowed('finance', 'booking_financial_investigation')).toBe(true);
     expect(allowed('finance', 'tour_payout_readiness')).toBe(true);
     expect(allowed('finance', 'payout_periods_list')).toBe(true);
@@ -67,6 +71,8 @@ describe('Batch E financial permission matrix', () => {
     for (const role of ['operations', 'support', 'content'] as const) {
       expect(allowed(role, 'booking_financial_investigation'), role).toBe(false);
       expect(allowed(role, 'finance_summary'), role).toBe(false);
+      expect(allowed(role, 'finance_processing_fees_list'), role).toBe(false);
+      expect(allowed(role, 'finance_ledger_list'), role).toBe(false);
       expect(allowed(role, 'tour_payout_readiness'), role).toBe(false);
     }
   });

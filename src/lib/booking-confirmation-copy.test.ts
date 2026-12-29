@@ -383,7 +383,13 @@ describe('booking confirmation copy', () => {
     // Phase 1724: paid cancel partner copy distinguishes full_refund vs no_refund.
     expect(SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB.toLowerCase()).toContain('full refund is due');
     expect(SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB.toLowerCase()).toContain('stripe');
+    expect(SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB.toLowerCase()).toContain('tours and stays');
+    expect(SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB.toLowerCase()).toContain('rental refunds are reviewed');
+    expect(SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB.toLowerCase()).toContain('only after stripe confirms');
     expect(SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB.toLowerCase()).not.toContain('when a refund applies');
+    expect(SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB.toLowerCase()).not.toContain(
+      'does not send refunds automatically'
+    );
     expect(bookingConfirmationPromisesEmailSent(SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB)).toBe(false);
     expect(SUPPLIER_BOOKING_CANCELLED_NO_REFUND_NOTIFY_SUB.toLowerCase()).toContain('no refund applies');
     expect(SUPPLIER_BOOKING_CANCELLED_NO_REFUND_NOTIFY_SUB.toLowerCase()).not.toContain('refund due');
