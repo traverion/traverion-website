@@ -35,8 +35,6 @@ export function TourOptionGuidedScenes({
   onChange,
   onChargeModelRequest,
   formatAmount,
-  priceSummary: _priceSummary,
-  validationMessages: _validationMessages,
   attempted,
   onAddSchedule,
   onEditSchedule,

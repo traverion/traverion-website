@@ -43,8 +43,6 @@ type Props = {
 export default function OnboardingDocumentCard({
   country,
   path,
-  verificationStatus: _verificationStatus,
-  submittedAt: _submittedAt,
   busy,
   error,
   onUpload,

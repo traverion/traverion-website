@@ -947,6 +947,16 @@ export async function promotePaidFromCheckoutSession(params: {
       bookingId,
     });
   }
+  if (!stripeWebhookCanMarkPaidFrom(existingBooking?.payment_status)) {
+    await markProcessed('ignored');
+    return json({
+      success: true,
+      ignored: true,
+      reason: 'payment status cannot be marked paid',
+      eventId: event.id,
+      bookingId,
+    });
+  }
 
   if (paymentIntentId) {
     const pi = await stripe.paymentIntents.retrieve(paymentIntentId, {

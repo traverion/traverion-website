@@ -490,8 +490,9 @@ export async function resumePendingBookingCheckout(params: {
  * caller cannot silently appear to succeed.
  */
 export async function submitBooking(
-  _data: Omit<Booking, 'id' | 'created_at' | 'updated_at'>
+  data: Omit<Booking, 'id' | 'created_at' | 'updated_at'>
 ): Promise<{ success: boolean; error?: string }> {
+  void data;
   return {
     success: false,
     error: 'Direct booking insert is disabled. Use Stripe TEST checkout (createBookingCheckoutSession).',

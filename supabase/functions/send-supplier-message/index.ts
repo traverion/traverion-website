@@ -77,10 +77,11 @@ serve(async (req) => {
         text: payload.body,
       }),
     });
-    const resendJson: any = await resendResp.json();
+    const resendJson: unknown = await resendResp.json();
+    const resendRecord = resendJson && typeof resendJson === 'object' ? resendJson as { message?: unknown } : {};
 
     if (!resendResp.ok) {
-      return new Response(JSON.stringify({ success: false, error: resendJson?.message ?? 'Resend error' }), {
+      return new Response(JSON.stringify({ success: false, error: typeof resendRecord.message === 'string' ? resendRecord.message : 'Resend error' }), {
         status: 500,
         headers: { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' },
       });

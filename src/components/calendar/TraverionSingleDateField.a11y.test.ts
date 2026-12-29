@@ -14,7 +14,7 @@ describe('TraverionSingleDateField accessible naming', () => {
       'utf8'
     );
     expect(src).toMatch(/const valueId = useId\(\)/);
-    expect(src).toMatch(/aria-labelledby=\{\`\$\{labelId\} \$\{valueId\}\`\}/);
+    expect(src).toMatch(/aria-labelledby=\{`\$\{labelId\} \$\{valueId\}`\}/);
     expect(src).toMatch(/id=\{valueId\}/);
   });
 });

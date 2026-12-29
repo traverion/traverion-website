@@ -38,7 +38,6 @@ import {
   customerEmailKindRequiresServiceRole,
   guestMayInvokeCustomerEmailKind,
   isAuthorizedServiceRoleRequest,
-  isServiceRoleBearer,
   supplierTeamRoleIsEditor,
 } from '../_shared/notify-customer-booking-auth.ts';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
@@ -150,7 +149,8 @@ function json(body: unknown, status = 200): Response {
 // this function's own environment, matching the PUBLIC_SITE_URL convention
 // already used the same way by create-booking-checkout-session, stripe-webhook,
 // send-booking-reminders, and _shared/promote-paid-from-checkout.ts.
-function siteBase(_raw?: string): string {
+function siteBase(raw?: string): string {
+  void raw;
   return (Deno.env.get('PUBLIC_SITE_URL') ?? 'https://www.traverion.com').replace(/\/$/, '');
 }
 
@@ -332,7 +332,8 @@ function confirmationListingLabel(kind: string | undefined): string {
   return 'Tour';
 }
 
-function paidReceiptLine(_kind: string | undefined): string {
+function paidReceiptLine(kind: string | undefined): string {
+  void kind;
   return 'Paid';
 }
 

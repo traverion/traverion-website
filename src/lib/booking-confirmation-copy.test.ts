@@ -464,6 +464,7 @@ describe('booking confirmation copy', () => {
     expect(PARTNER_MONEY_FILTER_EMPTY_BODY.toLowerCase()).not.toContain('payout history exists');
     expect(PARTNER_MONEY_AVAILABLE_BALANCE_LABEL.toLowerCase()).toBe('collected balance');
     expect(PARTNER_MONEY_AVAILABLE_BALANCE_LABEL.toLowerCase()).not.toContain('pending payout');
+    expect(PARTNER_MONEY_NEGATIVE_BALANCE_LABEL).toBe('Balance');
     expect(PARTNER_MONEY_NEGATIVE_BALANCE_NOTE.toLowerCase()).toContain('payouts stay manual');
     expect(PARTNER_MONEY_NEGATIVE_BALANCE_NOTE.toLowerCase()).toContain('no queued next payout');
     expect(PARTNER_MONEY_NEGATIVE_BALANCE_NOTE.toLowerCase()).not.toContain('before the next payout');

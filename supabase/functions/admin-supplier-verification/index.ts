@@ -20,10 +20,6 @@ import {
 } from '../_shared/live-accounts-v2-pilot-eligibility.ts';
 import { getBusinessApprovalBlockers } from '../_shared/supplier-business-approval.ts';
 import { stripeRecipientVerificationBlockers } from '../_shared/stripe-recipient-verification.ts';
-import {
-  liveCustomCreateAllowed,
-  supplierOnboardingModeFromConfig,
-} from '../_shared/live-custom-onboarding-gate.ts';
 import { enqueueTransactionalEmail, kickTransactionalDelivery } from '../_shared/transactional-email.ts';
 import {
   verificationConfirmationEmail,
@@ -39,99 +35,23 @@ const cors = {
 const SIGNED_URL_TTL = 3600;
 const PARTNER_PORTAL = 'https://partner.traverion.com';
 
-type PayoutStartResult = {
-  started: boolean;
-  reason: string | null;
-  mode: 'pilot' | 'public';
-  livemode: boolean | null;
-};
-
-async function startPayoutAccountIfPermitted(input: {
-  admin: ReturnType<typeof createClient>;
-  supplierId: string;
-  supabaseUrl: string;
-  serviceKey: string;
-}): Promise<PayoutStartResult> {
-  const deferred: PayoutStartResult = {
-    started: false,
-    reason: 'LIVE payout account creation is turned off.',
-    mode: 'pilot',
-    livemode: null,
-  };
-  try {
-    const { data: configRows } = await input.admin
-      .from('commercial_runtime_config')
-      .select('key, value_int')
-      .in('key', ['live_custom_onboarding_enabled', 'supplier_onboarding_mode']);
-    const valueOf = (key: string) =>
-      (configRows ?? []).find((row: { key?: string; value_int?: number }) => row.key === key)?.value_int;
-    const mode = supplierOnboardingModeFromConfig(valueOf('supplier_onboarding_mode'));
-    const { data: profile } = await input.admin
-      .from('supplier_profiles')
-      .select('verification_status, stripe_connected_account_id')
-      .eq('id', input.supplierId)
-      .maybeSingle();
-    if (String(profile?.stripe_connected_account_id ?? '').trim()) {
-      return {
-        started: false,
-        reason: 'A payout account already exists. Approval does not create another one.',
-        mode,
-        livemode: null,
-      };
-    }
-    const { data: allowRow } = await input.admin
-      .from('live_custom_onboarding_allowlist')
-      .select('supplier_id')
-      .eq('supplier_id', input.supplierId)
-      .maybeSingle();
-    const { data: pilotRow } = await input.admin
-      .from('live_accounts_v2_pilot_approvals')
-      .select('supplier_id')
-      .eq('supplier_id', input.supplierId)
-      .maybeSingle();
-    const livePayments = ['1', 'true', 'yes'].includes(
-      (Deno.env.get('STRIPE_LIVE_PAYMENTS_ENABLED') ?? '').trim().toLowerCase()
-    );
-    const decision = liveCustomCreateAllowed({
-      platformMode: livePayments ? 'live' : 'test',
-      flagValue: valueOf('live_custom_onboarding_enabled'),
-      supplierApproved: Boolean(allowRow?.supplier_id),
-      onboardingMode: mode,
-      businessVerified: String(profile?.verification_status ?? '').toLowerCase() === 'verified',
-      pilotApproved: Boolean(pilotRow?.supplier_id),
-    });
-    if (!decision.allowed || !input.supabaseUrl || !input.serviceKey) {
-      return { ...deferred, reason: decision.reason, mode };
-    }
-    const response = await fetch(`${input.supabaseUrl}/functions/v1/connect-supplier-onboarding`, {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${input.serviceKey}`,
-        apikey: input.serviceKey,
-        'Content-Type': 'application/json',
-      },
-      body: JSON.stringify({ action: 'ensure_after_approval', supplier_id: input.supplierId }),
-    });
-    const payload = await response.json().catch(() => ({})) as { success?: boolean; livemode?: boolean; error?: string };
-    if (!response.ok || payload.success === false) {
-      return {
-        started: false,
-        reason: 'Payout setup could not be started. It can be retried from the partner portal.',
-        mode,
-        livemode: null,
-      };
-    }
-    return { started: true, reason: null, mode, livemode: payload.livemode === true };
-  } catch {
-    return deferred;
-  }
-}
-
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { ...cors, 'Content-Type': 'application/json' },
   });
+}
+
+type AdminRow = Record<string, unknown>;
+
+function adminRows(value: unknown): AdminRow[] {
+  return Array.isArray(value)
+    ? value.filter((row): row is AdminRow => Boolean(row) && typeof row === 'object')
+    : [];
+}
+
+function adminText(value: unknown): string {
+  return typeof value === 'string' ? value : '';
 }
 
 function escapeHtml(s: string): string {
@@ -682,22 +602,22 @@ serve(async (req) => {
   if (body.action === 'booking_filter_options') {
     const { data: bookingRows, error } = await admin.from('bookings').select('listing_id').limit(1000);
     if (error) return json({ error: error.message }, 500);
-    const listingIds = [...new Set((bookingRows ?? []).map((r: any) => r.listing_id as string).filter(Boolean))];
+    const listingIds = [...new Set(adminRows(bookingRows).map((r) => adminText(r.listing_id)).filter(Boolean))];
     if (listingIds.length === 0) return json({ listings: [], suppliers: [] });
     const { data: listingRows, error: listingErr } = await admin
       .from('listings')
       .select('id, title, supplier_id')
       .in('id', listingIds.slice(0, 200));
     if (listingErr) return json({ error: listingErr.message }, 500);
-    const supplierIds = [...new Set((listingRows ?? []).map((l: any) => l.supplier_id as string).filter(Boolean))];
+    const supplierIds = [...new Set(adminRows(listingRows).map((l) => adminText(l.supplier_id)).filter(Boolean))];
     const { data: supplierRows, error: supplierErr } =
       supplierIds.length > 0
         ? await admin.from('supplier_profiles').select('id, display_name, company_legal_name').in('id', supplierIds)
-        : { data: [] as any[], error: null };
+        : { data: [] as AdminRow[], error: null };
     if (supplierErr) return json({ error: supplierErr.message }, 500);
     return json({
-      listings: (listingRows ?? []).map((l: any) => ({ id: l.id, title: l.title, supplier_id: l.supplier_id })),
-      suppliers: (supplierRows ?? []).map((s: any) => ({
+      listings: adminRows(listingRows).map((l) => ({ id: l.id, title: l.title, supplier_id: l.supplier_id })),
+      suppliers: adminRows(supplierRows).map((s) => ({
         id: s.id,
         name: s.display_name || s.company_legal_name || 'Supplier',
       })),
@@ -732,7 +652,7 @@ serve(async (req) => {
     if (supplierFilter) {
       const { data: rows, error } = await admin.from('listings').select('id').eq('supplier_id', supplierFilter);
       if (error) return json({ error: error.message }, 500);
-      supplierListingIds = (rows ?? []).map((r: any) => r.id as string);
+      supplierListingIds = adminRows(rows).map((r) => adminText(r.id));
       if (supplierListingIds.length === 0) {
         return json({ items: [], total: 0, page, pageSize, truncated: false, fetchedCount: 0 });
       }
@@ -769,17 +689,17 @@ serve(async (req) => {
           .or(`display_name.ilike.%${safeSearch}%,company_legal_name.ilike.%${safeSearch}%`)
           .limit(20),
       ]);
-      const titleIds = (titleHits ?? []).map((r: any) => r.id as string);
-      const brandIds = (brandHits ?? []).map((r: any) => r.id as string);
+      const titleIds = adminRows(titleHits).map((r) => adminText(r.id));
+      const brandIds = adminRows(brandHits).map((r) => adminText(r.id));
       if (brandIds.length > 0) {
         const { data: brandListings } = await admin.from('listings').select('id').in('supplier_id', brandIds).limit(80);
-        for (const row of brandListings ?? []) titleIds.push((row as any).id as string);
+        for (const row of adminRows(brandListings)) titleIds.push(adminText(row.id));
       }
       const uniqueTitleIds = [...new Set(titleIds)].slice(0, 40);
       if (uniqueTitleIds.length > 0) orParts.push(`listing_id.in.(${uniqueTitleIds.join(',')})`);
       const { data: matched, error: searchErr } = await admin.from('bookings').select('id').or(orParts.join(',')).limit(300);
       if (searchErr) return json({ error: searchErr.message }, 500);
-      searchIds = (matched ?? []).map((r: any) => r.id as string);
+      searchIds = adminRows(matched).map((r) => adminText(r.id));
       if (searchIds.length === 0) {
         return json({ items: [], total: 0, page, pageSize, truncated: false, fetchedCount: 0 });
       }
@@ -793,7 +713,7 @@ serve(async (req) => {
         .eq('kind', 'partial')
         .limit(300);
       if (error) return json({ error: error.message }, 500);
-      partialIds = [...new Set((instructions ?? []).map((r: any) => r.booking_id as string).filter(Boolean))];
+      partialIds = [...new Set(adminRows(instructions).map((r) => adminText(r.booking_id)).filter(Boolean))];
       if (partialIds.length === 0) {
         return json({ items: [], total: 0, page, pageSize, truncated: false, fetchedCount: 0 });
       }
@@ -837,30 +757,30 @@ serve(async (req) => {
     const from = (page - 1) * pageSize;
     const { data: bookingRows, error: bookingErr, count } = await query.range(from, from + pageSize - 1);
     if (bookingErr) return json({ error: bookingErr.message }, 500);
-    const rows = (bookingRows ?? []) as any[];
+    const rows = adminRows(bookingRows);
     const total = count ?? rows.length;
 
     const listingIds = [...new Set(rows.map((r) => r.listing_id as string).filter(Boolean))];
     const { data: listingRows, error: listingErr } =
       listingIds.length > 0
         ? await admin.from('listings').select('id, title, supplier_id, city, country, image').in('id', listingIds)
-        : { data: [] as any[], error: null };
+        : { data: [] as AdminRow[], error: null };
     if (listingErr) return json({ error: listingErr.message }, 500);
-    const listingById = new Map((listingRows ?? []).map((l: any) => [l.id as string, l]));
+    const listingById = new Map(adminRows(listingRows).map((l) => [adminText(l.id), l]));
 
     const supplierIds = [
-      ...new Set(Array.from(listingById.values()).map((l: any) => l.supplier_id as string).filter(Boolean)),
+      ...new Set(Array.from(listingById.values()).map((l) => adminText(l.supplier_id)).filter(Boolean)),
     ];
     const { data: supplierRows, error: supplierErr } =
       supplierIds.length > 0
         ? await admin.from('supplier_profiles').select('id, display_name, company_legal_name').in('id', supplierIds)
-        : { data: [] as any[], error: null };
+        : { data: [] as AdminRow[], error: null };
     if (supplierErr) return json({ error: supplierErr.message }, 500);
-    const supplierById = new Map((supplierRows ?? []).map((s: any) => [s.id as string, s]));
+    const supplierById = new Map(adminRows(supplierRows).map((s) => [adminText(s.id), s]));
 
     const items = rows.map((b) => {
-      const listing = listingById.get(b.listing_id) as any;
-      const supplier = listing ? (supplierById.get(listing.supplier_id) as any) : null;
+      const listing = listingById.get(adminText(b.listing_id));
+      const supplier = listing ? supplierById.get(adminText(listing.supplier_id)) ?? null : null;
       return {
         ...b,
         listing_title: listing?.title ?? null,
@@ -889,11 +809,11 @@ serve(async (req) => {
     if (error) return json({ error: error.message }, 500);
     if (!booking) return json({ error: 'Booking not found' }, 404);
 
-    const listingId = (booking as any).listing_id as string | null;
+    const listingId = adminText((booking as AdminRow).listing_id) || null;
     const { data: listing } = listingId
       ? await admin.from('listings').select('id, title, supplier_id, city, country, image').eq('id', listingId).maybeSingle()
       : { data: null };
-    const supplierId = (listing as any)?.supplier_id as string | undefined;
+    const supplierId = listing ? adminText((listing as AdminRow).supplier_id) || undefined : undefined;
     const { data: supplier } = supplierId
       ? await admin
           .from('supplier_profiles')
@@ -951,10 +871,10 @@ serve(async (req) => {
     if (ledgerRes.error) return json({ error: ledgerRes.error.message }, 500);
     if (earningsRes.error) return json({ error: earningsRes.error.message }, 500);
 
-    const bookingRows = (bookingsRes.data ?? []) as any[];
+    const bookingRows = adminRows(bookingsRes.data);
     let missingAmountPaidCount = 0;
-    const ledgerRows = (ledgerRes.data ?? []) as any[];
-    const earningsRows = (earningsRes.data ?? []) as any[];
+    const ledgerRows = adminRows(ledgerRes.data);
+    const earningsRows = adminRows(earningsRes.data);
 
     type Bucket = {
       collected: number;
@@ -995,7 +915,7 @@ serve(async (req) => {
      * Mirrors src/lib/payment-states.ts isCollectedBooking — keep in sync.
      * Phase 1728: late no_refund cancels stay collected (parity with Phase 1725 partner Money).
      */
-    const isCollected = (b: any): boolean => {
+    const isCollected = (b: AdminRow): boolean => {
       const status = normalizePaymentStatus(b.status);
       const pay = normalizePaymentStatus(b.payment_status);
       if (pay === 'refunded') return false;
@@ -1008,7 +928,7 @@ serve(async (req) => {
       return true;
     };
     /** Mirrors src/lib/payment-states.ts isRefundDueBooking - keep in sync. */
-    const isRefundDue = (b: any): boolean => {
+    const isRefundDue = (b: AdminRow): boolean => {
       const cancelled = normalizePaymentStatus(b.status) === 'cancelled';
       const pay = normalizePaymentStatus(b.payment_status);
       if (!cancelled || pay === 'refunded' || !isPaidPaymentStatus(pay)) return false;
@@ -1022,10 +942,10 @@ serve(async (req) => {
     };
     const isPlatformCommissionKind = (kind: unknown): boolean =>
       normalizePaymentStatus(kind) === 'platform_commission';
-    const ledgerSource = (row: any): string => String(row.source_id ?? '');
-    const isSupplierRefundAdjustment = (row: any): boolean =>
+    const ledgerSource = (row: AdminRow): string => String(row.source_id ?? '');
+    const isSupplierRefundAdjustment = (row: AdminRow): boolean =>
       normalizePaymentStatus(row.kind) === 'adjustment' && ledgerSource(row).endsWith(':supplier');
-    const isCommissionAdjustment = (row: any): boolean => {
+    const isCommissionAdjustment = (row: AdminRow): boolean => {
       const source = ledgerSource(row);
       return (
         normalizePaymentStatus(row.kind) === 'adjustment' &&

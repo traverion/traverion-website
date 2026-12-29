@@ -4,9 +4,10 @@ import { inventoryFamilyFromListing, listingIsFamily } from './inventory';
  * @deprecated Stay Offers now apply on traveler checkout. Always false.
  * Kept so older call sites compile until they drop the helper.
  */
-export function partnerOfferListingIsStayUnsupported(_listing: {
+export function partnerOfferListingIsStayUnsupported(listing: {
   listingExtras?: unknown;
 }): boolean {
+  void listing;
   return false;
 }
 

@@ -198,7 +198,7 @@ serve(async (req) => {
     }
 
     // Link upload session attachments when provided
-    let attachmentRows: any[] = [];
+    let attachmentRows: Record<string, unknown>[] = [];
     const sessionId = String(row.upload_session_id ?? '').trim();
     if (sessionId) {
       if (uploadClientToken) {

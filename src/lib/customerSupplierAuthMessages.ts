@@ -17,7 +17,8 @@ export function travelerSignUpDuplicateEmailMessage(partnerLoginUrl: string): st
 /**
  * Partner sign-up when the email already exists (traveler and/or partner). Same Supabase limitation as traveler sign-up.
  */
-export function partnerSignUpDuplicateEmailMessage(_travelerSignInUrl: string): string {
+export function partnerSignUpDuplicateEmailMessage(travelerSignInUrl: string): string {
+  void travelerSignInUrl;
   return 'This email already has a Traverion account. Sign in with that password, or reset it. The same email can also hold a partner profile. A different email is not required.';
 }
 

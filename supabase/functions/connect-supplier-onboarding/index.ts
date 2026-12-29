@@ -1963,7 +1963,7 @@ serve(async (req) => {
         const companyDeclarations: Stripe.AccountUpdateParams.Company = {
           executives_provided: r.relationship?.executive !== false,
         };
-        if (Boolean(r.relationship?.director)) companyDeclarations.directors_provided = true;
+        if (r.relationship?.director) companyDeclarations.directors_provided = true;
         if (ownerDeclared) companyDeclarations.owners_provided = true;
         await stripe.accounts.update(accountId, { company: companyDeclarations });
       }

@@ -18,7 +18,7 @@ function commitStayRange(
   draftIn: string,
   draftOut: string
 ): { checkIn: string; checkOut: string; applied: boolean } {
-  let inIso = draftIn;
+  const inIso = draftIn;
   let outIso = draftOut;
   if (!inIso) outIso = '';
   else if (outIso && outIso <= inIso) outIso = addCalendarDays(inIso, 1);

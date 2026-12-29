@@ -294,6 +294,12 @@ serve(async (req) => {
     total: filtered.length,
     page,
     pageSize,
-    items: filtered.slice(start, start + pageSize).map(({ booking_references, guest_phones, internal, ...row }) => row),
+    items: filtered.slice(start, start + pageSize).map((entry) => {
+      const row = { ...entry };
+      delete row.booking_references;
+      delete row.guest_phones;
+      delete row.internal;
+      return row;
+    }),
   });
 });

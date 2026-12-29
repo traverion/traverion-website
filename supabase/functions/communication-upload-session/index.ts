@@ -213,7 +213,7 @@ serve(async (req) => {
       if (files.length >= COMM_MAX_ATTACHMENTS) {
         return json({ success: false, error: `Attach at most ${COMM_MAX_ATTACHMENTS} files.` }, 400);
       }
-      const total = files.reduce((s: number, r: any) => s + Number(r.byte_size ?? 0), 0) + byteSize;
+      const total = files.reduce((s: number, r: { byte_size?: unknown }) => s + Number(r.byte_size ?? 0), 0) + byteSize;
       if (total > COMM_MAX_TOTAL_BYTES) {
         return json({ success: false, error: 'Combined attachments exceed the size limit.' }, 400);
       }

@@ -339,8 +339,9 @@ export default function BusinessOnboardingWizard({
     setError(null);
     if (partial.directors) {
       setFieldErrors((fe) => {
-        const { directors: _d, ...rest } = fe;
-        return rest;
+        const next = { ...fe };
+        delete next.directors;
+        return next;
       });
     }
   };

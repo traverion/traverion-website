@@ -92,7 +92,9 @@ describe('unified supplier verification lifecycle', () => {
     const mailer = admin.slice(admin.indexOf('async function queueVerifiedConfirmation'), admin.indexOf('\nserve('));
     expect(mailer).toContain('verificationEmailIdempotencyKey');
     expect(mailer).toContain('kickTransactionalDelivery');
-    expect(admin).toContain('A payout account already exists');
+    expect(approve).not.toContain('ensure_after_approval');
+    expect(approve).not.toContain('connect-supplier-onboarding');
+    expect(admin).not.toContain('ensure_after_approval');
     expect(admin).toContain('representative');
     expect(admin).toContain('recipient_recorded_on_stripe');
   });

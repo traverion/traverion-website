@@ -67,7 +67,6 @@ export function TourScheduleWorkspace({
   sceneIndex,
   whenPart = 0,
   isNewSchedule,
-  listingTitle: _listingTitle,
   leaveOpen,
   onKeepEditing,
   onLeave,

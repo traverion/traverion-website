@@ -20,7 +20,6 @@ import {
   type StayCancellationPreset,
 } from '../../lib/stay-cancellation-preset';
 import ListingImageFields from '../../components/supplier/ListingImageFields';
-import ListingInformationStage from '../../components/supplier/listing-creation/ListingInformationStage';
 import { ListingPreviewPublishStage } from '../../components/supplier/listing-creation/ListingPreviewPublishStage';
 import { TourTravelerPreview } from '../../components/supplier/listing-creation/ListingTravelerPreview';
 import { tourPreviewStageRows } from '../../lib/listing-preview-readiness';
@@ -177,7 +176,6 @@ import {
   TOUR_HIGHLIGHT_MAX,
   TOUR_HIGHLIGHT_MIN_VISIBLE,
   canAdvanceTourBasicsScene,
-  canSelectTourBasicsScene,
   canAddTourHighlight,
   addTourHighlight,
   removeTourHighlight,
@@ -223,7 +221,6 @@ import {
   removeProgressiveSlot,
 } from '../../lib/listing-creation-lines';import { ListingCreationWorkspace } from '../../components/supplier/listing-creation/ListingCreationWorkspace';
 import { ListingCreationIdentityPreview } from '../../components/supplier/listing-creation/ListingCreationIdentityPreview';
-import { TourBasicsGuidedScenes } from '../../components/supplier/listing-creation/TourBasicsGuidedScenes';
 import { TourOptionGuidedScenes } from '../../components/supplier/listing-creation/TourOptionGuidedScenes';
 import { TourOptionWorkspace } from '../../components/supplier/listing-creation/TourOptionWorkspace';
 import { TourOptionCard } from '../../components/supplier/listing-creation/TourOptionCard';
@@ -1843,16 +1840,15 @@ export default function SupplierListingForm({
       productTypeSelected: Boolean(editingId),
     })
   );
-  const [basicsSceneDirection, setBasicsSceneDirection] = useState<ListingCreationSceneDirection>('forward');
   const setBasicsSceneIdxPersisted = useCallback(
-    (next: number | ((prev: number) => number), direction: ListingCreationSceneDirection = 'forward') => {
+    (next: number | ((prev: number) => number), _direction?: ListingCreationSceneDirection) => {
+      void _direction;
       setBasicsSceneIdx((prev) => {
         const resolved = typeof next === 'function' ? next(prev) : next;
         const clamped = clampTourBasicsSceneIndex(resolved);
         writeBasicsSceneToStorage(editingId, clamped);
         return clamped;
       });
-      setBasicsSceneDirection(direction);
     },
     [editingId]
   );
@@ -1863,13 +1859,12 @@ export default function SupplierListingForm({
       focusSection,
     })
   );
-  const [infoSceneDirection, setInfoSceneDirection] =
-    useState<ListingCreationSceneDirection>('forward');
   const [infoFarthest, setInfoFarthest] = useState(() =>
     Math.max(readInfoFarthestFromStorage(editingId), readInfoSceneFromStorage(editingId) ?? 0)
   );
   const setInfoSceneIdxPersisted = useCallback(
-    (next: number | ((prev: number) => number), direction: ListingCreationSceneDirection = 'forward') => {
+    (next: number | ((prev: number) => number), _direction?: ListingCreationSceneDirection) => {
+      void _direction;
       setInfoSceneIdx((prev) => {
         const resolved = typeof next === 'function' ? next(prev) : next;
         const clamped = clampTourInformationSceneIndex(resolved);
@@ -1881,7 +1876,6 @@ export default function SupplierListingForm({
         });
         return clamped;
       });
-      setInfoSceneDirection(direction);
     },
     [editingId]
   );
@@ -2279,7 +2273,6 @@ export default function SupplierListingForm({
           writeInfoFarthestToStorage(editingId, bumped);
           return bumped;
         });
-        setInfoSceneDirection(fromOptionsBack || prev > 2 ? 'back' : 'forward');
       }
     },
     [editingId]
@@ -5441,13 +5434,6 @@ export default function SupplierListingForm({
             extraPanel={
           <div className="w-full">
           {/* Focused TourOnboardingFlow owns screen titles — skip the legacy step header. */}
-          {false ? (
-            <header className="mb-6 sm:mb-7">
-              <h3 className="font-display text-[1.65rem] font-bold tracking-tight text-ink sm:text-[1.85rem]">
-                {steps[stepIdx].label}
-              </h3>
-            </header>
-          ) : null}
           {stepIdx === 1 && isStayForm && (
             <div className="space-y-7">
               <div>
@@ -5710,63 +5696,6 @@ export default function SupplierListingForm({
               />
               </section>
             </div>
-          )}
-          {false && tourScreenId === 'product-type' && (
-            <TourBasicsGuidedScenes
-              form={{
-                experienceKind: form.experienceKind,
-                experienceLanguage: form.experienceLanguage,
-                city: form.city,
-                country: form.country,
-                destinationPlaceId: form.destinationPlaceId,
-                destinationCountryCode: form.destinationCountryCode,
-                destinationLat: form.destinationLat,
-                destinationLng: form.destinationLng,
-                destinationFormatted: form.destinationFormatted,
-                title: form.title,
-                internalReference: form.internalReference,
-                subtitle: form.subtitle,
-              }}
-              sceneIndex={basicsSceneIdx}
-              direction={basicsSceneDirection}
-              languageOptions={LANGUAGE_OPTIONS}
-              languageLabel={
-                LANGUAGE_OPTIONS.find((o) => o.code === form.experienceLanguage)?.label ?? null
-              }
-              allowDirectSceneAccess={Boolean(editingId)}
-              onSelectScene={(index) => {
-                if (
-                  !canSelectTourBasicsScene(index, basicsSceneIdx, form, Boolean(editingId))
-                ) {
-                  return;
-                }
-                setBasicsSceneIdxPersisted(index, index >= basicsSceneIdx ? 'forward' : 'back');
-              }}
-              onChange={(patch) =>
-                setForm((f) => {
-                  const next = { ...f, ...patch };
-                  const place = verifiedDestination({
-                    placeId: patch.destinationPlaceId,
-                    city: patch.city,
-                    country: patch.country,
-                    countryCode: patch.destinationCountryCode,
-                    lat: patch.destinationLat,
-                    lng: patch.destinationLng,
-                  });
-                  if (place && place.placeId !== f.destinationPlaceId) {
-                    next.destination = '';
-                    if (f.destinationPlaceId) {
-                      next.bookingOptions = syncLinkedPickupCenters(
-                        f.bookingOptions,
-                        f.destinationPlaceId,
-                        place
-                      );
-                    }
-                  }
-                  return next;
-                })
-              }
-            />
           )}
 
           {tourScreenId === 'experience' && (
@@ -6334,31 +6263,6 @@ export default function SupplierListingForm({
             </div>
           )}
 
-          {false && tourScreenId === 'guest-prep' && (
-            <ListingInformationStage
-              form={{
-                experienceKind: form.experienceKind,
-                knowBeforeYouGo: form.knowBeforeYouGo,
-                whatToBring: form.whatToBring,
-                whatToBringIds: form.whatToBringIds,
-                requirementsNotes: form.requirementsNotes,
-                notSuitableForIds: form.notSuitableForIds,
-                accessibilitySummary: form.accessibilitySummary,
-                accessibilityFeatureIds: form.accessibilityFeatureIds,
-                additionalInfo: form.additionalInfo,
-                additionalLanguages: form.additionalLanguages,
-                bookingContactPhoneE164: form.bookingContactPhoneE164,
-              }}
-              onChange={(patch) => setForm((f) => ({ ...f, ...patch }))}
-              sceneIndex={infoSceneIdx}
-              direction={infoSceneDirection}
-              farthestReached={infoFarthest}
-              allowDirectSceneAccess={Boolean(editingId)}
-              onSelectScene={(index) =>
-                setInfoSceneIdxPersisted(index, index >= infoSceneIdx ? 'forward' : 'back')
-              }
-            />
-          )}
 
           {tourScreenId === 'options' && (() => {
             const optionsList = materializedBookingOptions(form.bookingOptions);

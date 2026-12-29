@@ -47,6 +47,10 @@ describe('cancellation inventory blocks', () => {
       { tourSlots: [], stayNights: [], rentalBlocks: [] },
       false
     )).toContain('stays open');
+    expect(cancellationInventorySummary(
+      { tourSlots: [{ listingId: 'listing-1', date: '2026-12-29', startHm: '18:30' }], stayNights: [], rentalBlocks: [] },
+      true
+    )).toContain('New bookings will be blocked immediately');
   });
 
   it('closes a departure only when every booking on it is cancelled', () => {

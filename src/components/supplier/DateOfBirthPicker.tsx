@@ -276,7 +276,7 @@ export default function DateOfBirthPicker({
     const footerTop = window.innerHeight - inset;
     let rect = el.getBoundingClientRect();
     const usable = 240;
-    let space = footerTop - rect.bottom - 16;
+    const space = footerTop - rect.bottom - 16;
     if (space < usable) {
       const scroller = scrollParent(el);
       if (scroller) {

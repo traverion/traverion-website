@@ -192,8 +192,9 @@ export type SupplierInvolvedSupportCase = {
 };
 
 export async function fetchSupplierOpenSupportCases(
-  _supplierId: string
+  supplierId: string
 ): Promise<SupplierInvolvedSupportCase[]> {
+  void supplierId;
   if (!supabase) return [];
   const { data, error } = await supabase.rpc('list_supplier_involved_support_cases');
   if (error) throw new Error(error.message);

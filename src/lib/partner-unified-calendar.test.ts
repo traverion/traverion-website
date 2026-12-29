@@ -207,6 +207,9 @@ describe('partner-unified-calendar', () => {
       toYmd: '2026-11-01',
     });
     expect(formatPartnerUnifiedWeekLabel('2026-11-02', '2026-11-08')).toMatch(/2.*8.*Nov.*2026/i);
+    expect(partnerUnifiedFocusInRange('2026-11-04', '2026-11-02', '2026-11-08')).toBe(true);
+    expect(partnerUnifiedFocusInRange('2026-11-09', '2026-11-02', '2026-11-08')).toBe(false);
+    expect(partnerUnifiedFocusInRange('bad', '2026-11-02', '2026-11-08')).toBe(false);
   });
 
   it('Month ignores week from/to query params and expands to the full calendar month', () => {

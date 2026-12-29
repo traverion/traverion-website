@@ -253,7 +253,7 @@ serve(async (req) => {
   const agreementActions = (agreementRows ?? []).map((row) => String(row.action ?? ''));
 
   let finance = null as Record<string, unknown> | null;
-  let closureBlockers: string[] = [];
+  const closureBlockers: string[] = [];
   if (canViewFinance || role === 'owner') {
     const [{ data: snaps }, { data: earnings }, { data: periods }, { data: holds }, { data: ledger }] = await Promise.all([
       admin.from('booking_commercial_snapshots').select('remaining_gross_minor, remaining_commission_minor, remaining_supplier_minor, currency').eq('supplier_id', supplierId),

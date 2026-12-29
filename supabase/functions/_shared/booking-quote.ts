@@ -1132,8 +1132,9 @@ export function discountRowApplies(
   d: DiscountRow,
   optionId: string | null,
   activityDay: string,
-  _bookingDay?: string,
+  bookingDay?: string,
 ): boolean {
+  void bookingDay;
   if (d.paused) return false;
   if (d.deleted_at) return false;
   const scope = (d.booking_option_id ?? '').trim();

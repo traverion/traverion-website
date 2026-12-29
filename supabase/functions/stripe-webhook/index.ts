@@ -206,7 +206,10 @@ serve(async (req) => {
       status: 'received',
     });
     if (lockErr) {
-      if ((lockErr as any).code !== '23505') {
+      const lockCode = lockErr && typeof lockErr === 'object' && 'code' in lockErr
+        ? String((lockErr as { code?: unknown }).code ?? '')
+        : '';
+      if (lockCode !== '23505') {
         return json({ success: false, error: lockErr.message }, 500);
       }
 

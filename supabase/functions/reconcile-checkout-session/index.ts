@@ -115,8 +115,9 @@ serve(async (req) => {
     let processedStatus: 'processed' | 'ignored' | 'failed' = 'processed';
     const markProcessed = async (
       status: 'processed' | 'ignored' | 'failed',
-      _errorMessage?: string
+      errorMessage?: string
     ) => {
+      void errorMessage;
       processedStatus = status;
     };
 

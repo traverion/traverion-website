@@ -90,6 +90,8 @@ describe('supplier cancellation batch', () => {
     expect(screen).toContain('Cancel selected bookings');
     expect(screen).toContain('Cancel entire departure');
     expect(screen).toContain('closeFullDepartures,');
+    expect(screen).toContain('cancellationInventorySummary(inventoryPlan, closeFullDepartures)');
+    expect(screen).toContain('{cancellationModeLabel}. {availabilitySummary}');
     expect(screen).not.toContain('closeFullDepartures: false');
   });
 });

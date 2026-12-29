@@ -1208,7 +1208,7 @@ export default function SupplierOnboardingFlow({
     if (phoneCheck.phase === 'taken' && phoneCheck.e164 === composed.e164) return false;
     setFieldErrors({});
     setError(null);
-    let available = phoneCheck.phase === 'available' && phoneCheck.e164 === composed.e164;
+    const available = phoneCheck.phase === 'available' && phoneCheck.e164 === composed.e164;
     if (!available) {
       setPhoneCheck({ phase: 'checking', e164: composed.e164 });
       const checked = await isSupplierContactPhoneAvailable(composed.e164, userId, phoneCountry);
@@ -1840,8 +1840,9 @@ export default function SupplierOnboardingFlow({
   const onStageIdentity = async (
     slot: 'person_primary' | 'person_secondary',
     file: File,
-    _reportProgress: (ratio: number) => void
+    reportProgress: (ratio: number) => void
   ): Promise<string | null> => {
+    void reportProgress;
     if (!userId || identityBusy) return 'Wait for the current upload to finish.';
     const problem = stripeIdentityFileError(file);
     if (problem) return problem;
@@ -3200,7 +3201,8 @@ function onboardingDraftSignature(current: PayoutWizardDraft): string {
     rep_dob: '',
     beneficial_owners: current.beneficial_owners.map((row) => ({ ...row, dob: '' })),
   });
-  const { step: _step, ...rest } = payload;
+  const rest = { ...payload };
+  delete rest.step;
   return JSON.stringify(rest);
 }
 

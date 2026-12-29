@@ -94,7 +94,8 @@ export function isTourInformationSceneSatisfied(
 }
 
 /** Optional Information scenes never block Continue / advance. */
-export function canAdvanceTourInformationScene(_sceneIndex: number): boolean {
+export function canAdvanceTourInformationScene(sceneIndex: number): boolean {
+  void sceneIndex;
   return true;
 }
 

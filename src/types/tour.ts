@@ -1,5 +1,34 @@
 import type { ListingExtras } from './listingExtras';
 
+export type TourCategoryPriceBand = {
+  singleSupplement: number;
+} & Record<string, number>;
+
+export type TourSeasonalCategoryPrices = {
+  category3?: TourCategoryPriceBand;
+  category4?: TourCategoryPriceBand;
+  category5?: TourCategoryPriceBand;
+};
+
+export type TourAdditionalFlight = {
+  route: string;
+  price: number | string;
+  airline: string;
+  baggage: string;
+};
+
+export type TourChildrenPolicies = {
+  infant: string;
+  child90: string;
+  child65: string;
+  child55: string;
+};
+
+export type TourTippingRecommendations = {
+  guide: string;
+  driver: string;
+};
+
 export interface TourPackage {
   id: string;
   title: string;
@@ -16,16 +45,16 @@ export interface TourPackage {
     customQuote: boolean;
     singleSupplement: number;
     validity: string;
-    category3?: any;
-    category4?: any;
-    category5?: any;
-    lowSeason?: any;
-    additionalFlights?: any;
+    category3?: TourCategoryPriceBand;
+    category4?: TourCategoryPriceBand;
+    category5?: TourCategoryPriceBand;
+    lowSeason?: TourSeasonalCategoryPrices;
+    additionalFlights?: Record<string, TourAdditionalFlight>;
     tourLeaderPolicy?: string;
     focPolicy?: string;
-    childrenPolicies?: any;
-    vietlongOffer?: any;
-    tippingRecommendations?: any;
+    childrenPolicies?: TourChildrenPolicies;
+    vietlongOffer?: TourSeasonalCategoryPrices;
+    tippingRecommendations?: TourTippingRecommendations;
     importantNotes?: string[];
   };
   category: '3*' | '4*' | '5*';

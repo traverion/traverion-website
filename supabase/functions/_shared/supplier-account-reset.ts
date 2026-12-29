@@ -75,7 +75,9 @@ export function resetRequestDecision(body: ResetRequest):
 }
 
 /** A closed flag or a failed balance read is not a zero-balance proof. */
-export function balanceFailureIsZeroProof(_code: string | null, _closed: boolean): boolean {
+export function balanceFailureIsZeroProof(code: string | null, closed: boolean): boolean {
+  void code;
+  void closed;
   return false;
 }
 

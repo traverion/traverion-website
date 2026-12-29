@@ -53,8 +53,9 @@ export function travelerSelfCancelStartHm(params: {
  */
 export function withFrozenSelfCancelStartHm(
   snapshot: unknown,
-  _confirmedPickupHm?: string | null | undefined
+  confirmedPickupHm?: string | null | undefined
 ): PurchaseSnapshot | null {
+  void confirmedPickupHm;
   if (!isPurchaseSnapshot(snapshot)) return null;
   return snapshot;
 }

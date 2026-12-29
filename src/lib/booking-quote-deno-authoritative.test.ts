@@ -428,7 +428,8 @@ describe('quoteListingBooking (authoritative Deno pricing -- direct execution)',
     });
 
     it('Phase 1235: fails closed when option maxPersons is unset (no invent as minPersons)', () => {
-      const { maxPersons: _drop, ...noMax } = option;
+      const noMax = { ...option };
+      delete noMax.maxPersons;
       const res = quoteListingBooking({
         listing: tourListingWithOption(noMax),
         discounts: [],

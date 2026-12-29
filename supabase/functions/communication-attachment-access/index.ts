@@ -74,7 +74,7 @@ serve(async (req) => {
       .maybeSingle();
     if (adminRow?.user_id) isStaff = true;
 
-    let attachments: any[] = [];
+    let attachments: Record<string, unknown>[] = [];
     if (attachmentId) {
       const { data } = await admin
         .from('communication_attachments')

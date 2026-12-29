@@ -100,13 +100,16 @@ describe('commercial money engine V1 — edge + UI wiring', () => {
     expect(earningsUi).toContain('Your earnings');
     // Honest copy: payouts are manual — do not imply a queued automatic transfer date.
     expect(earningsUi).toContain('PARTNER_MONEY_PAYOUT_STATUS_NOTE');
+    expect(earningsUi).toContain('Eligible earnings');
+    expect(earningsUi).toContain('These earnings meet the eligibility requirements.');
+    expect(earningsUi).toContain('Your payout date will be shown once scheduled.');
     expect(earningsUi).not.toContain('Eligible for next payout');
-    expect(earningsUi).toContain('Contact Traverion to change your contractual payout plan');
+    expect(earningsUi).toContain('Existing bookings keep their agreed commission. Saving this does not send a payout.');
     expect(earningsUi).not.toContain('formatMoney(s.paid + s.included');
     expect(earningsUi).not.toContain('>Gross bookings<');
     const copy = readFileSync(resolve(root, 'src/lib/booking-confirmation-copy.ts'), 'utf8');
     expect(copy).toContain(
-      'Payouts are reviewed by Traverion. There is no automatic transfer date until payouts are enabled'
+      'Payout status appears here and in Settings. Transfers run only after Traverion enables payouts.'
     );
     const pdf = readFileSync(resolve(root, 'src/lib/supplier-finance-pdf.ts'), 'utf8');
     expect(pdf).toContain('Traverion commission');

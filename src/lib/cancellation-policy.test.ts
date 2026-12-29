@@ -307,6 +307,7 @@ describe('supplier cancellation policy', () => {
     );
     expect(partnerPickupAllowsForceCancel({ status: 'confirmed', payment_status: 'paid' })).toBe(false);
     expect(partnerPickupAllowsForceCancel({ status: 'pending', payment_status: 'pending' })).toBe(true);
+    expect(travelerSelfCancelError('refunded')).toBe(SUPPLIER_CANCEL_ALREADY_REFUNDED);
   });
 
   it('blocks partner manual confirm while Stripe payment is unpaid', () => {

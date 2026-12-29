@@ -26,7 +26,6 @@ import { cancellationEmailShouldQueue } from '../_shared/transactional-email-que
 import { isBookingTiedSupplierEvent, isReviewTiedSupplierEvent, isAuthorizedSupplierSelfNotifyCaller, isSupplierSelfNotifyEvent, resolveSupplierEventContext } from '../_shared/notify-supplier-event-guard.ts';
 import {
   guestMayInvokeSupplierEvent,
-  isServiceRoleBearer,
   supplierEventPartyAllowsNotify,
   supplierTeamRoleIsEditor,
 } from '../_shared/notify-supplier-event-auth.ts';
@@ -179,7 +178,8 @@ function json(body: unknown, status = 200): Response {
 // admin-supplier-verification/index.ts already hardcodes for supplier
 // emails (no PARTNER_PORTAL_URL-style secret exists in this project, so
 // an env override here would just be a dangling, never-set reference).
-function siteBase(_payload: Payload): string {
+function siteBase(payload: Payload): string {
+  void payload;
   return 'https://partner.traverion.com';
 }
 
@@ -571,7 +571,6 @@ function eventHtml(payload: Payload): string {
     });
   }
 
-  const listing = escapeHtml(payload.listingTitle ?? 'Your listing');
   let headline = 'Notification';
   let sub = '';
   if (payload.eventType === 'new_booking') {

@@ -231,7 +231,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
    * (or fully cleared). Incomplete check-in alone must not fire occupancy queries.
    */
   const commitStayDateRange = useCallback((nextIn: string, nextOut: string) => {
-    let inIso = nextIn;
+    const inIso = nextIn;
     let outIso = nextOut;
     if (!inIso) {
       outIso = '';
@@ -289,7 +289,7 @@ export default function Stays({ onStaySelect, onNavigate }: Props) {
 
   const applyPrimarySearch = useCallback(() => {
     // Explicit Search/Done: if only check-in is set, complete a 1-night range.
-    let inIso = draftCheckIn;
+    const inIso = draftCheckIn;
     let outIso = draftCheckOut;
     if (inIso && !outIso) outIso = addCalendarDays(inIso, 1);
     commitStayDateRange(inIso, outIso);

@@ -1258,11 +1258,14 @@ export default function SupplierEarnings() {
 
           <section>
             <div className="flex items-baseline justify-between gap-2">
-              <h2 className="tv-income-section-title">Eligible for next payout</h2>
+              <h2 className="tv-income-section-title">Eligible earnings</h2>
               <button type="button" className="text-[12px] font-semibold text-[#073b83]" onClick={() => setTabAndUrl('earnings')}>
                 View all earnings
               </button>
             </div>
+            <p className="mt-1 text-[13px] text-[#52525b]">
+              These earnings meet the eligibility requirements. Your payout date will be shown once scheduled.
+            </p>
             {eligibleForNextPayout.length === 0 ? (
               <p className="mt-2 text-[13px] text-[#52525b]">No unallocated eligible bookings right now.</p>
             ) : (

@@ -16,7 +16,7 @@ describe('MarketplaceDestinationField accessible naming', () => {
     expect(src).toMatch(/export function MarketplaceDestinationField/);
     expect(src).toMatch(/const labelId = useId\(\)/);
     expect(src).toMatch(/const valueId = useId\(\)/);
-    expect(src).toMatch(/aria-labelledby=\{\`\$\{labelId\} \$\{valueId\}\`\}/);
+    expect(src).toMatch(/aria-labelledby=\{`\$\{labelId\} \$\{valueId\}`\}/);
     expect(src).toMatch(/id=\{valueId\}/);
   });
 });

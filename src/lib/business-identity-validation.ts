@@ -36,7 +36,7 @@ export function normalizeFinnishBusinessId(raw: string | null | undefined): stri
 export function normalizeFinnishVatId(raw: string | null | undefined): string {
   const upper = (raw ?? '').trim().toUpperCase().replace(/\s+/g, '');
   if (!upper) return '';
-  let digits = fiDigits(upper.startsWith('FI') ? upper.slice(2) : upper);
+  const digits = fiDigits(upper.startsWith('FI') ? upper.slice(2) : upper);
   if (digits.length === 7) {
     // Incomplete without check digit — leave as-is for validator.
     return upper.startsWith('FI') ? `FI${digits}` : upper;

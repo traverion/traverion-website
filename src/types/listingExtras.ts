@@ -1328,16 +1328,14 @@ export function listingExtrasToDb(extras: ListingExtras | undefined): Record<str
   }
   if (extras.stay && Object.keys(extras.stay).length > 0) {
     // checkInAddress is private (listing_stay_private) — never persist into public JSON.
-    const {
-      checkInAddress: _privateAddr,
-      addressStreet: _street,
-      addressUnit: _unit,
-      addressPostal: _postal,
-      pinLat: _pinLat,
-      pinLng: _pinLng,
-      pinPlaceId: _pinPlace,
-      ...publicStay
-    } = extras.stay;
+    const publicStay = { ...extras.stay };
+    delete publicStay.checkInAddress;
+    delete publicStay.addressStreet;
+    delete publicStay.addressUnit;
+    delete publicStay.addressPostal;
+    delete publicStay.pinLat;
+    delete publicStay.pinLng;
+    delete publicStay.pinPlaceId;
     if (Object.keys(publicStay).length > 0) payload.stay = publicStay;
   }
   if (extras.rental && Object.keys(extras.rental).length > 0) {
@@ -1352,7 +1350,8 @@ export function stripPublicBookingContactPhone(
   extras: ListingExtras | undefined
 ): ListingExtras | undefined {
   if (!extras?.bookingContactPhoneE164) return extras;
-  const { bookingContactPhoneE164: _drop, ...rest } = extras;
+  const rest = { ...extras };
+  delete rest.bookingContactPhoneE164;
   return rest;
 }
 
@@ -1381,7 +1380,8 @@ export function stripPublicStayCheckInAddress(extras: ListingExtras | undefined)
   }
   const next: ListingExtras = { ...extras, stay: Object.keys(restStay).length > 0 ? restStay : undefined };
   if (!next.stay) {
-    const { stay: _s, ...withoutStay } = next;
+    const withoutStay = { ...next };
+    delete withoutStay.stay;
     return Object.keys(withoutStay).length > 0 ? withoutStay : undefined;
   }
   return next;

@@ -1468,8 +1468,8 @@ serve(async (req) => {
           .lt('available_date', checkoutDate),
       ]);
       timing.mark('stayOccupancyMs');
-      let stayBusyErr = stayBusyResult.error;
-      let existingStayBookings = stayBusyResult.data;
+      const stayBusyErr = stayBusyResult.error;
+      const existingStayBookings = stayBusyResult.data;
       const stayRows =
         stayBusyErr && /check_out|nights|purchase_snapshot/i.test(stayBusyErr.message)
           ? (
@@ -2098,7 +2098,8 @@ serve(async (req) => {
         .neq('status', 'cancelled')
         .select('id');
       if (first.error && /purchase_snapshot/i.test(first.error.message)) {
-        const { purchase_snapshot: _drop, ...withoutSnap } = sessionUpdateBase;
+        const withoutSnap = { ...sessionUpdateBase };
+        delete withoutSnap.purchase_snapshot;
         const retry = await admin
           .from('bookings')
           .update(withoutSnap)

@@ -1763,19 +1763,15 @@ export default function BookingOptionEditor({
                         if (nextMax >= 1 && groups >= 1) {
                           patch.maxSpotsPerSlot = Math.min(LISTING_CAPACITY_MAX, groups * nextMax);
                         }
-                      } else if (
-                        groupPricing &&
-                        showScheduleBookingCapacity &&
-                        nextMax >= 1 &&
-                        optionSlotCapacity >= 1
-                      ) {
-                        const allowed = maxWholeGroupsForSlot(optionSlotCapacity, nextMax);
-                        const currentGroups =
-                          typeof option.maxGroupsPerSlot === 'number' && option.maxGroupsPerSlot >= 1
-                            ? option.maxGroupsPerSlot
-                            : 1;
-                        if (allowed >= 1 && currentGroups > allowed) {
-                          patch.maxGroupsPerSlot = allowed;
+                        if (nextMax >= 1 && optionSlotCapacity >= 1) {
+                          const allowed = maxWholeGroupsForSlot(optionSlotCapacity, nextMax);
+                          const currentGroups =
+                            typeof option.maxGroupsPerSlot === 'number' && option.maxGroupsPerSlot >= 1
+                              ? option.maxGroupsPerSlot
+                              : 1;
+                          if (allowed >= 1 && currentGroups > allowed) {
+                            patch.maxGroupsPerSlot = allowed;
+                          }
                         }
                       }
                       onChange(patch);

@@ -867,7 +867,8 @@ export function rentalStartingFromMajor(rental: RentalDetails): number {
  * Amount, method, and return notes stay stored so switching back does not wipe them.
  * Customer copy only shows those fields when a deposit is required.
  */
-export function clearRentalDepositAmounts(_rental?: RentalDetails): Partial<RentalDetails> {
+export function clearRentalDepositAmounts(rental?: RentalDetails): Partial<RentalDetails> {
+  void rental;
   return { depositRequired: false };
 }
 

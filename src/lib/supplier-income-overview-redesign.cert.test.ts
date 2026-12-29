@@ -47,7 +47,10 @@ describe('Partner Income Overview payout redesign', () => {
     expect(page).toContain('data-testid="income-overview-primary-cards"');
     expect(page).toContain('Next payout — eligible');
     expect(page).toContain('Awaiting clearance');
-    expect(page).toContain('Eligible for next payout');
+    expect(page).toContain('Eligible earnings');
+    expect(page).toContain('These earnings meet the eligibility requirements.');
+    expect(page).toContain('Your payout date will be shown once scheduled.');
+    expect(page).not.toContain('Eligible for next payout');
     expect(page).toContain('Last completed payout');
     expect(page).toContain('View all earnings');
     expect(page).not.toContain('Period sales');

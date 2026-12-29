@@ -12,8 +12,7 @@ const inflight = new Map<string, Promise<PartnerSignUpResult>>();
 export function shareInflight<T>(bucket: Map<string, Promise<T>>, key: string, start: () => Promise<T>): Promise<T> {
   const current = bucket.get(key);
   if (current) return current;
-  let promise: Promise<T>;
-  promise = start().finally(() => {
+  const promise: Promise<T> = start().finally(() => {
     if (bucket.get(key) === promise) bucket.delete(key);
   });
   bucket.set(key, promise);

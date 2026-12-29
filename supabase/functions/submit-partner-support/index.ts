@@ -218,8 +218,8 @@ serve(async (req) => {
 
     // Resolve attachments from upload session (preferred) — reject legacy base64 payloads.
     if (Array.isArray(body.attachments) && body.attachments.length > 0) {
-      const legacy = body.attachments as any[];
-      if (legacy.some((a) => a && typeof a === 'object' && a.contentBase64)) {
+      const legacy = body.attachments as unknown[];
+      if (legacy.some((a) => a && typeof a === 'object' && 'contentBase64' in a && Boolean((a as { contentBase64?: unknown }).contentBase64))) {
         return json(
           {
             success: false,
@@ -230,7 +230,7 @@ serve(async (req) => {
       }
     }
 
-    let attachmentRows: any[] = [];
+    let attachmentRows: Record<string, unknown>[] = [];
     if (uploadSessionId) {
       if (!uploadClientToken) {
         return json({ success: false, error: 'Upload session token missing.' }, 400);

@@ -1358,14 +1358,17 @@ export default function PayoutSetupWizard({
 
   const onBack = () => {
     if (stepIndex <= 0) {
-      if (embedded) onBackToPreviousPhase?.() ?? onClose();
-      else onClose();
+      if (embedded) {
+        if (onBackToPreviousPhase) onBackToPreviousPhase();
+        else onClose();
+      } else onClose();
       return;
     }
     const prev = PAYOUT_WIZARD_SCREENS[stepIndex - 1]!.id;
     // P9.41: company details already live in the unified shell — don't reopen payout "business".
     if (embedded && prev === 'business') {
-      onBackToPreviousPhase?.() ?? onClose();
+      if (onBackToPreviousPhase) onBackToPreviousPhase();
+      else onClose();
       return;
     }
     goTo(prev, 'back');

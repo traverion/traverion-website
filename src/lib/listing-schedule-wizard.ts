@@ -148,10 +148,11 @@ export function scheduleReadyOverlapIssue(
   return conflict ? scheduleOverlapMessage(conflict) : null;
 }
 
-export function scheduleCapacityCeilings(_option?: ListingBookingOption | null): {
+export function scheduleCapacityCeilings(option?: ListingBookingOption | null): {
   guestsCeiling: number;
   spotsCeiling: number;
 } {
+  void option;
   /** Schedule capacity is authoritative; option fields are a compatibility headline only. */
   return { guestsCeiling: LISTING_CAPACITY_MAX, spotsCeiling: LISTING_CAPACITY_MAX };
 }

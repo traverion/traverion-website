@@ -122,10 +122,11 @@ serve(async (req) => {
     }),
   });
 
-  const resendJson: any = await resendResp.json().catch(() => ({}));
+  const resendJson: unknown = await resendResp.json().catch(() => ({}));
+  const resendRecord = resendJson && typeof resendJson === 'object' ? resendJson as { message?: unknown; id?: unknown } : {};
   if (!resendResp.ok) {
-    return json({ error: resendJson?.message ?? 'Resend failed' }, 500);
+    return json({ error: typeof resendRecord.message === 'string' ? resendRecord.message : 'Resend failed' }, 500);
   }
 
-  return json({ ok: true, emailed: staffEmail, resendId: resendJson?.id ?? null });
+  return json({ ok: true, emailed: staffEmail, resendId: resendRecord.id ?? null });
 });

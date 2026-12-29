@@ -388,19 +388,25 @@ export async function checkAvailability(
 
 /** Occupancy is paid + live holds. Do not mutate listing_availability.booked (stale footgun). */
 export async function incrementAvailabilityBooked(
-  _listingId: string,
-  _date: string,
-  _guests = 1
+  listingId: string,
+  date: string,
+  guests = 1
 ): Promise<boolean> {
+  void listingId;
+  void date;
+  void guests;
   return true;
 }
 
 /** Occupancy is paid + live holds. Do not mutate listing_availability.booked (stale footgun). */
 export async function decrementAvailabilityBooked(
-  _listingId: string,
-  _date: string,
-  _guests = 1
+  listingId: string,
+  date: string,
+  guests = 1
 ): Promise<boolean> {
+  void listingId;
+  void date;
+  void guests;
   return true;
 }
 
