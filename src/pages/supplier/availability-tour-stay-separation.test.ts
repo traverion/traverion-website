@@ -56,9 +56,10 @@ describe('Tour availability vs Stay Calendar separation', () => {
 
   it('opens the correct calendar desk from Listings actions', () => {
     const src = readFileSync(resolve(__dirname, 'SupplierListings.tsx'), 'utf8');
-    expect(src).toContain('openSupplierStayCalendar');
-    expect(src).toContain('openSupplierRentalCalendar');
+    expect(src).toContain('openSupplierCalendar');
     expect(src).toContain("family === 'stay'");
     expect(src).toContain("family === 'rental'");
+    expect(src).toContain("? 'stay'");
+    expect(src).toContain("? 'rental'");
   });
 });

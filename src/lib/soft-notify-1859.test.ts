@@ -30,10 +30,17 @@ describe('Phase 1859: soft-notification failure honesty', () => {
     expect(softNotifyWarningFromResults({ sent: false })).toBe(SOFT_NOTIFY_FAILED_COPY);
   });
 
-  it('MyBookings surfaces soft warning when note save succeeds with error', () => {
+  it('MyBookings surfaces soft warning when pickup save succeeds without notify', () => {
     const src = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
-    expect(src).toContain('Phase 1859 / 1794');
-    expect(src).toMatch(/if \(res\.success\)[\s\S]*if \(res\.error\)[\s\S]*Place of stay saved/);
+    expect(src).toContain('handleSavePickup');
+    expect(src).toContain('updateTravelerPickupLocation');
+    expect(src).toMatch(/if \(!res\.success\)[\s\S]*Could not save pickup location/);
+    expect(src).toContain('Pickup location updated');
+    expect(src).toMatch(
+      /res\.notified[\s\S]*The operator has been notified[\s\S]*Operator notification is still pending/
+    );
+    expect(src).toContain('Phase 1859: cancel is authoritative');
+    expect(src).toContain('res.notifyWarning');
     expect(src).not.toMatch(/if \(res\.success\) await load\(\);\s*else setActionError/);
   });
 
@@ -41,7 +48,7 @@ describe('Phase 1859: soft-notification failure honesty', () => {
     const src = readFileSync(resolve(__dirname, '../data/supabase-bookings.ts'), 'utf8');
     expect(src).toContain('notifyWarning?: string');
     expect(src).toContain('Phase 1859: await customer cancel mail');
-    expect(src).toMatch(/return \{ success: true, refundChoice: serverChoice, unpaidCheckout, notifyWarning \}/);
+    expect(src).toMatch(/return \{[\s\S]*success: true,[\s\S]*refundChoice: serverChoice,[\s\S]*notifyWarning,[\s\S]*refundExecution,/);
     // Must not throw/return success:false on notify failure after RPC.
     const cancelFn = src.slice(src.indexOf('export async function cancelBookingAsCustomer'));
     expect(cancelFn).not.toMatch(/if \(!customer\.data\?\.success\)[\s\S]{0,80}success:\s*false/);
@@ -69,13 +76,20 @@ describe('Phase 1859: soft-notification failure honesty', () => {
   });
 
   it('partner cancel-request awaits notify and soft-surfaces failure', () => {
-    const src = readFileSync(
+    const page = readFileSync(
       resolve(__dirname, '../pages/supplier/SupplierBookings.tsx'),
       'utf8'
     );
-    expect(src).toContain('Phase 1859: request already committed');
-    expect(src).toMatch(/const notify = await notifyTravelerCancellationRequest/);
-    expect(src).not.toMatch(/void notifyTravelerCancellationRequest\(\{/);
-    expect(src).toContain('Cancellation request submitted, but traveler email failed');
+    expect(page).toContain('queueNotifications');
+    expect(page).toMatch(/await Promise\.all\(\[[\s\S]*notifyTravelerCancellationRequest\(\{/);
+    expect(page).not.toMatch(/void notifyTravelerCancellationRequest\(\{/);
+    expect(page).toContain("notification: 'failed'");
+    const workflow = readFileSync(
+      resolve(__dirname, '../components/supplier/SupplierCancellationWorkflow.tsx'),
+      'utf8'
+    );
+    expect(workflow).toContain(
+      'Notifications could not be queued. This cancellation is still complete.'
+    );
   });
 });

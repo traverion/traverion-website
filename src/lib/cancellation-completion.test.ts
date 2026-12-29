@@ -20,7 +20,7 @@ describe('cancellation completion and the email outbox', () => {
     const mark = (name: string) => events.push({ name, at: Math.round(performance.now() - started) });
     let providerAccepted = false;
     const provider = (async () => {
-      await delay(180);
+      await delay(220);
       providerAccepted = true;
       return { ok: true as const, id: 're_provider_1' };
     })();
@@ -57,7 +57,7 @@ describe('cancellation completion and the email outbox', () => {
     expect(at('queued-label')).toBeGreaterThanOrEqual(at('queue-commit'));
     expect(at('provider-accepted')).toBeGreaterThan(at('checkmark'));
     expect(at('checkmark')).toBeLessThan(80);
-    expect(at('provider-accepted')).toBeGreaterThan(180);
+    expect(at('provider-accepted')).toBeGreaterThan(200);
   });
 
   it('keeps a partial cancellation partial when a notice fails to queue', async () => {

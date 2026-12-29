@@ -9,7 +9,7 @@ describe('Phase 1763: Bookings and Pickup CSV export gate + audit', () => {
     expect(src).toContain('insertSupplierExportRun');
     expect(src).toContain("surface: 'bookings'");
     // Phase 1768: finance may export too via canExportBookingsCsv.
-    expect(src).toMatch(/disabled=\{!canExportBookingsCsv \|\| filteredBookings\.length === 0\}/);
+    expect(src).toMatch(/disabled=\{!canExportBookingsCsv \|\| exporting \|\| deskTotal === 0\}/);
   });
 
   it('Pickup Export requires canEditBookings and inserts export run', () => {

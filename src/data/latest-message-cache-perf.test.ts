@@ -7,7 +7,7 @@ describe('latest booking message cache', () => {
     const ops = readFileSync(resolve(__dirname, 'supabase-booking-ops.ts'), 'utf8');
     expect(ops).toContain('latestMessageCache');
     expect(ops).toContain('invalidateLatestBookingMessageCache');
-    expect(ops).toMatch(/if \(result\.ok\) invalidateLatestBookingMessageCache/);
+    expect(ops).toMatch(/if \(result\.ok\)\s*\{[\s\S]*invalidateLatestBookingMessageCache/);
   });
 
   it('Inbox soft-refreshes and reuses desk prefetch', () => {

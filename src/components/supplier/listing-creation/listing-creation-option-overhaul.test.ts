@@ -18,7 +18,7 @@ describe('tour option creation overhaul (source contracts)', () => {
   });
 
   it('keeps the schedule layer fixed above the creation shell (z-80)', () => {
-    const block = css.slice(css.indexOf('.listing-creation-schedule-layer {'));
+    const block = css.slice(css.lastIndexOf('.listing-creation-schedule-layer {'));
     expect(block.slice(0, 200)).toContain('position: fixed');
     expect(block.slice(0, 200)).toMatch(/z-index: (9\d|1\d\d)/);
   });
@@ -180,8 +180,9 @@ describe('tour option creation overhaul (source contracts)', () => {
 
   it('syncs local status after save and never force-drafts a published listing on hide', () => {
     const form = readFileSync(resolve(__dirname, '../../../pages/supplier/SupplierListingForm.tsx'), 'utf8');
-    expect(form).toMatch(/status: targetStatus/);
-    expect(form).toMatch(/setSaveFlash\(targetStatus === 'published' \? 'published' : 'draft'\)/);
+    expect(form).toContain('applyListingSaveStatus');
+    expect(form).toMatch(/status: effectiveStatus/);
+    expect(form).toMatch(/setSaveFlash\(effectiveStatus === 'published' \? 'published' : 'draft'\)/);
     expect(form).toMatch(/form\.status === 'published'[\s\S]*status: 'published'/);
     expect(form).toMatch(/bg-white[\s\S]*Save changes before leaving/);
   });
@@ -213,7 +214,7 @@ describe('tour option creation overhaul (source contracts)', () => {
     expect(form).toMatch(/fixed inset-0 z-\[80\]/);
     const optionBlock = css.slice(css.indexOf('.listing-creation-option-layer {'));
     expect(optionBlock.slice(0, 220)).toMatch(/z-index:\s*90/);
-    const scheduleBlock = css.slice(css.indexOf('.listing-creation-schedule-layer {'));
+    const scheduleBlock = css.slice(css.lastIndexOf('.listing-creation-schedule-layer {'));
     expect(scheduleBlock.slice(0, 200)).toMatch(/z-index:\s*95/);
   });
 

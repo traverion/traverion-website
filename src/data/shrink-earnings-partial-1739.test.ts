@@ -21,6 +21,7 @@ describe('Phase 1739: shrink booking_earnings on Stripe partial refund', () => {
     );
     expect(src).toContain('Original capture and commission rows stay unchanged');
     expect(src).toContain("rpc('shrink_paid_booking_earnings'");
-    expect(src).toContain('p_remaining: remainingPaid');
+    expect(src).toContain('p_remaining: remainingMajor');
+    expect(src).toContain('const remainingMajor = Math.max(0, originalMinor - refundedMinor) / 100');
   });
 });

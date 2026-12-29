@@ -29,12 +29,13 @@ describe('Review cron fetch honesty (Phase 1565)', () => {
 
   it('Phase 1567: reviewByCheckout uses wide stay window not ±3 only', () => {
     expect(cron).toContain('Phase 1567');
-    expect(cron).toMatch(
-      /Phase 1567[\s\S]*\.gte\('check_out',\s*stayNightsWindow\.fromYmd\)/
-    );
-    expect(cron).not.toMatch(
-      /not\('check_out',\s*'is',\s*null\)[\s\S]*?\.gte\('check_out',\s*fromYmd\)/
-    );
+    const checkoutStart = cron.indexOf('let reviewCheckoutQuery');
+    const checkoutEnd = cron.indexOf('const { data: reviewByCheckout');
+    expect(checkoutStart).toBeGreaterThan(-1);
+    expect(checkoutEnd).toBeGreaterThan(checkoutStart);
+    const reviewByCheckout = cron.slice(checkoutStart, checkoutEnd);
+    expect(reviewByCheckout).toMatch(/Phase 1567[\s\S]*\.gte\('check_out',\s*stayNightsWindow\.fromYmd\)/);
+    expect(reviewByCheckout).not.toMatch(/\.gte\('check_out',\s*fromYmd\)/);
   });
 
   it('lifecycle completion for short column + long snap is the long date', () => {

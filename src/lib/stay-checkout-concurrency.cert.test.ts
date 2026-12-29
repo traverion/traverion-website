@@ -1,6 +1,7 @@
 /**
- * Stay Instant Book concurrency after removing pre-payment inventory holds.
- * Multiple customers may open checkout; first successful paid promote wins.
+ * Stay Instant Book concurrency with live checkout inventory holds.
+ * A pending checkout occupies nights while hold_expires_at is in the future.
+ * Expired, failed, cancelled, and unpaid-without-hold rows do not occupy.
  * Authoritative serialization: Postgres advisory lock + assert in promote_paid_checkout_booking.
  */
 
@@ -20,7 +21,7 @@ function sameStayListingLock(aListingId: string, bListingId: string): boolean {
   return stayInventoryLockKey(aListingId) === stayInventoryLockKey(bListingId);
 }
 
-describe('stay checkout concurrency / overlap (no Instant Book hold)', () => {
+describe('stay checkout concurrency / overlap (live Instant Book hold)', () => {
   const listing = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
   const other = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
   const now = Date.parse('2026-10-20T12:00:00.000Z');
@@ -30,7 +31,7 @@ describe('stay checkout concurrency / overlap (no Instant Book hold)', () => {
     expect(sameStayListingLock(listing, other)).toBe(false);
   });
 
-  it('1–3: Instant Book pending open/failed checkouts do not block nights', () => {
+  it('1–3: live Instant Book pending occupies nights; failed checkouts do not', () => {
     const openCheckout = {
       id: 'hold-live',
       status: 'pending',
@@ -40,16 +41,18 @@ describe('stay checkout concurrency / overlap (no Instant Book hold)', () => {
       hold_expires_at: '2026-10-20T12:45:00.000Z',
     };
     const failed = { ...openCheckout, id: 'failed', payment_status: 'failed' };
+    const expired = { ...openCheckout, id: 'expired', hold_expires_at: '2026-10-20T11:00:00.000Z' };
 
-    expect(bookingOccupiesInventory(openCheckout, now)).toBe(false);
+    expect(bookingOccupiesInventory(openCheckout, now)).toBe(true);
     expect(unpaidCheckoutSessionIsLive(openCheckout, now)).toBe(true);
     expect(stayCheckoutNightsAlreadyBooked([openCheckout], '2026-11-11', '2026-11-14', null, now)).toBe(
-      false
+      true
     );
     expect(stayCheckoutNightsAlreadyBooked([failed], '2026-11-11', '2026-11-14', null, now)).toBe(false);
+    expect(stayCheckoutNightsAlreadyBooked([expired], '2026-11-11', '2026-11-14', null, now)).toBe(false);
   });
 
-  it('4–5: paid booking blocks; second overlapping Instant Book open checkout may still proceed until pay', () => {
+  it('4–5: paid booking blocks; overlapping live Instant Book hold also occupies until expiry', () => {
     const paid = {
       id: 'paid-a',
       status: 'confirmed',
@@ -66,9 +69,11 @@ describe('stay checkout concurrency / overlap (no Instant Book hold)', () => {
       hold_expires_at: '2026-10-20T12:50:00.000Z',
     };
     expect(stayCheckoutNightsAlreadyBooked([paid], '2026-11-20', '2026-11-22', null, now)).toBe(true);
-    // B's open checkout alone does not block; paid A does.
-    expect(stayCheckoutNightsAlreadyBooked([openB], '2026-11-20', '2026-11-22', null, now)).toBe(false);
+    expect(stayCheckoutNightsAlreadyBooked([openB], '2026-11-20', '2026-11-22', null, now)).toBe(true);
     expect(stayCheckoutNightsAlreadyBooked([paid, openB], '2026-11-20', '2026-11-22', 'open-b', now)).toBe(
+      true
+    );
+    expect(stayCheckoutNightsAlreadyBooked([paid, openB], '2026-11-20', '2026-11-22', 'paid-a', now)).toBe(
       true
     );
   });

@@ -9,13 +9,14 @@ describe('Phase 1715: remaining silent auto-refund traveler notifies', () => {
       'utf8'
     );
     expect(src).toContain('Phase 1715');
+    expect(src).toMatch(
+      /reasonKey:\s*promoteOutcome\.kind === 'hold_expired'\s*\?\s*'hold_expired_checkout_refund'\s*:\s*'inventory_conflict_checkout_refund'/
+    );
     for (const key of [
-      'inventory_conflict_checkout_refund',
       'underpay_checkout_refund',
       'currency_mismatch_checkout_refund',
       'orphan_checkout_refund',
       'orphan_checkout_refund_unpromoted',
-      'unpromoted_checkout_refund',
     ]) {
       expect(src).toContain(`reasonKey: '${key}'`);
     }

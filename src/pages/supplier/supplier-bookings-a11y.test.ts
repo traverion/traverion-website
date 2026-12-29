@@ -14,7 +14,7 @@ describe('SupplierBookings list region', () => {
     );
     expect(src).toMatch(/id=\{PARTNER_BOOKINGS_LIST_ID\}/);
     expect(src).toMatch(/role="region"/);
-    expect(src).toMatch(/aria-label="Bookings"/);
-    expect(src).toMatch(/aria-label="Search name, email or booking ID"/);
+    expect(src).toMatch(/aria-label=\{isStayDesk \? 'Reservations' : 'Bookings'\}/);
+    expect(src).toMatch(/aria-label="Search by guest, phone, email, listing, option or booking reference"/);
   });
 });

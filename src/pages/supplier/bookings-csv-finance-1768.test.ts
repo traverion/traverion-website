@@ -8,7 +8,7 @@ describe('Phase 1768: Bookings/Pickup CSV allow finance exporters', () => {
     expect(src).toContain('Phase 1768');
     expect(src).toContain('canManageFinance');
     expect(src).toContain('canExportBookingsCsv');
-    expect(src).toContain('disabled={!canExportBookingsCsv || filteredBookings.length === 0}');
+    expect(src).toContain('disabled={!canExportBookingsCsv || exporting || deskTotal === 0}');
   });
 
   it('Pickup Export allows canManageFinance', () => {

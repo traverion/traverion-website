@@ -33,22 +33,21 @@ describe('P8.6 embedded Connect production certification (unit/source)', () => {
   });
 
   it('refuses second LIVE account and restores legacy LIVE Express', () => {
-    expect(edge).toContain('Never create a second LIVE connected account');
-    expect(edge).toContain('connect_legacy_account_id');
     expect(edge).toContain('refusing to create a second LIVE account');
+    expect(edge).toContain('connect_legacy_account_id');
   });
 
   it('Account Session path uses supplier-auth account + hosted fallback', () => {
     expect(edge).toContain('accountSessions.create');
     expect(edge).toContain('hosted_fallback');
-    expect(edge).toContain('p85_embedded');
+    expect(edge).toContain("traverion_onboarding: 'p949_embedded'");
     expect(panel).toContain('fetchConnectAccountSessionSecret');
     expect(panel).toContain('hosted_fallback');
     expect(panel).toContain('loadConnectAndInitialize');
   });
 
   it('webhook maps Connect accounts via stripe_connected_account_id (not hardcoded dup)', () => {
-    expect(webhook).toContain("eq('stripe_connected_account_id', account.id)");
+    expect(webhook).toContain("eq('stripe_connected_account_id', accountId)");
     expect(webhook).not.toContain(DUPLICATE);
     expect(settings).not.toContain(DUPLICATE);
     expect(CANONICAL).toMatch(/^acct_1UcAx/);
@@ -62,7 +61,7 @@ describe('P8.6 embedded Connect production certification (unit/source)', () => {
       'utf8'
     );
     expect(wizard).toContain('Business information');
-    expect(wizard).toContain('Representative details');
+    expect(wizard).toContain('Representative &amp; owners');
     expect(wizard).toContain('Bank account');
     expect(wizard).toContain('Payout preferences');
     expect(wizard).toContain('ConnectEmbeddedPanel');

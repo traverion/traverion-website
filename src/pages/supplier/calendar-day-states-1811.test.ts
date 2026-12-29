@@ -20,7 +20,7 @@ describe('Phase 1811: calendar day-state visual language', () => {
     expect(src).toContain('tv-cal-day--editing');
     expect(src).toContain('tv-cal-legend');
     expect(src).toContain('tv-cal-shell');
-    expect(src).toContain('tv-avail-page-head');
+    expect(src).toContain('partner-avail-page');
     expect(src).toContain('tv-cal-drawer');
     expect(src).toContain('createPortal');
     expect(src).toContain('Manage availability');

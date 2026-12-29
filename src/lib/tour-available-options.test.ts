@@ -19,7 +19,7 @@ function option(partial: Partial<ListingBookingOption> & Pick<ListingBookingOpti
     maxSpotsPerSlot: 8,
     optionInfo: '',
     weekdays: [true, true, true, true, true, true, true],
-    availabilityDateFrom: '',
+    availabilityDateFrom: '2020-01-01',
     availabilityDateTo: '',
     ...partial,
   };

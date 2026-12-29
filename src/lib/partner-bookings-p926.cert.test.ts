@@ -32,15 +32,15 @@ describe('P9.26 partner booking experience presentation', () => {
     expect(dashboard).toContain('Payment pending');
     expect(dashboard).toContain('Refund needs Traverion action');
     expect(dashboard).not.toContain('Manual Stripe refund required');
-    expect(dashboard).toContain('>Guest</span>');
+    expect(dashboard).toContain('<span>Guest</span>');
     expect(cancel).toContain('Guest email accepted');
     expect(cancel).not.toContain('Mail provider accepted the notice');
   });
 
   it('keeps rental empty state operational and schedule copy inclusive', () => {
-    expect(bookings).toContain('When guests book a rental, collection and return details appear here.');
-    expect(bookings).toContain('No stay reservations yet');
-    expect(bookings).toContain('No tour bookings yet');
+    expect(bookings).toContain('No rental bookings yet');
+    expect(bookings).toContain('No stay reservations');
+    expect(bookings).toContain('No tour bookings');
     expect(bookings).not.toContain('Rental checkout is not open to travelers yet');
     expect(bookings).not.toContain('automatic damage fees');
     const empty = partnerTodayEmptyScheduleCopy(0);

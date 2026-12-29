@@ -24,7 +24,9 @@ describe('Phase 1707: listing ops for unpublished booking-party listings', () =>
   it('cancel Accept/Decline does not require both guest_email and supplier_id', () => {
     const bookings = readFileSync(resolve(__dirname, '../pages/MyBookings.tsx'), 'utf8');
     expect(bookings).toContain('Phase 1707');
-    expect(bookings).toContain('b.guest_email || ops?.supplier_id');
+    expect(bookings).toContain('Phase 1797: always notify');
+    expect(bookings).toContain('customerEmail: b.guest_email');
+    expect(bookings).toContain('supplierId: ops?.supplier_id ?? null');
     expect(bookings).not.toContain('ops?.supplier_id && b.guest_email');
 
     const ops = readFileSync(resolve(__dirname, 'supabase-booking-ops.ts'), 'utf8');

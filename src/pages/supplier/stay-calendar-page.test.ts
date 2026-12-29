@@ -12,7 +12,7 @@ describe('Stay Calendar page contracts', () => {
     expect(layout).toContain("import('../../pages/supplier/SupplierStayCalendar')");
     expect(layout).toContain("section === 'stay-calendar'");
     expect(layout).toContain('/stay-calendar');
-    expect(nav).toContain("id: 'stay-calendar'");
+    expect(nav).toContain("'stay-calendar': 'Stay Calendar'");
     expect(nav).not.toMatch(/stay-calendar[\s\S]{0,80}comingSoon:\s*true/);
   });
 
@@ -30,7 +30,7 @@ describe('Stay Calendar page contracts', () => {
 
   it('uses a non-layout toast for block feedback and a compact range toolbar', () => {
     const page = readFileSync(join(root, 'pages/supplier/SupplierStayCalendar.tsx'), 'utf8');
-    expect(page).toContain('tv-stay-cal-toast');
+    expect(page).toContain('partnerToast');
     expect(page).toContain('tv-stay-cal-rangebar');
     expect(page).toContain('formatStayRangeLabel');
     expect(page).toContain('planStayRangeActions');

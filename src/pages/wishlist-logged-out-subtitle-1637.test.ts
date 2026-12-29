@@ -6,6 +6,6 @@ describe('Phase 1637: logged-out Saved header subtitle', () => {
   it('shows a subtitle under the Saved heading when logged out', () => {
     const src = readFileSync(resolve(__dirname, 'WishlistPage.tsx'), 'utf8');
     expect(src).toContain('Phase 1637');
-    expect(src).toContain('Keep tours and stays you like — sign in to see them here.');
+    expect(src).toContain('Keep tours, stays, and rentals you like — sign in to see them here.');
   });
 });

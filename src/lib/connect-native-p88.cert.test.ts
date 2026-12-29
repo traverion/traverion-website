@@ -53,10 +53,16 @@ describe('P8.8 unified payout setup wizard (unit/source)', () => {
 
   it('wizard saves draft, validates business, and uses one Stripe auth notice', () => {
     expect(wizard).toContain('savePayoutWizardDraft');
-    expect(wizard).toContain('validatePayoutWizardBusiness');
+    expect(wizard).toContain('validatePayoutBusinessFromProfile');
+    expect(readFileSync(resolve(root, 'src/lib/payout-setup-wizard.ts'), 'utf8')).toContain(
+      'validatePayoutWizardBusiness'
+    );
     expect(wizard).toContain('PAYOUT_WIZARD_STRIPE_AUTH_COPY');
     expect(wizard).toContain('account_onboarding');
-    expect(wizard).toContain('account_management');
+    expect(wizard).toContain('ConnectEmbeddedPanel');
+    expect(
+      readFileSync(resolve(root, 'src/components/supplier/ConnectEmbeddedPanel.tsx'), 'utf8')
+    ).toContain('account_management');
     expect(wizard).toContain('Continue verification');
     expect(wizard).toContain('expressVerificationMandatory');
     expect(wizard).toMatch(/setShowStripeEmbed\(false\)/);
@@ -71,7 +77,7 @@ describe('P8.8 unified payout setup wizard (unit/source)', () => {
 
   it('keeps Express auth rules and refuses in-place type change (no RN migration)', () => {
     expect(edge).toContain("ensured.accountType === 'custom'");
-    expect(edge).toContain('Never create a second LIVE connected account');
+    expect(edge).toContain('refusing to create a second LIVE account');
     expect(wizard).not.toContain('acct_1UcBXT2FvgTkBmd2');
     expect(settings).not.toContain('acct_1UcBXT2FvgTkBmd2');
   });

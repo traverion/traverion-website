@@ -16,12 +16,11 @@ describe('Phase 1754: company profile + verification storage editors', () => {
 
   it('Business profile UI gates saves with canManageBookings', () => {
     const src = readFileSync(
-      resolve(__dirname, '../components/supplier/SupplierSettingsPages.tsx'),
+      resolve(__dirname, '../components/supplier/BusinessProfilePage.tsx'),
       'utf8'
     );
-    expect(src).toContain('Phase 1754');
     expect(src).toContain('canEditProfile');
     expect(src).toContain('canManageBookings');
-    expect(src).toContain('cannot change company, payout, or legal');
+    expect(src).toContain('cannot change company or legal settings');
   });
 });

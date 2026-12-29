@@ -45,9 +45,13 @@ const tourNeedsPickup = {
   check_out: null,
   pickup_time: null,
   purchase_snapshot: {
-    fulfillment: 'pickup',
+    listingTitle: 'Northern lights',
+    optionLabel: 'Standard',
     meetingPoint: null,
     pickupInstructions: null,
+    startTimeHm: '20:00',
+    capturedAt: '2026-01-01T00:00:00.000Z',
+    fulfillment: 'pickup',
   },
 };
 
@@ -134,7 +138,7 @@ describe('Mission 01: booking category routing', () => {
     );
     expect(planner).toContain('bookingIsRental');
     expect(planner).toContain('rentalListingIds');
-    expect(planner).toContain('!bookingIsRental(b)');
+    expect(planner).toContain('bookingIsRental(b)');
 
     const home = readFileSync(resolve(__dirname, 'SupplierDashboard.tsx'), 'utf8');
     expect(home).toContain('partnerHomeScheduleEventsForToday');

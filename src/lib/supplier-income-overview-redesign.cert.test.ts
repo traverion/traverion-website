@@ -66,9 +66,9 @@ describe('Partner Income Overview payout redesign', () => {
   });
 
   it('keeps Earnings / Payouts / Settings tabs and never equates READY with bank paid', () => {
-    expect(page).toContain("['earnings', 'Earnings']");
-    expect(page).toContain("['payouts', 'Payouts']");
-    expect(page).toContain("['settings', 'Settings']");
+    expect(page).toContain("{ id: 'earnings', label: 'Earnings' }");
+    expect(page).toContain("{ id: 'payouts', label: 'Payouts' }");
+    expect(page).toContain("{ id: 'settings', label: 'Settings' }");
     expect(payoutMaySayPaid('ready', null)).toBe(false);
     expect(payoutConfirmedScheduleDate({ status: 'ready', scheduled_for: '2026-11-20' })).toBeNull();
     expect(

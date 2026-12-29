@@ -84,7 +84,7 @@ describe('P8.3 pilot isolation hardening', () => {
     expect(labels).toContain('Account representative details');
     expect(labels).toContain("Representative's date of birth");
     expect(labels).toContain('Bank account required');
-    expect(labels).toContain('Identity verification');
+    expect(labels).toContain('Representative identity document, front');
     expect(labels.join(' ')).not.toMatch(/first_name|last_name|dob\.(day|month|year)/i);
   });
 

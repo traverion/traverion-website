@@ -39,11 +39,11 @@ describe('Phase 6: supplier income experience', () => {
   });
 
   it('keeps Income navigation tabs', () => {
-    expect(page).toContain("['overview', 'Overview']");
-    expect(page).toContain("['earnings', 'Earnings']");
-    expect(page).toContain("['payouts', 'Payouts']");
-    expect(page).toContain("['documents', 'Documents']");
-    expect(page).toContain("['settings', 'Settings']");
+    expect(page).toContain("{ id: 'overview', label: 'Overview' }");
+    expect(page).toContain("{ id: 'earnings', label: 'Earnings' }");
+    expect(page).toContain("{ id: 'payouts', label: 'Payouts' }");
+    expect(page).toContain("{ id: 'documents', label: 'Documents' }");
+    expect(page).toContain("{ id: 'settings', label: 'Settings' }");
   });
 
   it('never labels READY as Paid and gates completed statements', () => {
@@ -51,10 +51,10 @@ describe('Phase 6: supplier income experience', () => {
     expect(payoutMaySayPaid('ready', null)).toBe(false);
     expect(payoutMaySayPaid('paid', null)).toBe(false);
     expect(payoutMaySayPaid('paid', '2026-11-01T00:00:00Z')).toBe(true);
-    expect(page).toContain('How payout statuses work');
+    expect(page).toContain('Payout status');
+    expect(page).toContain('Prepared periods are not bank payments');
     expect(page).toContain('payoutMaySayPaid(period.status, period.paid_at, period.connect_lifecycle)');
     expect(page).toContain('A completed payout statement is available only after payment is confirmed');
-    expect(page).toContain('Sending funds to your payout account alone is not a bank payment');
   });
 
   it('surfaces holds, recovery debt, and status explanations on Earnings', () => {

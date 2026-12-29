@@ -54,10 +54,14 @@ describe('Mission 2: Connect onboarding + TEST transfer engine', () => {
     expect(onboarding).toContain('accountLinks.create');
     expect(onboarding).toContain('resolveStripeMoneySecretFromEnv');
     expect(onboarding).toContain('accounts.retrieve');
-    expect(settings).toContain('Start verification');
-    expect(settings).toContain('/verification');
     expect(settings).toContain('invokeConnectSupplierOnboarding');
-    expect(settings).toContain('Identity verification');
+    expect(settings).toContain('Bank account');
+    expect(settings).toContain('Payout preferences');
+    const verification = readFileSync(
+      resolve(root, 'src/lib/supplier-verification-state.ts'),
+      'utf8'
+    );
+    expect(verification).toContain('Start verification');
     expect(mirror).toContain('Never treat a browser return URL alone as verified');
   });
 
@@ -106,11 +110,11 @@ describe('Mission 2: Connect onboarding + TEST transfer engine', () => {
     expect(earnings).toContain('Next payout — eligible');
     expect(earnings).toContain('Awaiting clearance');
     expect(earnings).toContain('connectPayoutPresentationStatus');
-    expect(earnings).toContain('How payout statuses work');
-    expect(earnings).toContain('Sending funds to your payout account alone is not a bank payment');
-    expect(settings).toContain('Income &amp; Payouts · Settings');
-    expect(settings).toContain('Business Details');
+    expect(earnings).toContain('Payout status');
+    expect(earnings).toContain('Prepared periods are not bank payments');
+    expect(earnings).toContain('PARTNER_MONEY_PAYOUT_STATUS_NOTE');
     expect(settings).toContain('Bank account');
+    expect(settings).toContain('Payout preferences');
   });
 
   it('7. webhook mirrors account.updated and dedupes via stripe_webhook_events', () => {

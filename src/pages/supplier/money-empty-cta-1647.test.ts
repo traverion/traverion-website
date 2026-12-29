@@ -15,15 +15,11 @@ describe('P9.24: Money zero-data keeps dashboard visible', () => {
 
   it('keeps earnings table chrome with an in-table empty message', () => {
     expect(src).toContain('No earnings yet');
-    expect(src).toContain(
-      'Your earnings will appear here when you receive your first eligible booking.'
-    );
+    expect(src).toContain('Earnings appear with the first eligible booking.');
   });
 
   it('keeps payouts list chrome with an in-list empty message', () => {
     expect(src).toContain('No payouts yet');
-    expect(src).toContain(
-      'Your payout history will appear here once payouts are processed.'
-    );
+    expect(src).toContain('Payout history appears after the first payout.');
   });
 });

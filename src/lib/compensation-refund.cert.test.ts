@@ -22,7 +22,7 @@ describe('compensation partial refunds', () => {
 
   it('executes a partial on a confirmed booking only for an administrator', () => {
     expect(executor).toContain('Compensation refunds require an administrator');
-    expect(executor).toContain("eq('kind', 'partial')");
+    expect(executor).toContain(".in('kind', ['partial', 'remaining', 'full'])");
     expect(executor).toContain('amount_exceeds_remaining');
     expect(executor).toContain("event_type: compensation ? 'compensation_refund_submitted'");
     expect(executor).toContain('const compensation = bookingStatus !== \'cancelled\'');

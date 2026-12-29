@@ -42,7 +42,7 @@ describe('stay calendar workspace', () => {
     );
   });
 
-  it('marks authorized Request-to-Book as pending and unpaid Instant Book as free', () => {
+  it('marks authorized Request-to-Book as pending and live Instant Book holds as booked', () => {
     const now = Date.parse('2026-10-20T12:00:00.000Z');
     const r2b = booking({
       id: 'r2b',
@@ -54,9 +54,19 @@ describe('stay calendar workspace', () => {
       payment_status: 'pending',
       hold_expires_at: '2026-10-20T13:00:00.000Z',
     });
+    const expired = booking({
+      id: 'ib-expired',
+      payment_status: 'pending',
+      hold_expires_at: '2026-10-20T11:00:00.000Z',
+    });
     expect(stayCalendarNightKind({ occupying: [r2b], capacity: null, nowMs: now })).toBe('pending');
-    expect(stayCalendarOccupyingOnNight([unpaid], 'stay-1', '2026-11-02', now)).toHaveLength(0);
+    expect(stayCalendarNightKind({ occupying: [unpaid], capacity: null, nowMs: now })).toBe('booked');
+    expect(stayCalendarOccupyingOnNight([unpaid], 'stay-1', '2026-11-02', now)).toHaveLength(1);
     expect(stayCalendarCanBlockNight({ bookings: [unpaid], listingId: 'stay-1', iso: '2026-11-02', nowMs: now })).toBe(
+      false
+    );
+    expect(stayCalendarOccupyingOnNight([expired], 'stay-1', '2026-11-02', now)).toHaveLength(0);
+    expect(stayCalendarCanBlockNight({ bookings: [expired], listingId: 'stay-1', iso: '2026-11-02', nowMs: now })).toBe(
       true
     );
   });

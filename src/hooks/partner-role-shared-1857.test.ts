@@ -19,7 +19,7 @@ describe('Phase 1857: shared partner role roster across create→listings', () =
     const src = readFileSync(resolve(__dirname, '../pages/supplier/SupplierListings.tsx'), 'utf8');
     expect(src).toContain('roleReady');
     expect(src).toContain('Phase 1857');
-    expect(src).toMatch(/if \(!roleReady\) return/);
+    expect(src).toMatch(/if \(!roleReady \|\| !user\?\.id\) return/);
   });
 
   it('create page does not treat loading as permanent view-only', () => {

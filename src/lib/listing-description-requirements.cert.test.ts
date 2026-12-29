@@ -237,7 +237,7 @@ describe('listing description requirements (tour / stay / rental)', () => {
       )
       .sort();
     const latest = definers[definers.length - 1];
-    expect(latest).toBe('312_restore_listing_publish_description_floor.sql');
+    expect(latest).toBe('322_listing_publish_spoken_languages.sql');
     const sql = readFileSync(resolve(dir, latest), 'utf8');
     expect(sql).toContain('char_length(v_short) < 100');
     expect(sql).toContain('char_length(v_description) < 500');

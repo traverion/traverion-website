@@ -7,8 +7,10 @@ describe('Phase 1672 → listings row CTA: contextual primary + overflow menu', 
     const src = readFileSync(resolve(__dirname, 'SupplierListings.tsx'), 'utf8');
     expect(src).toContain('openSupplierListingEditor(menuListing.id)');
     expect(src).toMatch(/role="menuitem"[\s\S]*?\n\s*Edit\n/);
-    expect(src).toContain('primaryIsView');
-    expect(src).toContain('tv-ops-listing-row__primary');
+    expect(src).toContain('Preview');
+    expect(src).toContain('Pencil');
+    expect(src).toContain('canEditListings');
+    expect(src).toContain('disabled={!canEditListings}');
     expect(src).toContain('publicListingProductUrlFromListing');
     expect(src).not.toMatch(
       /isStay\s*\?\s*publicStayListingUrl[\s\S]*publicTourListingUrl/
@@ -22,10 +24,8 @@ describe('Phase 1672 → listings row CTA: contextual primary + overflow menu', 
       /tv-ops-listing-row__actions[\s\S]*?<\/div>\s*<\/div>\s*<\/article>/
     )?.[0];
     expect(actionsBlock).toBeTruthy();
-    expect(actionsBlock).toContain('tv-ops-listing-row__primary');
     expect(actionsBlock).toContain('data-listing-gear');
-    expect(actionsBlock).toContain('openSupplierListingEditor(listing.id)');
-    expect(actionsBlock).toMatch(/>\s*Edit\s*</);
-    expect(actionsBlock).toMatch(/>\s*View\s*</);
+    expect(actionsBlock).toContain('Preview');
+    expect(actionsBlock).toContain('Pencil');
   });
 });

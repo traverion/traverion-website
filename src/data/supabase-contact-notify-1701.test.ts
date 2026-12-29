@@ -3,10 +3,12 @@ import { contactInquiryNotifySucceeded } from './supabase-contact';
 
 describe('Phase 1701: contact inquiry notify must succeed for UI success', () => {
   it('accepts success and idempotent skip', () => {
-    expect(contactInquiryNotifySucceeded({ success: true }, null)).toEqual({ ok: true });
-    expect(contactInquiryNotifySucceeded({ success: true, skipped: true }, null)).toEqual({
-      ok: true,
-    });
+    expect(contactInquiryNotifySucceeded({ success: true }, null)).toEqual(
+      expect.objectContaining({ ok: true })
+    );
+    expect(contactInquiryNotifySucceeded({ success: true, skipped: true }, null)).toEqual(
+      expect.objectContaining({ ok: true, confirmSent: true })
+    );
   });
 
   it('rejects invoke errors and unsuccessful payloads', () => {

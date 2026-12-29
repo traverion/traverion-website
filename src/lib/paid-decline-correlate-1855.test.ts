@@ -17,10 +17,9 @@ describe('Phase 1855: payment_intent.payment_failed session correlation', () => 
     expect(src).toContain('stripe.checkout.sessions.retrieve');
     const failStart = src.indexOf("event.type === 'payment_intent.payment_failed'");
     expect(failStart).toBeGreaterThanOrEqual(0);
-    const failBody = src.slice(failStart, failStart + 2200);
-    expect(failBody).toContain('eventCheckoutSessionIdForPaymentIntentFailure');
-    expect(failBody.indexOf('eventCheckoutSessionIdForPaymentIntentFailure')).toBeLessThan(
-      failBody.indexOf('staleCheckoutFailureShouldApply')
-    );
+    const correlate = src.indexOf('eventCheckoutSessionIdForPaymentIntentFailure', failStart);
+    const stale = src.indexOf('staleCheckoutFailureShouldApply', failStart);
+    expect(correlate).toBeGreaterThan(failStart);
+    expect(stale).toBeGreaterThan(correlate);
   });
 });

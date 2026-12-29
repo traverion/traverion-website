@@ -88,10 +88,10 @@ function rnProfile(over: Partial<SupplierProfileRow> = {}): SupplierProfileRow {
 
 describe('P8.5 native onboarding experience', () => {
   it('keeps LIVE Express account and enables embedded Account Sessions (no LIVE block)', () => {
-    expect(edge).toContain("traverion_onboarding: 'p85_embedded'");
+    expect(edge).toContain("traverion_onboarding: 'p949_embedded'");
     expect(edge).toContain('accountSessions.create');
     expect(edge).toContain('hosted_fallback');
-    expect(edge).toContain('Never create a second LIVE connected account');
+    expect(edge).toContain('refusing to create a second LIVE account');
     expect(edge).toContain('accountLivemode !== false');
     expect(edge).not.toContain(
       'This payout account cannot use Traverion forms automatically. Contact Traverion support.'
@@ -107,12 +107,13 @@ describe('P8.5 native onboarding experience', () => {
       'utf8'
     );
     expect(wizard).toContain('Business information');
-    expect(wizard).toContain('Representative details');
+    expect(wizard).toContain('Representative &amp; owners');
     expect(wizard).toContain('Bank account');
     expect(wizard).toContain('Payout preferences');
     expect(wizard).toContain('ConnectEmbeddedPanel');
     expect(wizard).toContain('account_onboarding');
-    expect(wizard).toContain('account_management');
+    expect(embedded).toContain('account_management');
+    expect(embedded).toContain('ConnectAccountManagement');
   });
 
   it('Express verification journey opens embedded panel instead of support wall', () => {

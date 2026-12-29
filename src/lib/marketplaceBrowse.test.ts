@@ -506,8 +506,9 @@ describe('marketplace browse filters', () => {
       },
     });
 
+    const nowMs = Date.parse('2026-10-20T12:00:00.000Z');
     expect(listingBrowseAmountForFilters(tour, {})).toBe(79);
-    expect(listingBrowseAmountForFilters(tour, { date: '2026-10-30' })).toBe(349);
+    expect(listingBrowseAmountForFilters(tour, { date: '2026-10-30', nowMs })).toBe(349);
     expect(
       tourMatchesCatalogFilters(tour, {
         q: '',
@@ -524,6 +525,7 @@ describe('marketplace browse filters', () => {
         ratingScore: null,
         partyMax: 8,
         runsOnDate: true,
+        nowMs,
       })
     ).toBe(false);
     expect(

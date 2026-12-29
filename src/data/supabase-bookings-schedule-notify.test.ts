@@ -14,7 +14,7 @@ describe('updateBookingSchedule notify purchased title (Phase 1477)', () => {
     expect(src).toMatch(/Phase 1477/);
     expect(src).toMatch(/displayListingTitleFromPurchase\(\s*prior\.purchase_snapshot/);
     const fn = src.slice(src.indexOf('export async function updateBookingSchedule'));
-    const notifyBlock = fn.slice(fn.indexOf('if (guestEmail)'), fn.indexOf('if (supplierId)'));
+    const notifyBlock = fn.slice(fn.indexOf('Phase 1788'), fn.indexOf('if (supplierId)'));
     expect(notifyBlock).toContain('listingTitle');
     expect(notifyBlock).not.toMatch(/lt\?\.title\?\.trim\(\)\s*\)\s*listingTitle\s*=/);
   });

@@ -18,11 +18,10 @@ describe('Phase 1702: company profile update resolves team JWT to owner', () => 
 
   it('Settings verification_submitted notify uses owner supplier id', () => {
     const src = readFileSync(
-      resolve(__dirname, '../components/supplier/SupplierSettingsPages.tsx'),
+      resolve(__dirname, '../lib/submitSupplierBusinessForReview.ts'),
       'utf8'
     );
-    expect(src).toContain('Phase 1702');
-    expect(src).toContain('res.supplierId ?? p.user.id');
+    expect(src).toContain('res.supplierId ?? userId');
     expect(src).toMatch(/verification_submitted:\$\{ownerId\}/);
   });
 });

@@ -19,6 +19,6 @@ describe('Phase 1821: listing gallery lightbox polish', () => {
     expect(gallery).toContain('tv-gallery-lightbox');
     expect(gallery).toContain('Previous photo');
     expect(gallery).toContain('Next photo');
-    expect(gallery).toContain('tv-section-cta');
+    expect(gallery).toContain('View all photos');
   });
 });

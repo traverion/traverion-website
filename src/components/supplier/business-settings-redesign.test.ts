@@ -11,10 +11,14 @@ describe('Business settings redesign', () => {
     expect(src).toContain('onSupport');
     expect(src).toContain('BUSINESS_SETTINGS_CONTENT_CLASS');
     expect(src).toContain('sansTitle');
-    expect(src).toContain('isSupplierBusinessIdentityLocked');
     expect(src).toContain('Save changes');
     expect(src).toContain('PartnerConfirmModal');
     expect(src).not.toContain('window.confirm');
+    const summary = readFileSync(resolve(__dirname, 'BusinessProfileSummary.tsx'), 'utf8');
+    expect(summary).toContain("businessReview === 'verified' ? p.onSupport()");
+    expect(summary).toContain('Locked');
+    const wizard = readFileSync(resolve(__dirname, 'BusinessOnboardingWizard.tsx'), 'utf8');
+    expect(wizard).toContain('isSupplierBusinessIdentityLocked');
     const ui = readFileSync(resolve(__dirname, 'businessProfileUi.tsx'), 'utf8');
     expect(ui).toContain('max-w-[1000px]');
   });

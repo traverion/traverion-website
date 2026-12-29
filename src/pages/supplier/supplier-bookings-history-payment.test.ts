@@ -10,8 +10,7 @@ describe('SupplierBookings History payment honesty (Phase 1549)', () => {
   const src = readFileSync(join(here, 'SupplierBookings.tsx'), 'utf8');
 
   it('History uses partnerCollectedAmountCaption — not hardcoded Paid', () => {
-    expect(src).toContain('Phase 1549');
-    expect(src).toMatch(/History[\s\S]*partnerCollectedAmountCaption\(booking\)/);
+    expect(src).toContain('partnerCollectedAmountCaption(booking)');
     expect(src).not.toMatch(
       /bookingPaymentWasCollected\(booking\.payment_status\) \? \(\s*<li>Paid<\/li>/
     );

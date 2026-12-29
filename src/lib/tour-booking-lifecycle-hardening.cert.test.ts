@@ -97,7 +97,12 @@ describe('B2B.9.1 Tour concurrent bookings', () => {
   it('keeps promote/assert atomicity certs and claim inventory lock surface', () => {
     expect(concurrencyCert.length).toBeGreaterThan(100);
     expect(inventoryCert).toMatch(/assert_checkout_inventory|advisory|promote/i);
-    expect(checkout).toContain('claim_pending_checkout_booking');
+    expect(checkout).toContain("rpc('claim_checkout_attempt'");
+    const claimSql = readFileSync(
+      join(root, 'supabase/migrations/327_checkout_attempt_idempotency.sql'),
+      'utf8'
+    );
+    expect(claimSql).toContain('claim_pending_checkout_booking');
     expect(checkout).toContain('assert_checkout_inventory');
   });
 });

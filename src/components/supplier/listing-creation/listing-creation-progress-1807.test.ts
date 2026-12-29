@@ -18,7 +18,7 @@ describe('listing creation progress polish', () => {
     // Full labels on desktop — do not ellipsis-truncate when space allows.
     expect(progress).not.toContain('slice(0, 12)');
     expect(progress).toContain('whitespace-nowrap');
-    expect(mobile).toContain('bg-finland');
+    expect(mobile).toContain('bg-[#073B83]');
     expect(mobile).toContain("item.state === 'complete'");
   });
 

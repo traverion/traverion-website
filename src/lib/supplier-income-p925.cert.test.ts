@@ -174,7 +174,7 @@ describe('P9.25 Income & Payouts populated-branch certification', () => {
     expect(settings).not.toMatch(/>\s*Payouts enabled\s*</i);
     expect(settings).not.toMatch(/['"`]Payouts enabled['"`]/);
     expect(page).toContain('IncomeFinancialSettings');
-    expect(page).toContain('connectOnboardingLabel(profile?.connect_onboarding_status');
+    expect(page).toContain('supplierOperationalIndicators(profile, payoutGatesOpen)');
     expect(page).not.toContain("payout_verification_status === 'verified'");
   });
 });

@@ -69,20 +69,21 @@ describe('P9.1 native payout onboarding (unit/source)', () => {
     expect(wizard).toContain('accept_tos');
     expect(wizard).toContain('attach_bank_token');
     expect(wizard).toContain('createBankAccountToken');
-    expect(wizard).toContain("You're ready to receive payouts");
-    expect(wizard).toContain('Your information is being reviewed');
+    expect(wizard).toContain('You’re ready for the next step');
+    expect(wizard).toContain('Continue verification');
     expect(wizard).toContain('isExpress');
     expect(wizard).toContain('account_onboarding');
     expect(wizard).not.toContain('acct_1UcAxbCOlSVGqrHJ');
   });
 
   it('routes /partner/verification through the unified wizard shell', () => {
-    expect(page).toContain('PayoutSetupWizard');
-    expect(page).not.toContain('SupplierNativeVerificationJourney');
+    expect(page).toContain('SupplierVerificationCard');
+    expect(page).not.toContain('PayoutSetupWizard');
+    expect(page).toContain('/onboarding');
   });
 
   it('keeps LIVE Express migration guards in the edge function', () => {
-    expect(edge).toContain('Never create a second LIVE connected account');
+    expect(edge).toContain('refusing to create a second LIVE account');
     expect(edge).toContain('start_native_custom');
     expect(edge).toContain('disable_stripe_user_authentication');
     expect(edge).toContain("type: 'custom'");

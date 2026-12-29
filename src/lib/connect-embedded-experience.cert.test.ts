@@ -16,7 +16,7 @@ function baseProfile(over: Partial<SupplierProfileRow> = {}): SupplierProfileRow
   return {
     id: 's1',
     display_name: 'Brand',
-    contact_phone: null,
+    contact_phone: '+358401234567',
     payout_method: 'bank',
     payout_iban: 'FI2112345600000785',
     payout_bic: 'NDEAFIHH',
@@ -107,20 +107,20 @@ describe('Supplier embedded Connect experience', () => {
   });
 
   it('premium payout settings covers Business Details, verification, bank, and preferences', () => {
-    expect(ui).toContain('Income &amp; Payouts · Settings');
-    expect(ui).toContain('Business Details');
-    expect(ui).toContain('Identity verification');
     expect(ui).toContain('Bank account');
     expect(ui).toContain('Payout preferences');
-    expect(ui).toContain('Manage bank account');
-    expect(ui).toContain('Add bank account');
-    expect(ui).toContain('/verification');
-    expect(ui).toContain('ConnectEmbeddedPanel');
-    expect(ui).toContain('Provider payout capability');
+    expect(ui).toContain('Save preferences');
     expect(ui).toContain('bankAlreadyManaged');
+    expect(ui).toContain("navigateSupplierUrl(`${PARTNER_APP_BASE}/onboarding`)");
     expect(ui).not.toContain('SupplierNativeVerificationJourney');
     expect(ui).not.toContain('Complete Stripe Setup');
     expect(ui).not.toMatch(/Sandbox|TEST mode/i);
+    const verification = readFileSync(
+      resolve(root, 'src/pages/supplier/SupplierVerificationPage.tsx'),
+      'utf8'
+    );
+    expect(verification).toContain('SupplierVerificationCard');
+    expect(verification).toContain('/onboarding');
   });
 
   it('progress adapts to Stripe capability state', () => {

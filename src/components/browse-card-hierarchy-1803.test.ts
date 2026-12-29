@@ -8,7 +8,7 @@ describe('Phase 1803: browse card title + price hierarchy', () => {
     expect(src).toContain('Phase 1803');
     expect(src).toContain('tv-card-title');
     // Titles stay on the shared hierarchy token (not a compact-only one-off).
-    expect(src).toMatch(/className=\{`tv-card-title/);
+    expect(src).toMatch(/className="tv-card-title/);
     expect(src).toContain('text-[1.0625rem] sm:text-lg');
   });
 });

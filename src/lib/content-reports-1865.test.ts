@@ -13,6 +13,7 @@ const adminEdge = readFileSync(
   'utf8'
 );
 const adminDash = readFileSync(resolve(__dirname, '../pages/AdminDashboard.tsx'), 'utf8');
+const adminShell = readFileSync(resolve(__dirname, '../components/admin/AdminShell.tsx'), 'utf8');
 
 describe('content reports + review hide (founder readiness)', () => {
   it('migration creates reports RPC and hides reviews from public SELECT', () => {
@@ -35,7 +36,8 @@ describe('content reports + review hide (founder readiness)', () => {
     expect(adminEdge).toContain("action === 'content_reports_list'");
     expect(adminEdge).toContain("action === 'resolve_content_report'");
     expect(adminEdge).toContain("action === 'hide_review'");
-    expect(adminDash).toContain('AdminContentReportsPanel');
-    expect(adminDash).toContain("'reports'");
+    expect(adminDash).toContain('AdminShell');
+    expect(adminShell).toContain('AdminContentReportsPanel');
+    expect(adminShell).toContain("'reports'");
   });
 });

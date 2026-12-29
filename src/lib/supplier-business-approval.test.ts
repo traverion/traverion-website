@@ -91,8 +91,15 @@ describe('supplier business approval integrity', () => {
         company_registration_document_path: 'x',
       }).join(' ')
     ).toMatch(/Contact phone/i);
-    expect(businessPage).toContain('ownerAuthorityConfirmed');
-    expect(businessPage).toContain('readyToSubmitForReview');
+    const wizard = readFileSync(
+      resolve(root, 'src/components/supplier/BusinessOnboardingWizard.tsx'),
+      'utf8'
+    );
+    const wizardLib = readFileSync(resolve(root, 'src/lib/business-onboarding-wizard.ts'), 'utf8');
+    expect(wizard).toContain('owner_authority_confirmed');
+    expect(wizard).toContain('submitSupplierBusinessForReview');
+    expect(wizardLib).toContain('owner_authority_confirmed');
+    expect(wizardLib).toContain('Confirm you are authorized to submit this application.');
   });
 
   it('uses stored directors and VAT in business settings, matching approval', () => {
@@ -100,8 +107,8 @@ describe('supplier business approval integrity', () => {
       resolve(root, 'src/components/supplier/BusinessProfileSummary.tsx'),
       'utf8'
     );
-    expect(businessPage).toContain('vat_id: p.vatId');
-    expect(businessPage).toContain('managing_directors: p.managingDirectors');
+    expect(businessPage).toContain('vatId={p.vatId}');
+    expect(businessPage).toContain('managingDirectors={p.managingDirectors}');
     expect(summary).toContain('vat_id: p.vatId');
     expect(summary).toContain('managing_directors: p.managingDirectors');
     expect(

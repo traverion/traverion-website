@@ -9,11 +9,15 @@ import { describe, expect, it } from 'vitest';
 describe('listing mobile sticky bar overflow', () => {
   it('TourDetails constrains and truncates sticky price copy', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'TourDetails.tsx'), 'utf8');
-    expect(src).toMatch(/lg:hidden fixed inset-x-0 bottom-0[\s\S]*max-w-5xl[\s\S]*truncate text-sm font-semibold tabular-nums text-ink/);
+    expect(src).toMatch(
+      /lg:hidden fixed inset-x-0 bottom-0[\s\S]*max-w-5xl[\s\S]*truncate text-base font-semibold tabular-nums tracking-tight text-ink/
+    );
   });
 
   it('StayDetails constrains and truncates sticky price copy', () => {
     const src = readFileSync(join(dirname(fileURLToPath(import.meta.url)), 'StayDetails.tsx'), 'utf8');
-    expect(src).toMatch(/lg:hidden fixed inset-x-0 bottom-0[\s\S]*max-w-5xl[\s\S]*truncate text-sm text-ink/);
+    expect(src).toMatch(
+      /lg:hidden fixed inset-x-0 bottom-0[\s\S]*max-w-5xl[\s\S]*truncate font-display text-base font-semibold tracking-tight text-ink/
+    );
   });
 });

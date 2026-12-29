@@ -11,7 +11,7 @@ describe('Phase 1822: partner listings compact rows', () => {
     expect(css).toContain('cursor: default');
     expect(css).toContain('.tv-ops-listing-row__primary');
     expect(css).toContain('partner-listings-workspace__search-input');
-    expect(css).toContain('4.5rem');
+    expect(css).toContain('contain-intrinsic-size: auto 5.75rem');
   });
 
   it('uses product rows with contextual primary action and non-clickable identity', () => {
@@ -21,19 +21,22 @@ describe('Phase 1822: partner listings compact rows', () => {
     expect(src).toContain('Create listing');
     expect(src).toContain('Recently updated');
     expect(src).toContain('inventoryFamilyFromListing');
-    expect(src).toContain('MoreHorizontal');
-    expect(src).toContain('tv-ops-listing-row__primary');
-    expect(src).toContain('displayStatus');
+    expect(src).toContain('Pencil');
+    expect(src).toContain('Preview');
+    expect(src).toContain('publicationLabel');
+    expect(src).toContain('partnerListingPublicationLabel');
     expect(src).toContain('Ready to publish');
     expect(src).toContain('data-listing-actions-menu');
-    expect(src).toContain('Manage availability');
+    expect(src).toContain('Availability');
     expect(src).toContain('Duplicate as draft');
     expect(src).toContain('Deactivate');
     expect(src).toContain('Delete listing');
     expect(src).toContain('Reactivate');
     expect(src).toContain('partner-listings-workspace__search-input');
-    // Identity is a static block, not a navigation control.
-    expect(src).toContain('tv-ops-listing-row__identity flex min-w-0 items-start gap-3');
-    expect(src).not.toContain('onClick={() => openSupplierListingEditor(listing.id)}\n                      className="tv-ops-listing-row__identity');
+    // Identity opens the editor only when canEditListings is true.
+    expect(src).toContain('tv-ops-listing-row__title-btn');
+    expect(src).toContain('disabled={!canEditListings}');
+    expect(src).toContain('if (!canEditListings) return;');
+    expect(src).not.toContain('tv-ops-listing-row__identity');
   });
 });

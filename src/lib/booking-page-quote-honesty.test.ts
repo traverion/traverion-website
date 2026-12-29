@@ -28,8 +28,11 @@ describe('BookingPage quote-failure honesty (Phase 1545)', () => {
   });
 
   it('does not invent catalog totals when quote fails', () => {
-    expect(src).toMatch(/quoteFailed[\s\S]*total = quoted \? quoted\.totalAmount : quoteFailed \? null/);
+    expect(src).toMatch(
+      /quoteFailed[\s\S]*total = reviewedTotal \?\? \(quoted \? quoted\.totalAmount : quoteFailed \? null/
+    );
     expect(src).toContain('totalLabel');
+    expect(src).not.toMatch(/total = quoted \? quoted\.totalAmount : pricePerPerson \* guests/);
   });
 
   it('sticky CTA uses tourStickyBookCtaLabel for honest failure labels', () => {

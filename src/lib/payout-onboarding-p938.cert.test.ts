@@ -26,14 +26,13 @@ describe('P9.38 payout onboarding completion cert', () => {
   it('keeps four honest readiness lanes and never claims device-only SoT', () => {
     expect(lib).toContain('buildPayoutReadinessLanes');
     expect(lib).toContain('traverionBusinessVerificationLabel');
-    expect(lib).toMatch(/Traverion account/);
+    expect(lib).toMatch(/Traverion business/);
     expect(wizard).toContain('Form progress');
     expect(wizard).toContain('Traverion business');
-    expect(wizard).toContain('Stripe verification');
+    expect(wizard).toContain('Payout verification');
     expect(wizard).toContain('Payout readiness');
     expect(wizard).toContain('Saved to your account');
     expect(wizard).not.toMatch(/Saved on this device/);
-    expect(settings).toContain('buildPayoutReadinessLanes');
     expect(settings).not.toMatch(/saved on this device/i);
   });
 

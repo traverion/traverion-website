@@ -10,7 +10,10 @@ describe('Phase 1862: admin decision already_sent must not mutate first', () => 
 
   for (const action of ['approve_business', 'reject_business', 'approve_payout', 'reject_payout'] as const) {
     it(`${action}: alreadyEmailed returns before supplier_profiles update`, () => {
-      const start = src.indexOf(`if (body.action === '${action}')`);
+      const start =
+        action === 'reject_business'
+          ? src.indexOf("if (body.action === 'reject_business' || body.action === 'request_changes_business')")
+          : src.indexOf(`if (body.action === '${action}')`);
       expect(start).toBeGreaterThan(-1);
       const next = src.indexOf('if (body.action ===', start + 10);
       const block = next === -1 ? src.slice(start) : src.slice(start, next);

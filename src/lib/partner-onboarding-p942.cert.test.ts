@@ -29,9 +29,10 @@ describe('P9.42 production onboarding UX cert', () => {
 
   it('ships a completion status screen without duplicate review clutter', () => {
     const hub = read('pages/supplier/PartnerOnboarding.tsx');
-    expect(hub).toContain('completionCopy');
-    expect(hub).toContain('requirementsDone');
-    expect(hub).not.toContain('Review company');
-    expect(hub).not.toContain('PARTNER_ONBOARDING_CHECKLIST_DONE_NOTE');
+    const flow = read('components/supplier/SupplierOnboardingFlow.tsx');
+    expect(hub).toContain('SupplierOnboardingFlow');
+    expect(flow).toContain("screen === 'status'");
+    expect(flow).not.toContain('Review company');
+    expect(flow).not.toContain('PARTNER_ONBOARDING_CHECKLIST_DONE_NOTE');
   });
 });

@@ -4,8 +4,10 @@ import { describe, expect, it } from 'vitest';
 
 describe('Phase 1657: Stay hold note release-on-expiry', () => {
   it('mentions hold release when checkout expires', () => {
-    const src = readFileSync(resolve(__dirname, 'StayDetails.tsx'), 'utf8');
-    expect(src).toContain('Phase 1657');
-    expect(src).toContain('If checkout expires, the hold is released.');
+    const confirm = readFileSync(resolve(__dirname, 'StayBookingConfirm.tsx'), 'utf8');
+    const errors = readFileSync(resolve(__dirname, '../lib/userFacingError.ts'), 'utf8');
+    expect(confirm).toContain('These dates are held until you pay or the checkout expires.');
+    expect(confirm).toContain('userFacingError');
+    expect(errors).toContain('This checkout expired and the hold was released. Start checkout again to continue.');
   });
 });

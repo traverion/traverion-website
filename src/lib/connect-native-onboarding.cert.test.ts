@@ -75,7 +75,7 @@ describe('Native Traverion Custom Connect onboarding', () => {
     expect(edge).toContain('archiveLinkedAccount');
     expect(edge).toContain('moneyMovementCounts');
     expect(edge).toContain('accountSessions.create');
-    expect(edge).toContain('p85_embedded');
+    expect(edge).toContain("traverion_onboarding: 'p949_embedded'");
     expect(mig).toContain('connect_account_type');
   });
 
@@ -88,8 +88,13 @@ describe('Native Traverion Custom Connect onboarding', () => {
       resolve(root, 'src/components/supplier/SupplierLayout.tsx'),
       'utf8'
     );
-    expect(page).toContain('PayoutSetupWizard');
-    expect(page).not.toContain('SupplierNativeVerificationJourney');
+    expect(page).toContain('SupplierVerificationCard');
+    expect(page).not.toContain('PayoutSetupWizard');
+    const flow = readFileSync(
+      resolve(root, 'src/components/supplier/SupplierOnboardingFlow.tsx'),
+      'utf8'
+    );
+    expect(flow).toContain('queue_onboarding');
     expect(layout).toContain("section === 'verification'");
     expect(layout).toContain('/verification');
   });
