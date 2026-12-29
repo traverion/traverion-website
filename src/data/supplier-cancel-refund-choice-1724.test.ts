@@ -5,6 +5,7 @@ import {
   SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB,
   SUPPLIER_BOOKING_CANCELLED_NO_REFUND_NOTIFY_SUB,
   SUPPLIER_BOOKING_CANCELLED_NOTIFY_SUB,
+  SUPPLIER_REFUND_INITIATED_NOTIFY_SUB,
 } from '../lib/booking-confirmation-copy';
 
 const root = resolve(__dirname, '../..');
@@ -47,9 +48,11 @@ describe('Phase 1724: supplier cancel notify follows DB refund_choice', () => {
     );
     expect(SUPPLIER_BOOKING_CANCELLED_FULL_REFUND_NOTIFY_SUB.toLowerCase()).not.toContain('has been refunded');
     expect(edge).not.toContain('Traverion does not send refunds automatically');
-    expect(edge).toContain('refund_initiated');
+    expect(edge).toContain("eventType === 'refund_initiated'");
+    expect(edge).toContain(SUPPLIER_REFUND_INITIATED_NOTIFY_SUB);
     expect(edge).toContain('A refund was submitted to Stripe for this cancelled booking.');
     expect(edge).toContain('Bookings will show Refunded when Stripe confirms the refund.');
+    expect(SUPPLIER_REFUND_INITIATED_NOTIFY_SUB.toLowerCase()).not.toContain('has been refunded');
     expect(edge).toContain('refund_completed');
     expect(edge).toContain('Stripe recorded a full refund for this booking.');
     expect(traveler).toContain('Cancelled — a refund is due');

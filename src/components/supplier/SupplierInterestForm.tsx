@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import ContactHoneypotField from '../ContactHoneypotField';
 import { submitContactInquiry } from '../../data/supabase-contact';
 import { required, validateEmail } from '../../lib/validation';
 import NoticeCallout from '../NoticeCallout';
@@ -19,6 +20,7 @@ export default function SupplierInterestForm() {
     categories: '',
     description: '',
     message: '',
+    honeypot: '',
   });
   const [error, setError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
@@ -64,6 +66,7 @@ export default function SupplierInterestForm() {
           .filter(Boolean)
           .join(''),
         inquiry_type: 'supplier',
+        honeypot: form.honeypot,
         structured_data: {
           business_name: form.businessName.trim(),
           contact_person: form.contactName.trim(),
@@ -87,6 +90,7 @@ export default function SupplierInterestForm() {
           categories: '',
           description: '',
           message: '',
+          honeypot: '',
         });
       } else {
         setError(result.error || 'Could not submit. Try again.');
@@ -110,7 +114,8 @@ export default function SupplierInterestForm() {
   }
 
   return (
-    <form noValidate onSubmit={(e) => void onSubmit(e)} className="mx-auto w-full max-w-3xl space-y-4">
+    <form noValidate onSubmit={(e) => void onSubmit(e)} className="relative mx-auto w-full max-w-3xl space-y-4">
+      <ContactHoneypotField value={form.honeypot} onChange={(honeypot) => setForm((prev) => ({ ...prev, honeypot }))} />
       {error ? (
         <NoticeCallout title="Could not submit" tone="danger">
           {error}

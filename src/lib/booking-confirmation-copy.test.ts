@@ -279,7 +279,9 @@ describe('booking confirmation copy', () => {
 
   it('partner cancel-request refund copy does not say a full refund is expected', () => {
     expect(PARTNER_CANCEL_REQUEST_REFUND_POLICY.toLowerCase()).toContain('full refund is due');
-    expect(PARTNER_CANCEL_REQUEST_REFUND_POLICY.toLowerCase()).toContain('refund due');
+    expect(PARTNER_CANCEL_REQUEST_REFUND_POLICY.toLowerCase()).toContain('stays are submitted');
+    expect(PARTNER_CANCEL_REQUEST_REFUND_POLICY.toLowerCase()).toContain('rental refunds are reviewed');
+    expect(PARTNER_CANCEL_REQUEST_REFUND_POLICY.toLowerCase()).toContain('only after stripe confirms');
     expect(PARTNER_CANCEL_REQUEST_REFUND_POLICY.toLowerCase()).not.toContain('full refund is expected');
     expect(bookingConfirmationPromisesEmailSent(PARTNER_CANCEL_REQUEST_REFUND_POLICY)).toBe(false);
   });

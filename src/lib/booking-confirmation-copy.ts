@@ -325,10 +325,12 @@ export const PARTNER_CANCELLATION_REQUEST_DELIVERY_NOTE =
 
 /**
  * Partner cancel modal — traveler refund is due, not already paid out.
- * Stays: Traverion queues Stripe refund. Tours: Refund due until Phase 2 execution.
+ * Stays queue immediately. Tours queue at or after the official start.
+ * Before that, the traveler chooses and no Stripe refund is submitted.
+ * Rentals are reviewed and are not submitted automatically.
  */
 export const PARTNER_CANCEL_REQUEST_REFUND_POLICY =
-  'Traveler refund: a full refund is due when you cancel. If you cancel at or after the scheduled start, Traverion submits the Stripe refund automatically (Refund due until Stripe confirms). Before the start, the traveler chooses refund or reschedule — refund is not submitted yet.';
+  'Traveler refund: a full refund is due when you cancel. Stays are submitted to Stripe when a refund is due. Tours are submitted at or after the scheduled start; before the start the traveler chooses and the refund is not submitted yet. Rental refunds are reviewed by Traverion and are not submitted automatically. Status becomes Refunded only after Stripe confirms.';
 
 /** Partner cancel modal title consequences. */
 export const PARTNER_CANCEL_IMMEDIATE_TITLE = 'Cancel this booking';
@@ -473,6 +475,13 @@ export const SUPPLIER_CANCELLATION_DECLINED_NOTIFY_SUB =
  */
 export const SUPPLIER_REFUND_COMPLETED_NOTIFY_SUB =
   'Stripe recorded a full refund for this booking. Payment status is Refunded. Collected earnings for this booking were reversed. Check Bookings and Income — Traverion does not treat email delivery as proof you saw this.';
+
+/**
+ * Partner notify after Traverion submits a Stripe refund and before Stripe confirms it.
+ * Keep in sync with notify-supplier-event refund_initiated HTML subcopy.
+ */
+export const SUPPLIER_REFUND_INITIATED_NOTIFY_SUB =
+  'A refund was submitted to Stripe for this booking. Bookings will show Refunded when Stripe confirms the refund. Earnings were already reversed on cancel.';
 
 /** Paid confirmation UI — My bookings is durable; do not imply host follow-up arrives by email. */
 export const BOOKING_CONFIRMED_UI_FOLLOWUP_NOTE =

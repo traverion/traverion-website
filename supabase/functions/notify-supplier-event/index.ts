@@ -615,6 +615,11 @@ function eventHtml(payload: Payload): string {
     // Keep in sync with SUPPLIER_CANCELLATION_DECLINED_NOTIFY_SUB
     sub =
       'The traveler declined your cancellation request. The booking stays active.';
+  } else if (payload.eventType === 'refund_initiated') {
+    headline = 'Refund submitted';
+    // Keep in sync with SUPPLIER_REFUND_INITIATED_NOTIFY_SUB
+    sub =
+      'A refund was submitted to Stripe for this booking. Bookings will show Refunded when Stripe confirms the refund. Earnings were already reversed on cancel.';
   } else if (payload.eventType === 'refund_completed') {
     headline = 'Refund recorded';
     // Keep in sync with SUPPLIER_REFUND_COMPLETED_NOTIFY_SUB
