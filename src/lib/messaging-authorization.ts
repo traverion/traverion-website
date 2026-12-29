@@ -43,6 +43,7 @@ export function bookingAllowsMessaging(row: {
   openCancellation?: boolean;
 }): boolean {
   if (!bookingPaymentWasCollected(row.payment_status)) return false;
+  if ((row.payment_status ?? '').trim().toLowerCase() === 'refunded') return false;
   if (bookingIsCancelledTrip(row) && !row.openCancellation) return false;
   return true;
 }

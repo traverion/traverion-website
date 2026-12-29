@@ -105,9 +105,12 @@ export function partnerStayDayKind(params: {
   return 'available';
 }
 
-/** Partner calendar occupancy: paid + live holds. Refunded, cancelled, and failed do not occupy. */
-export function partnerStayCalendarOccupiesNight(row: InventoryHoldRow): boolean {
-  return bookingOccupiesInventory(row);
+/** Partner calendar occupancy: paid, compensation-refunded confirmed, and live holds. Cancelled and failed do not occupy. */
+export function partnerStayCalendarOccupiesNight(
+  row: InventoryHoldRow,
+  nowMs: number = Date.now()
+): boolean {
+  return bookingOccupiesInventory(row, nowMs);
 }
 
 export type StayCheckoutOccupancyRow = InventoryHoldRow & {

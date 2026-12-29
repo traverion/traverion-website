@@ -450,6 +450,7 @@ export type TourCatalogFilterInput = {
   /** Phase 1223: null = unknown capacity — guest filter fails closed. */
   partyMax: number | null;
   runsOnDate: boolean;
+  nowMs?: number;
 };
 
 export function tourMatchesCatalogFilters(tour: TourPackage, input: TourCatalogFilterInput): boolean {
@@ -469,6 +470,7 @@ export function tourMatchesCatalogFilters(tour: TourPackage, input: TourCatalogF
     listingBrowseAmountForFilters(tour, {
       date: input.date,
       privateOnly: input.privateOnly,
+      nowMs: input.nowMs,
     }),
     input.price
   );

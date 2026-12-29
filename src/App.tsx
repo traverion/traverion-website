@@ -1154,7 +1154,7 @@ function App() {
             {tourCheckoutOpen ? null : (
               <UnifiedHeader currentPage={currentPage} onNavigate={handleNavigate} />
             )}
-            <main id="main-content" tabIndex={-1} className="flex-grow min-w-0 outline-none">
+            <main id="main-content" tabIndex={-1} className="flex-grow min-w-0 overflow-x-clip outline-none">
               <div key={currentPage} className="lux-page-enter min-h-[100dvh]">
                 <ChunkLoadErrorBoundary resetKey={currentPage}>
                   <Suspense fallback={<RouteFallback />}>{renderPage()}</Suspense>

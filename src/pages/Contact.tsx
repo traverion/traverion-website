@@ -13,6 +13,7 @@ import {
   CONTACT_FORM_SUCCESS_HEADING,
 } from '../lib/booking-confirmation-copy';
 import { CONTACT_PREFILL_KEY } from '../lib/contactPrefill';
+import { buildContactFormEmailSubject } from '../lib/contactEmailSubject';
 import { maxLength, required, validateEmail } from '../lib/validation';
 
 type ContactProps = {
@@ -139,12 +140,13 @@ export default function Contact({ onNavigate }: ContactProps) {
     setFieldErrors({});
     try {
       const topicLabel = TOPICS.find((t) => t.id === topic)?.label ?? 'Contact';
+      // Phase 1621: traveler Contact form — topic lives in the subject tag for inbox rules.
       const result = await submitContactInquiry(
         {
           name: formData.name.trim(),
           email: formData.email.trim(),
           phone: formData.phone.trim() || undefined,
-          subject: formData.subject.trim(),
+          subject: `${buildContactFormEmailSubject(topicLabel)} ${formData.subject.trim()}`.trim(),
           message: formData.message.trim(),
           inquiry_type: topic,
           booking_reference: formData.bookingReference.trim() || undefined,
@@ -410,7 +412,7 @@ export default function Contact({ onNavigate }: ContactProps) {
                           : undefined
                 }
               />
-              <p className="mt-1.5 text-xs text-ink-faint">
+              <p id="contact-message-hint" className="mt-1.5 text-xs text-ink-faint">
                 Up to 8,000 characters
                 {formData.message.length > 0 ? ` · ${formData.message.length} used` : ''}.
               </p>

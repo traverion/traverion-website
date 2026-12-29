@@ -1,7 +1,8 @@
 /**
  * Partner Stay Calendar workspace — Agenda / Week / Month night inventory.
- * Uses the same occupy rules as public Stay booking (paid + authorized R2B).
- * Unpaid Instant Book pending never occupies. Blocks = listing_availability.capacity <= 0.
+ * Uses the same occupy rules as public Stay booking: paid, compensation-refunded
+ * confirmed, authorized Request-to-Book, and live Instant Book checkout holds.
+ * Blocks = listing_availability.capacity <= 0.
  */
 import { bookingOccupiesInventory, type InventoryHoldRow } from './booking-hold';
 import {
@@ -139,7 +140,7 @@ export function stayCalendarNightKind(params: {
   nowMs?: number;
 }): StayCalendarNightKind {
   const now = params.nowMs ?? Date.now();
-  const live = params.occupying.filter((b) => partnerStayCalendarOccupiesNight(b));
+  const live = params.occupying.filter((b) => partnerStayCalendarOccupiesNight(b, now));
   if (live.length > 0) {
     if (live.every((b) => stayBookingIsPendingApproval(b, now))) return 'pending';
     return 'booked';
@@ -176,9 +177,7 @@ export function stayCalendarOccupyingOnNight(
   const out: StayCalendarBooking[] = [];
   for (const b of bookings) {
     if (b.listing_id !== listingId) continue;
-    if (!partnerStayCalendarOccupiesNight({ ...b, payment_status: b.payment_status })) continue;
-    // Re-check with nowMs via bookingOccupiesInventory for hold expiry.
-    if (!bookingOccupiesInventory(b, nowMs)) continue;
+    if (!partnerStayCalendarOccupiesNight({ ...b, payment_status: b.payment_status }, nowMs)) continue;
     const range = stayRangeFromBooking(b);
     if (!range) continue;
     if (iso >= range.checkIn && iso < range.checkOut) out.push(b);

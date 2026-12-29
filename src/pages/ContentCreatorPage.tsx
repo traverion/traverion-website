@@ -380,6 +380,10 @@ export default function ContentCreatorPage({ onNavigate }: ContentCreatorPagePro
                 }}
                 className="tv-input min-h-[8rem] resize-y"
               />
+              <p id="cc-message-hint" className="mt-1.5 text-xs text-ink-faint">
+                Up to 8,000 characters
+                {formData.collab.length > 0 ? ` · ${formData.collab.length} used` : ''}.
+              </p>
               {fieldErrors.collab ? (
                 <p className="mt-1.5 text-sm text-red-800" role="alert">
                   {fieldErrors.collab}

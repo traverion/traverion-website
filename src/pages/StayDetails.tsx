@@ -1306,7 +1306,7 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
                 </p>
               </div>
             ) : (
-              <p className="tv-booking-price font-sans text-2xl">—</p>
+              <p className="tv-booking-price font-sans text-2xl">Select dates</p>
             )}
             <div className="mt-3.5 space-y-3">
               <StayNightPicker
@@ -1768,7 +1768,7 @@ export default function StayDetails({ stayId, onBack, backLabel = 'Stays' }: Pro
                 <span className="tabular-nums">
                   {/* Phase 1546: never invent catalog nightly when quoteStayNights failed (Tour 1545 / Stay 1520 parity). */}
                   {/* Phase 1606: Price unavailable on sticky (Tour 1604 parity). */}
-                  {/* Phase 1686: no-dates without nightly uses Price unavailable — not an em dash. */}
+                  {/* Phase 1686: no-dates without nightly uses Select dates — not an em dash. */}
                   {quoteOk
                     ? formatMoney(total, currency)
                     : checkIn && checkOut
