@@ -106,9 +106,11 @@ function csvMajorFromMinor(minor: number | null | undefined): string {
   return (Math.round(Number(minor)) / 100).toFixed(2);
 }
 
-function csvMajorAmount(amount: number | null | undefined): string {
-  if (amount == null || !Number.isFinite(Number(amount))) return '';
-  return String(amount);
+function csvMajorAmount(amount: number | string | null | undefined): string {
+  if (amount == null || amount === '') return '';
+  const n = Number(amount);
+  if (!Number.isFinite(n)) return '';
+  return String(n);
 }
 
 /** Genuine guest notes only: drop checkout metadata, machine keys, and bare UUIDs. */

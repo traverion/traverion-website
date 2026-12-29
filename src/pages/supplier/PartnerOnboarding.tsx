@@ -8,11 +8,12 @@ import {
 } from '../../data/supabase-supplier-profile';
 import { invokeConnectSupplierOnboarding } from '../../data/supabase-connect-onboarding';
 import SupplierOnboardingFlow from '../../components/supplier/SupplierOnboardingFlow';
+import type { UnifiedSetupPhaseId } from '../../lib/partner-unified-setup';
 
 type PartnerOnboardingProps = {
   profile: SupplierProfileRow | null;
   onSkip: () => void;
-  onContinuePhase?: (phase: string) => void;
+  onContinuePhase?: (phase: UnifiedSetupPhaseId) => void;
   onTours: () => void;
   hasListing: boolean;
   profileReady?: boolean;

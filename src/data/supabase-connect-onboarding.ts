@@ -266,7 +266,7 @@ async function invokeStoredApplication(
     const fallback = response.status === 401
       ? 'Unauthorized'
       : 'The application could not be submitted.';
-    return { success: false, error: payload.error?.trim() || fallback, ...payload };
+    return { ...payload, success: false, error: payload.error?.trim() || fallback };
   }
   invalidateSupplierProfileCache();
   return payload;

@@ -141,7 +141,6 @@ export function fillBlankBusinessDraft(
   const stringKeys = [
     'display_name',
     'company_legal_name',
-    'business_type',
     'company_registration_number',
     'tax_id',
     'vat_id',
@@ -156,12 +155,17 @@ export function fillBlankBusinessDraft(
   let changed = false;
   for (const key of stringKeys) {
     const incoming = fallback[key];
-    if (stringBlank(incoming) || !stringBlank(next[key])) continue;
-    next[key] = incoming as BusinessOnboardingDraft[typeof key];
+    if (typeof incoming !== 'string' || stringBlank(incoming) || !stringBlank(next[key])) continue;
+    next[key] = incoming;
     changed = true;
   }
-  if (directorsBlank(next.directors) && !directorsBlank(fallback.directors)) {
-    next.directors = [...(fallback.directors as string[])];
+  const incomingType = fallback.business_type;
+  if ((incomingType === 'company' || incomingType === 'individual') && !next.business_type) {
+    next.business_type = incomingType;
+    changed = true;
+  }
+  if (directorsBlank(next.directors) && Array.isArray(fallback.directors) && !directorsBlank(fallback.directors)) {
+    next.directors = [...fallback.directors];
     changed = true;
   }
   return changed ? emptyBusinessOnboardingDraft(next) : draft;

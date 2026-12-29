@@ -1074,7 +1074,8 @@ export default function SupplierLayout() {
 
   useEffect(() => {
     if (!user?.id || !isSupabase || !supabase) return;
-    const channel = supabase
+    const client = supabase;
+    const channel = client
       .channel(`supplier-profile-${user.id}`)
       .on(
         'postgres_changes',
@@ -1085,7 +1086,7 @@ export default function SupplierLayout() {
       )
       .subscribe();
     return () => {
-      void supabase.removeChannel(channel);
+      void client.removeChannel(channel);
     };
   }, [user?.id, isSupabase, refreshSupplierOnboardingSignals]);
 

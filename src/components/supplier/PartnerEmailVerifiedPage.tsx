@@ -50,7 +50,7 @@ export default function PartnerEmailVerifiedPage() {
       window.history.replaceState({}, document.title, PARTNER_EMAIL_VERIFIED_PATH);
     };
 
-    let transitionId: string | null = null;
+    let transitionId: number | null = null;
     const start = () => {
       transitionId ??= beginAuthTransition({
         intent: 'verify',

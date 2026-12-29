@@ -107,7 +107,6 @@ export default function SupplierAuth({
   const [showPassword, setShowPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [fieldErrors, setFieldErrors] = useState<SupplierFieldErrors>({});
-  const [successMessage, setSuccessMessage] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const [resetSending, setResetSending] = useState(false);
   const [passwordResetPanel, setPasswordResetPanel] = useState(false);
@@ -143,7 +142,6 @@ export default function SupplierAuth({
     setFieldErrors({ email: flash.message });
     setMode(flash.tab === 'signup' ? 'signup' : 'signin');
     if (flash.email) setEmail(flash.email);
-    setSuccessMessage(null);
     setNeedsEmailConfirmation(
       (Boolean(flash.needsEmailConfirmation) || isEmailConfirmationRequiredMessage(flash.message)) &&
         !flash.message.toLowerCase().includes('expired')
@@ -153,13 +151,11 @@ export default function SupplierAuth({
 
   const clearConfirmationUi = () => {
     setNeedsEmailConfirmation(false);
-    setSuccessMessage(null);
   };
 
   const continuePartnerToLogin = (normalizedEmail: string) => {
     setUnverifiedLogin(false);
     setFieldErrors({});
-    setSuccessMessage(null);
     if (compact) {
       rememberLoginHandoff(normalizedEmail, password);
       softPushPathIfChanged(PARTNER_LOGIN_PATH);
@@ -246,7 +242,6 @@ export default function SupplierAuth({
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setFieldErrors({});
-    setSuccessMessage(null);
     setUnverifiedLogin(false);
 
     const next: SupplierFieldErrors = {};

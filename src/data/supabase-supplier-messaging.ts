@@ -64,7 +64,7 @@ export async function notifySupplierEvent(params: {
   unpaidCheckout?: boolean;
   /** Explicit idempotency key for Edge Function dedupe */
   idempotencyKey?: string;
-}): Promise<{ success: boolean; notified?: number; error?: string }> {
+}): Promise<{ success: boolean; queued?: boolean; notified?: number; error?: string }> {
   if (!supabase) return { success: false, error: 'Supabase not configured' };
   const { data, error } = await supabase.functions.invoke('notify-supplier-event', {
     body: params,

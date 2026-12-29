@@ -56,9 +56,6 @@ import { parseRentalPurchaseSnapshot } from '../lib/rental-booking-domain';
 import {
   displayListingTitleFromPurchase,
   displayOptionLabelFromPurchase,
-  displayStartTimeFromPurchase,
-  displayDepartureTimezoneFromPurchase,
-  formatTripDepartureWithTimezone,
   displayBookingContactPhoneFromPurchase,
   displayFulfillmentFromPurchase,
   displayCancellationPolicyFromPurchase,
@@ -534,14 +531,6 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
     };
   }, [booking?.id, paidActive]);
 
-  const startHm = formatTripDepartureWithTimezone(
-    displayStartTimeFromPurchase(
-      booking?.purchase_snapshot,
-      booking?.start_time ? pgTimeToHm(booking.start_time) : ''
-    ),
-    displayDepartureTimezoneFromPurchase(booking?.purchase_snapshot)
-  );
-
   const goToBookings = () => {
     window.history.replaceState({}, '', '/bookings');
     onNavigate('bookings');
@@ -770,11 +759,6 @@ export default function BookingConfirmationPage({ onNavigate }: BookingConfirmat
       : '')
   ).trim();
   const explorePage = isRentalBooking ? 'rentals' : stayCheckOut ? 'stays' : 'packages';
-  const participantsLabel = isRentalBooking
-    ? null
-    : stayCheckOut
-      ? 'Guests'
-      : 'Participants';
   const participantsValue = booking
     ? formatBookingParticipantsLabel(booking, participantCategories)
     : '—';

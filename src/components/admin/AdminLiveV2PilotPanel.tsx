@@ -153,8 +153,16 @@ export default function AdminLiveV2PilotPanel() {
         </button>
       </div>
 
-      {error ? <NoticeCallout tone="bad">{error}</NoticeCallout> : null}
-      {notice ? <NoticeCallout tone="good">{notice}</NoticeCallout> : null}
+      {error ? (
+        <NoticeCallout title="Could not load pilot status" tone="danger">
+          {error}
+        </NoticeCallout>
+      ) : null}
+      {notice ? (
+        <NoticeCallout title="Pilot updated" tone="success">
+          {notice}
+        </NoticeCallout>
+      ) : null}
 
       <div className="grid gap-3 rounded-[12px] border border-line bg-white p-4 md:grid-cols-3">
         <div>
@@ -176,7 +184,7 @@ export default function AdminLiveV2PilotPanel() {
       </div>
 
       {(payload?.orphan_team_memberships?.length ?? 0) > 0 ? (
-        <NoticeCallout tone="warn">
+        <NoticeCallout title="Orphan team rows" tone="warn">
           Team rows still point at a supplier id with no profile. They were not reassigned.
           {payload?.orphan_team_memberships?.map((row) => (
             <div key={`${row.supplier_id}-${row.user_id}`} className="mt-1 font-mono text-[11px]">
@@ -186,7 +194,7 @@ export default function AdminLiveV2PilotPanel() {
         </NoticeCallout>
       ) : null}
       {(payload?.archived_orphan_team_memberships ?? 0) > 0 ? (
-        <NoticeCallout tone="info">
+        <NoticeCallout title="Archived owner rows" tone="info">
           {payload?.archived_orphan_team_memberships} historical owner rows are in the review archive.
           Each one had no login and no supplier profile. They were not reassigned.
         </NoticeCallout>

@@ -124,7 +124,6 @@ export function bookingIsCancelledTrip(b: {
   payment_status?: string | null;
 }): boolean {
   const st = (b.status ?? '').trim().toLowerCase();
-  const pay = normalizePaymentStatus(b.payment_status);
   return st === 'cancelled';
 }
 

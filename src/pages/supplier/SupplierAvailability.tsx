@@ -44,7 +44,7 @@ import { tourSellingDeparturesOnDate } from '../../lib/listing-option-schedules'
 import { formatPartnerCheckoutHoldLabel, tourCheckoutOccupiedGuests, normalizeTourStartTimeHm } from '../../lib/booking-hold';
 import { experienceTodayIsoForListing } from '../../lib/booking-quote';
 import { navigateSupplierUrl, openSupplierBooking, openSupplierStayCalendar } from '../../lib/supplierPortalNavigation';
-import { PARTNER_CREATE_PATH, PARTNER_APP_BASE } from '../../lib/partnerPortalPaths';
+import { PARTNER_CREATE_PATH } from '../../lib/partnerPortalPaths';
 import {
   filterTourAvailabilityListings,
   listingIsStayForCalendarDesk,

@@ -502,7 +502,8 @@ export default function SupplierDashboard() {
   }, [profile?.id, profile?.verification_status]);
   useEffect(() => {
     if (!user?.id || !supabase) return;
-    const channel = supabase
+    const client = supabase;
+    const channel = client
       .channel(`supplier-dashboard-${user.id}`)
       .on(
         'postgres_changes',
@@ -519,7 +520,7 @@ export default function SupplierDashboard() {
       )
       .subscribe();
     return () => {
-      void supabase.removeChannel(channel);
+      void client.removeChannel(channel);
     };
   }, [user?.id]);
 

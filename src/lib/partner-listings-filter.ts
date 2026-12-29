@@ -341,7 +341,7 @@ export function partnerListingCommerceSummary(
 
 /** Display unit after starting price — never invents a price. */
 export function partnerListingPriceUnitLabel(
-  family: 'tour' | 'stay' | 'rental',
+  family: 'tour' | 'stay' | 'rental' | 'experience' | 'package',
   qualifier: string | null
 ): string | null {
   if (family === 'stay') return 'per night';

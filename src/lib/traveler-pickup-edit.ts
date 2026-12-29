@@ -64,7 +64,6 @@ export function travelerPickupEditingClosed(input: {
   if (status !== 'confirmed' || (pay !== 'paid' && pay !== 'complete' && pay !== 'succeeded')) {
     return { closed: true, reason: TRAVELER_PICKUP_EDIT_CLOSED };
   }
-  if (pay === 'refunded') return { closed: true, reason: TRAVELER_PICKUP_EDIT_CLOSED };
   const date = (input.bookingDate ?? '').trim();
   if (!/^\d{4}-\d{2}-\d{2}$/.test(date)) {
     return { closed: true, reason: TRAVELER_PICKUP_EDIT_CLOSED };

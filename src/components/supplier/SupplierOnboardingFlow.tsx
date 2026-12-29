@@ -68,7 +68,6 @@ import {
   onboardingBusinessReviewDraft,
   onboardingReviewBlocker,
   onboardingReviewIssues,
-  payoutAccountDeferredUntilReview,
   type OnboardingReviewIssue,
 } from '../../lib/onboarding-final-submission';
 import { submitSupplierBusinessForReview } from '../../lib/submitSupplierBusinessForReview';
@@ -109,7 +108,6 @@ import {
   type PayoutWizardDraft,
   type PayoutWizardStepId,
 } from '../../lib/payout-setup-wizard';
-import { createBankAccountToken } from '../../lib/stripe-js-client';
 import {
   STRIPE_RECIPIENT_AGREEMENT,
   STRIPE_RECIPIENT_DISCLOSURE,
@@ -129,30 +127,12 @@ import {
   type SupplierOnboardingVisibility,
 } from '../../lib/supplier-onboarding-steps';
 import {
-  onboardingLanesVerified,
   supplierOnboardingSnapshot,
   supplierReviewSubmissionOpen,
-  supplierSetupCompletionCopy,
 } from '../../lib/supplier-onboarding-progress';
 import { beginAuthTransition, failAuthTransition, succeedAuthTransition } from '../../lib/auth-transition';
 import { supabase } from '../../lib/supabase';
 import { supplierVerificationState } from '../../lib/supplier-verification-state';
-import { partnerToast } from '../../lib/partner-toast';
-
-function finishSupplierSetupStep(
-  id: number,
-  profile: SupplierProfileRow | null | undefined,
-  pendingTitle: string,
-  pendingMessage: string,
-) {
-  const verified = Boolean(profile && onboardingLanesVerified(supplierOnboardingSnapshot(profile)));
-  const copy = supplierSetupCompletionCopy(verified, pendingTitle, pendingMessage);
-  succeedAuthTransition(id, {
-    title: copy.title,
-    message: copy.message,
-    page: 'partner',
-  });
-}
 
 function ReviewSection({ title, onEdit, children }: { title: string; onEdit: () => void; children: ReactNode }) {
   return (
@@ -329,8 +309,6 @@ export default function SupplierOnboardingFlow({
   canEdit,
   onProfile,
   onExit,
-  onOpenListings,
-  hasListing,
 }: {
   userId: string;
   profile: SupplierProfileRow | null;
@@ -416,6 +394,20 @@ export default function SupplierOnboardingFlow({
     if (!dialTouched.current) setPhoneCountry(defaultPhoneCountry(business));
   }, [profile?.contact_phone, companyCountry, profile?.address_country]);
 
+  const [screen, setScreen] = useState<SupplierOnboardingScreenId | null>(null);
+  const [journey, setJourney] = useState<SupplierOnboardingScreenId[]>([]);
+  const [motion, setMotion] = useState<'forward' | 'back'>('forward');
+  const [error, setError] = useState<string | null>(null);
+  const [errorRetry, setErrorRetry] = useState<'draft' | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
+  const [busy, setBusy] = useState(false);
+  const [busyTarget, setBusyTarget] = useState<'primary' | 'back' | 'exit' | 'retry' | 'phase' | null>(null);
+  const [documentBusy, setDocumentBusy] = useState(false);
+  const [identityBusy, setIdentityBusy] = useState(false);
+  const [identityDocumentType, setIdentityDocumentType] = useState<IdentityDocumentType | null>(() =>
+    storedIdentityDocumentType(profile)
+  );
+
   useEffect(() => {
     if (!error) {
       setErrorRetry(null);
@@ -485,19 +477,6 @@ export default function SupplierOnboardingFlow({
     }, 500);
     return () => window.clearTimeout(handle);
   }, [screen, phoneCountry, phoneNational, profile?.contact_phone, userId, phoneRetry]);
-  const [screen, setScreen] = useState<SupplierOnboardingScreenId | null>(null);
-  const [journey, setJourney] = useState<SupplierOnboardingScreenId[]>([]);
-  const [motion, setMotion] = useState<'forward' | 'back'>('forward');
-  const [error, setError] = useState<string | null>(null);
-  const [errorRetry, setErrorRetry] = useState<'draft' | null>(null);
-  const [fieldErrors, setFieldErrors] = useState<Record<string, string>>({});
-  const [busy, setBusy] = useState(false);
-  const [busyTarget, setBusyTarget] = useState<'primary' | 'back' | 'exit' | 'retry' | 'phase' | null>(null);
-  const [documentBusy, setDocumentBusy] = useState(false);
-  const [identityBusy, setIdentityBusy] = useState(false);
-  const [identityDocumentType, setIdentityDocumentType] = useState<IdentityDocumentType | null>(() =>
-    storedIdentityDocumentType(profile)
-  );
   const identityDocumentTypeRef = useRef<IdentityDocumentType | null>(identityDocumentType);
   useEffect(() => {
     const stored = profile?.payout_wizard_draft?.identity_files;
@@ -596,6 +575,10 @@ export default function SupplierOnboardingFlow({
     void (async () => {
       let result = await invokeConnectSupplierOnboarding('refresh');
       if (!result.success && /unauthorized|jwt|session/i.test(result.error ?? '')) {
+        if (!supabase) {
+          setError('The application could not be submitted.');
+          return;
+        }
         const session = await supabase.auth.refreshSession();
         if (!session.error && session.data.session) {
           result = await invokeConnectSupplierOnboarding('refresh');
@@ -1663,182 +1646,6 @@ export default function SupplierOnboardingFlow({
       return;
     }
     onExit();
-  };
-
-  const submitIdentity = async (quiet = false, dobSource?: string): Promise<string | null> => {
-    if (submitting.current) return 'Submission is already in progress.';
-    const dob = parsePayoutWizardDob(dobSource || repDob);
-    if (!dob) return 'Enter a valid date of birth.';
-    const country = businessCountryCode(profile?.address_country || companyCountry || '');
-    if (isCompany && country === 'FI' && !isValidFinnishBusinessId(profile?.company_registration_number)) {
-      return 'The Finnish Business ID on the company record needs to be corrected before it can be sent.';
-    }
-    if (!hasAccount) {
-      const ensured = await invokeConnectSupplierOnboarding('ensure_account');
-      if (!ensured.success) {
-        return connectOnboardingUserMessage(ensured.error) || 'A payout account could not be opened yet.';
-      }
-      const refreshed = await fetchSupplierProfile(userId);
-      if (refreshed) onProfile(refreshed);
-      if (!refreshed?.stripe_connected_account_id) return 'A payout account could not be opened yet.';
-    }
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
-    const transitionId = quiet
-      ? 0
-      : beginAuthTransition({
-          intent: 'setup',
-          title: 'Sending your details...',
-          message: 'One moment.',
-        });
-    const fail = (message: string) => {
-      setBusy(false);
-      submitting.current = false;
-      setError(message);
-      if (!quiet) failAuthTransition(transitionId, message);
-      return message;
-    };
-    const business = await invokeConnectSupplierOnboarding('submit_business', {
-      business: {
-        legal_name: profile?.company_legal_name?.trim() || undefined,
-        business_type: profile?.business_type || undefined,
-        registration_number: profile?.company_registration_number?.trim() || undefined,
-        phone: profile?.contact_phone?.trim() || undefined,
-        address: {
-          line1: (profile?.address_street ?? '').trim(),
-          city: (profile?.address_city ?? '').trim(),
-          postal_code: (profile?.address_postal_code ?? '').trim(),
-          country,
-        },
-      },
-    });
-    if (!business.success) return fail(connectOnboardingUserMessage(business.error));
-    const ownership = draft.rep_is_owner ? share : null;
-    const person = await invokeConnectSupplierOnboarding('submit_representative', {
-      representative: {
-        first_name: draft.rep_first_name.trim(),
-        last_name: draft.rep_last_name.trim(),
-        email: draft.rep_email.trim() || undefined,
-        phone: profile?.contact_phone?.trim() || undefined,
-        title: draft.rep_title.trim() || undefined,
-        dob,
-        address: {
-          line1: (profile?.address_street ?? '').trim(),
-          city: (profile?.address_city ?? '').trim(),
-          postal_code: (profile?.address_postal_code ?? '').trim(),
-          country,
-        },
-        relationship: {
-          owner: draft.rep_is_owner,
-          executive: true,
-          director: isCompany ? draft.rep_is_director : false,
-          percent_ownership: ownership,
-        },
-      },
-    });
-    if (!person.success) return fail(connectOnboardingUserMessage(person.error));
-    const extraOwners = draft.other_owners ? draft.beneficial_owners.filter((row) => row.first_name.trim()) : [];
-    if (extraOwners.length > 0) {
-      const payload = [];
-      for (const row of extraOwners) {
-        const ownerDob = parsePayoutWizardDob(row.dob);
-        const ownerShare = parseOwnershipPercent(row.percent_ownership);
-        if (!ownerDob || ownerShare == null) {
-          return fail('Check each additional owner’s date of birth and share, then try again.');
-        }
-        payload.push({
-          first_name: row.first_name.trim(),
-          last_name: row.last_name.trim(),
-          dob: ownerDob,
-          percent_ownership: ownerShare,
-          address: {
-            line1: (profile?.address_street ?? '').trim(),
-            city: (profile?.address_city ?? '').trim(),
-            postal_code: (profile?.address_postal_code ?? '').trim(),
-            country,
-          },
-        });
-      }
-      const owners = await invokeConnectSupplierOnboarding('submit_beneficial_owners', { owners: payload });
-      if (!owners.success) return fail(connectOnboardingUserMessage(owners.error));
-    }
-    const next = await fetchSupplierProfile(userId);
-    if (next) onProfile(next);
-    setDraft((current) => ({ ...current, representativeSavedAt: new Date().toISOString(), rep_dob: '' }));
-    if (!quiet) setRepDob('');
-    setBusy(false);
-    submitting.current = false;
-    if (!quiet) {
-      finishSupplierSetupStep(
-        transitionId,
-        next,
-        'Verification sent',
-        'We have your details for review. This is not an approval.',
-      );
-    }
-    return null;
-  };
-
-  const submitBank = async (quiet = false, ibanSource?: string): Promise<string | null> => {
-    if (submitting.current) return 'Submission is already in progress.';
-    if (isVerifiedPayoutAccount(profile)) return null;
-    const holder = (profile?.company_legal_name || companyLegal || '').trim();
-    const storedIban = (ibanSource ?? '').trim() || (iban.trim() ? iban : readStoredIban(userId));
-    const companyCode = businessCountryCode(companyCountry || profile?.address_country || '');
-    const ibanCountry = compactIban(storedIban).slice(0, 2);
-    const country = companyCode || (countryAcceptsIbanPayout(ibanCountry) ? ibanCountry : '');
-    const ibanError = validateIban(storedIban, country);
-    if (!holder || ibanError) return ibanError ?? 'The company legal name is missing.';
-    submitting.current = true;
-    setBusy(true);
-    setError(null);
-    const transitionId = quiet
-      ? 0
-      : beginAuthTransition({
-          intent: 'setup',
-          title: 'Saving your payout account...',
-          message: 'One moment.',
-        });
-    const fail = (message: string) => {
-      setBusy(false);
-      submitting.current = false;
-      setError(message);
-      if (!quiet) failAuthTransition(transitionId, message);
-      return message;
-    };
-    const tokenized = await createBankAccountToken({
-      country,
-      currency: profile?.connect_default_currency || 'eur',
-      accountNumber: storedIban,
-      accountHolderName: holder,
-      accountHolderType: isCompany ? 'company' : 'individual',
-    });
-    if ('error' in tokenized) return fail(tokenized.error);
-    const attached = await invokeConnectSupplierOnboarding('attach_bank_token', {
-      bank_token: tokenized.tokenId,
-    });
-    if (!attached.success) return fail(connectOnboardingUserMessage(attached.error));
-    writeStoredIban(userId, '');
-    setIban('');
-    const next = await fetchSupplierProfile(userId);
-    if (next) onProfile(next);
-    setDraft((current) => ({
-      ...current,
-      bankSavedAt: new Date().toISOString(),
-      bankLast4: null,
-    }));
-    setBusy(false);
-    submitting.current = false;
-    if (!quiet) {
-      finishSupplierSetupStep(
-        transitionId,
-        next,
-        'Payout account saved',
-        'The account is saved. This does not enable payouts or approve the company.',
-      );
-    }
-    return null;
   };
 
   const completeSetup = async () => {

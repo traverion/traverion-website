@@ -252,7 +252,7 @@ function OptionRow({
         if (!time || time === FLEXIBLE_DEPARTURE_HM) return false;
         const cutoff = resolveSlotCutoffHours({
           baselineCutoffHours: baselineCutoff,
-          override: findSlotOverride(slotOverrides, date, time),
+          override: findSlotOverride(slotOverrides ?? undefined, date, time),
         });
         return evaluateDepartureBookingWindow({
           bookingDate: date,

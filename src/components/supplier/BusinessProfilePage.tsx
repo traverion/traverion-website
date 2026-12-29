@@ -1,27 +1,15 @@
 import { useEffect, useRef, useState } from 'react';
-import { Building2, ImagePlus, Lock, Wallet, X } from 'lucide-react';
+import { X } from 'lucide-react';
 import type { User } from '@supabase/supabase-js';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import {
   fetchSupplierProfile,
-  getVerificationDocumentDisplayLabel,
-  openVerificationDocumentPreview,
   patchSupplierProfile,
-  removeSupplierBusinessLogoFiles,
-  removeSupplierVerificationDocumentFile,
-  uploadSupplierBusinessLogo,
-  uploadSupplierVerificationDocument,
-  verificationDocumentBasename,
   type SupplierProfileRow,
 } from '../../data/supabase-supplier-profile';
 import { formatSupplierBusinessAddressFromParts } from '../../lib/supplierAddress';
-import { getSupplierBusinessProfileMissingReasons } from '../../lib/supplierOnboarding';
-import { isSupplierBusinessIdentityLocked } from '../../lib/supplierVerificationLocks';
-import { PARTNER_APP_BASE, PARTNER_SUPPORT_PATH } from '../../lib/partnerPortalPaths';
-import { navigateSupplierUrl } from '../../lib/supplierPortalNavigation';
-import { supplierPortalPublicBaseUrl } from '../../lib/partnerHost';
+import { PARTNER_SUPPORT_PATH } from '../../lib/partnerPortalPaths';
 import { USER_ERROR, userFacingError } from '../../lib/userFacingError';
-import { notifySupplierEvent } from '../../data/supabase-supplier-messaging';
 import { useSupplierRole } from '../../hooks/useSupplierRole';
 import { canManageBookings } from '../../lib/supplierTeamRoles';
 import {
@@ -31,7 +19,6 @@ import {
   defaultTermsConditionsTemplate,
 } from '../../lib/supplierLegalTemplates';
 import { SUPPLIER_PAGE_CLASS, SupplierPageHero } from './supplierUi';
-import PartnerSelect from './PartnerSelect';
 import PartnerConfirmModal from './PartnerConfirmModal';
 import SupplierTeamPanel from './SupplierTeamPanel';
 import NoticeCallout from '../NoticeCallout';
@@ -42,10 +29,6 @@ import {
 } from '../../lib/supplier-verification-state';
 import { fetchPayoutExecutionGates } from '../../data/payout-execution-gates';
 import { partnerToast } from '../../lib/partner-toast';
-import {
-  PARTNER_BUSINESS_READY_TO_SUBMIT_NOTE,
-  PARTNER_BUSINESS_REVIEW_STATUS_NOTE,
-} from '../../lib/booking-confirmation-copy';
 import BusinessProfileSummary from './BusinessProfileSummary';
 import {
   BUSINESS_SETTINGS_CONTENT_CLASS,
@@ -53,14 +36,10 @@ import {
   InfoRow,
   PolicyDocRow,
   ProfileCard,
-  SaveBar,
-  Subsection,
   profileInputClass,
 } from './businessProfileUi';
 
 export type BusinessProfileTab = 'company' | 'legal' | 'team';
-
-const PUBLIC_DESCRIPTION_MAX = 800;
 
 export type BusinessProfilePageProps = {
   user: User | null;
@@ -139,21 +118,6 @@ export type BusinessProfilePageProps = {
 };
 
 export default function BusinessProfilePage(p: BusinessProfilePageProps) {
-  const logoInputRef = useRef<HTMLInputElement>(null);
-  const companyRegInputRef = useRef<HTMLInputElement>(null);
-  const [logoUploading, setLogoUploading] = useState(false);
-  const [logoError, setLogoError] = useState<string | null>(null);
-  const [brandSaving, setBrandSaving] = useState(false);
-  const [brandSaveError, setBrandSaveError] = useState<string | null>(null);
-  const [brandSaveOk, setBrandSaveOk] = useState(false);
-  const [descSaving, setDescSaving] = useState(false);
-  const [descSaveOk, setDescSaveOk] = useState(false);
-  const [descSaveError, setDescSaveError] = useState<string | null>(null);
-  const [publicDescription, setPublicDescription] = useState('');
-  const [companyRegUploading, setCompanyRegUploading] = useState(false);
-  const [companyRegDisplayName, setCompanyRegDisplayName] = useState('');
-  const [docError, setDocError] = useState<string | null>(null);
-  const [companySaveError, setCompanySaveError] = useState<string | null>(null);
   const [insuranceEditing, setInsuranceEditing] = useState(false);
   const [insuranceDraft, setInsuranceDraft] = useState({
     provider: '',
@@ -175,83 +139,6 @@ export default function BusinessProfilePage(p: BusinessProfilePageProps) {
 
   const { role } = useSupplierRole();
   const canEditProfile = canManageBookings(role);
-  const businessLocked = isSupplierBusinessIdentityLocked(
-    p.verificationStatus,
-    p.verificationSubmittedAt,
-    p.businessTypeAtLastFetch,
-    p.businessVerificationFeedback
-  );
-  const identityFieldsDisabled = businessLocked || !canEditProfile;
-  const brandLocked = businessLocked;
-
-  const [ownerAuthorityConfirmed, setOwnerAuthorityConfirmed] = useState(false);
-  const businessProfileMissingReasons = getSupplierBusinessProfileMissingReasons({
-    display_name: p.profileDisplayName,
-    company_legal_name: p.companyLegalName,
-    contact_phone: p.contactPhone,
-    address_street: p.addressStreet,
-    address_city: p.addressCity,
-    address_postal_code: p.addressPostalCode,
-    address_country: p.addressCountry,
-    business_type: p.businessType || null,
-    company_registration_number: p.companyRegistrationNumber,
-    tax_id: p.taxId,
-    vat_id: p.vatId,
-    managing_directors: p.managingDirectors,
-    company_registration_document_path: p.companyRegistrationPath,
-  });
-  const draftBusinessComplete = businessProfileMissingReasons.length === 0;
-  const profileChecklist = [
-    Boolean(p.profileDisplayName.trim()),
-    Boolean(p.companyLegalName.trim()),
-    Boolean(p.businessType),
-    Boolean(p.contactPhone.trim()),
-    Boolean(p.addressStreet.trim() && p.addressCity.trim() && p.addressPostalCode.trim() && p.addressCountry.trim()),
-    p.businessType === 'company'
-      ? Boolean(p.companyRegistrationNumber.trim())
-      : p.businessType === 'individual'
-        ? Boolean(p.taxId.trim())
-        : false,
-    Boolean(p.companyRegistrationPath?.trim()),
-    ownerAuthorityConfirmed,
-  ];
-  const profileProgressDone = profileChecklist.filter(Boolean).length;
-  const profileProgressTotal = profileChecklist.length;
-  const readyToSubmitForReview = draftBusinessComplete && ownerAuthorityConfirmed;
-  const vBus = p.verificationStatus.trim().toLowerCase();
-  const businessInReviewQueue =
-    vBus !== 'verified' &&
-    vBus !== 'rejected' &&
-    (p.verificationSubmittedAt ?? '').trim() !== '' &&
-    (p.businessTypeAtLastFetch ?? '').trim() !== '';
-
-  useEffect(() => {
-    let cancelled = false;
-    if (!p.user?.id) return;
-    void fetchSupplierProfile(p.user.id).then((row) => {
-      if (cancelled) return;
-      setPublicDescription(String((row as { public_description?: string | null } | null)?.public_description ?? ''));
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [p.user?.id]);
-
-  useEffect(() => {
-    let cancelled = false;
-    const path = p.companyRegistrationPath?.trim() ?? '';
-    if (!path) {
-      setCompanyRegDisplayName('');
-      return;
-    }
-    setCompanyRegDisplayName(verificationDocumentBasename(path));
-    void getVerificationDocumentDisplayLabel(path).then((label) => {
-      if (!cancelled && label) setCompanyRegDisplayName(label);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [p.companyRegistrationPath]);
 
   useEffect(() => {
     policyDirtyRef.current = policyDirty;
