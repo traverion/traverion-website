@@ -39,7 +39,7 @@ export function prefetchAdminTab(tab: string): void {
       break;
     case 'suppliers_dir':
     case 'supplier_archive':
-      warm(tab, () => import('../components/admin/AdminSupplierArchivePanel'));
+      warm(tab, () => import('../components/admin/AdminSupplierDirectoryPanel'));
       break;
     case 'past_verifications':
       warm(tab, () => import('../components/admin/AdminPastVerificationsPanel'));

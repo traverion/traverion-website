@@ -12,7 +12,7 @@
  */
 
 import { travelerMarketingLoginAlias } from './authHostRouting';
-import { hostIsPartner } from './deployment-environment';
+import { hostIsAdmin, hostIsPartner } from './deployment-environment';
 import {
   PARTNER_LANDING_DEV_PATH,
   PARTNER_LOGIN_PATH,
@@ -34,6 +34,17 @@ export function isTraverionPartnerHost(): boolean {
   );
 }
 
+function isLocalAdminPreview(): boolean {
+  if (typeof window === 'undefined') return false;
+  const host = window.location.hostname;
+  if (host !== 'localhost' && host !== '127.0.0.1') return false;
+  return hostIsAdmin(
+    host,
+    import.meta.env.VITE_DEPLOYMENT_ENV as string | undefined,
+    import.meta.env.VITE_APP_SURFACE as string | undefined,
+  );
+}
+
 /**
  * Partner portal SPA routes (/login, /partner/*, /reset-password, …) — partner host and localhost.
  * Traveler reset on www is `/set-password`. On localhost both products share an origin, so
@@ -49,6 +60,7 @@ export function isPartnerPortalPathForCurrentHost(pathname: string): boolean {
   }
 
   if (!isPartnerPortalPath(p)) return false;
+  if (isLocalAdminPreview()) return false;
   const h = window.location.hostname;
   return h === 'localhost' || h === '127.0.0.1';
 }
@@ -61,6 +73,7 @@ export function isPartnerMarketingPathForCurrentHost(pathname: string): boolean 
   if (typeof window === 'undefined') return false;
   if (!isPartnerMarketingStaticPath(pathname)) return false;
   if (isTraverionPartnerHost()) return true;
+  if (isLocalAdminPreview()) return false;
   const p = pathname.replace(/\/$/, '') || '/';
   if (p === '/contact') return false;
   const h = window.location.hostname;

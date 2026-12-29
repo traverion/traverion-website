@@ -1,18 +1,17 @@
 import { useCallback, useEffect, useState } from 'react';
-import { CalendarDays, Loader2, Search } from 'lucide-react';
+import { CalendarDays, Loader2, Search, SlidersHorizontal } from 'lucide-react';
 import { invokeAdminEdgeFunction } from '../../lib/adminEdgeFunction';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { formatMoney, isStripeTestCheckoutSession } from '../../lib/money';
 import { STRIPE_TEST_AMOUNT_BADGE } from '../../lib/traveler-env-presentation';
 import AdminStripeTestNotice from './AdminStripeTestNotice';
-import { isCollectedBooking, partnerPaymentLabel, type MoneyBookingRow } from '../../lib/payment-states';
+import { isCollectedBooking, type MoneyBookingRow } from '../../lib/payment-states';
 import { bookingLifecycleLabel } from '../../lib/status-language';
 import NoticeCallout from '../NoticeCallout';
 import StatusChip, { toneForPaymentLabel } from '../StatusChip';
 import EmptyState from '../EmptyState';
 import { adminBookingDateLine } from '../../lib/admin-bookings-date-line';
 import { travelerPublicBookingReference } from '../../lib/public-booking-reference';
-import { formatBookingParticipantsLabel } from '../../lib/participant-mix';
 import {
   displayListingTitleFromPurchase,
   displayStartTimeFromPurchase,
@@ -73,58 +72,27 @@ type RentalOpsException = {
   exception_kind?: string;
   entity_id?: string;
   booking_id?: string | null;
-  listing_id?: string | null;
-  hold_status?: string | null;
-  booking_status?: string | null;
-  payment_status?: string | null;
-  hold_expires_at?: string | null;
-  observed_at?: string | null;
-  detail?: Record<string, unknown> | null;
 };
 
-function rentalExceptionCopy(kind: string | undefined): { title: string; impact: string; recovery: string } {
+function rentalExceptionTitle(kind: string | undefined): string {
   switch (kind) {
     case 'stuck_hold':
-      return {
-        title: 'Hold still marked active',
-        impact: 'Stock can stay reserved after the hold should have ended.',
-        recovery: 'The existing hold expiry releases it. This list does not refund or cancel.',
-      };
+      return 'A rental hold is still reserved';
     case 'pending_hold_expired':
-      return {
-        title: 'Unpaid hold has expired',
-        impact: 'The booking is still pending after the hold window.',
-        recovery: 'Confirm the hold row is expired before treating the dates as free.',
-      };
+      return 'An unpaid rental hold has expired';
     case 'paid_unconfirmed':
-      return {
-        title: 'Paid, not confirmed',
-        impact: 'Money was taken and the booking is not in the confirmed state.',
-        recovery: 'Open the booking and use the existing promotion or refund path. Do not charge again from here.',
-      };
+      return 'A rental was paid but not confirmed';
     case 'failed_refund':
-      return {
-        title: 'Refund did not finish',
-        impact: 'A cancellation expects money back and the refund is failed or stuck.',
-        recovery: 'Use the existing refund tool after checking the payment. This row does not send a refund.',
-      };
+      return 'A rental refund did not finish';
     case 'earnings_missing':
-      return {
-        title: 'Earnings snapshot missing',
-        impact: 'The rental is confirmed and paid without a commercial snapshot.',
-        recovery: 'Replay uses the existing webhook repair. Do not create a second earning by hand from this list.',
-      };
+      return 'Rental earnings are missing';
     default:
-      return {
-        title: 'Rental exception',
-        impact: 'This row needs a manual look.',
-        recovery: 'Open the booking. This list does not move money.',
-      };
+      return 'A rental needs review';
   }
 }
 
 const QUEUES: Array<[Queue, string]> = [
-  ['all', 'All'],
+  ['all', 'All statuses'],
   ['pending', 'Pending'],
   ['confirmed', 'Confirmed'],
   ['cancelled', 'Cancelled'],
@@ -200,28 +168,21 @@ export default function AdminBookingsPanel() {
   const [sort, setSort] = useState<SortKey>(initial.sort);
   const [page, setPage] = useState(initial.page);
   const [bookingId, setBookingId] = useState(initial.bookingId);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [suppliers, setSuppliers] = useState<Array<{ id: string; name: string }>>([]);
   const [listings, setListings] = useState<Array<{ id: string; title: string | null }>>([]);
   const [rentalExceptions, setRentalExceptions] = useState<RentalOpsException[]>([]);
-  const [rentalExceptionsError, setRentalExceptionsError] = useState<string | null>(null);
 
   const loadRentalExceptions = useCallback(async () => {
     if (!isSupabaseConfigured()) return;
     try {
-      const data = await invokeAdminEdgeFunction<{
-        ok?: boolean;
-        items?: RentalOpsException[];
-        count?: number;
-        error?: string;
-      }>({
+      const data = await invokeAdminEdgeFunction<{ items?: RentalOpsException[] }>({
         action: 'rental_ops_exceptions',
         bookingPageSize: 40,
       });
       setRentalExceptions(Array.isArray(data.items) ? data.items : []);
-      setRentalExceptionsError(data.error ?? null);
-    } catch (e) {
+    } catch {
       setRentalExceptions([]);
-      setRentalExceptionsError(e instanceof Error ? e.message : 'Could not load rental exceptions');
     }
   }, []);
 
@@ -302,10 +263,11 @@ export default function AdminBookingsPanel() {
       });
   }, []);
 
+  const extraFiltersActive = Boolean(
+    supplierId || listingId || createdFrom || createdTo || paymentStatus || sort !== 'created_desc'
+  );
   const filtersActive =
-    queue !== 'all' ||
-    Boolean(search || supplierId || listingId || travelFrom || travelTo || createdFrom || createdTo || paymentStatus) ||
-    sort !== 'created_desc';
+    queue !== 'all' || Boolean(search || travelFrom || travelTo) || extraFiltersActive;
   const pageCount = Math.max(1, Math.ceil(total / pageSize));
 
   const clearFilters = () => {
@@ -324,55 +286,35 @@ export default function AdminBookingsPanel() {
   };
 
   return (
-    <div className="space-y-3 font-sans">
-      <div className="rounded-lg border border-[#e5e7eb] bg-white px-3 py-3">
-        <div className="flex items-start justify-between gap-3">
-          <div>
-            <h2 className="text-base font-bold tracking-tight text-[#18181b]">Bookings</h2>
-            <p className="mt-1 text-[12px] leading-relaxed text-[#52525b]">
-              Marketplace bookings, newest first. Payment labels match travelers and suppliers.
-            </p>
-          </div>
-          <button
-            type="button"
-            className="tv-btn-secondary h-9 px-3 text-[13px]"
-            disabled={loading}
-            onClick={() => {
-              void load();
-              void loadRentalExceptions();
-            }}
-          >
-            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Refresh'}
-          </button>
-        </div>
-        <AdminStripeTestNotice
-          className="mt-3"
-          body="Amounts come from Traverion's Stripe TEST environment. No real money has moved."
-        />
-        {!isSupabaseConfigured() ? (
-          <div className="mt-3">
-            <NoticeCallout title="Supabase not configured" tone="warn">
-              Bookings need the live app configuration.
-            </NoticeCallout>
-          </div>
-        ) : null}
-        <div className="mt-3 flex gap-1 overflow-x-auto pb-1" role="tablist" aria-label="Booking queue">
-          {QUEUES.map(([id, label]) => (
-            <button
-              key={id}
-              type="button"
-              className={`h-8 shrink-0 rounded-md px-2.5 text-[12px] font-semibold ${queue === id ? 'bg-[#f0f4fa] text-[#073b83]' : 'text-[#52525b]'}`}
-              onClick={() => {
-                setQueue(id);
-                setPage(1);
-              }}
-            >
-              {label}
-            </button>
-          ))}
-        </div>
-        <div className="mt-2 grid gap-2 sm:grid-cols-2 lg:grid-cols-4">
-          <label className="relative block sm:col-span-2">
+    <div className="admin-bookings space-y-3">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-tight text-[#18181b]">Bookings</h1>
+        <button
+          type="button"
+          className="tv-btn-secondary h-9 px-3 text-[13px]"
+          disabled={loading}
+          onClick={() => {
+            void load();
+            void loadRentalExceptions();
+          }}
+        >
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Refresh'}
+        </button>
+      </div>
+
+      <AdminStripeTestNotice
+        body="These amounts are from the Stripe test environment. No real money has moved."
+      />
+
+      {!isSupabaseConfigured() ? (
+        <NoticeCallout title="Bookings are unavailable" tone="warn">
+          This workspace is not connected.
+        </NoticeCallout>
+      ) : null}
+
+      <div className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+        <div className="flex flex-col gap-2 lg:flex-row lg:items-center">
+          <label className="relative block min-w-0 flex-1">
             <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#a1a1aa]" />
             <input
               type="search"
@@ -381,77 +323,101 @@ export default function AdminBookingsPanel() {
                 setSearchInput(e.target.value);
                 setPage(1);
               }}
-              placeholder="Reference, guest, supplier, experience, or Stripe id"
+              placeholder="Search reference, customer, supplier, or experience"
               className="tv-input w-full pl-9 text-sm"
               aria-label="Search bookings"
             />
           </label>
-          <select className="tv-input text-sm" aria-label="Supplier" value={supplierId} onChange={(e) => { setSupplierId(e.target.value); setPage(1); }}>
-            <option value="">All suppliers</option>
-            {suppliers.map((supplier) => (
-              <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+          <select
+            className="tv-input text-sm lg:w-48"
+            aria-label="Status"
+            value={queue}
+            onChange={(e) => {
+              setQueue(e.target.value as Queue);
+              setPage(1);
+            }}
+          >
+            {QUEUES.map(([id, label]) => (
+              <option key={id} value={id}>{label}</option>
             ))}
           </select>
-          <select className="tv-input text-sm" aria-label="Experience" value={listingId} onChange={(e) => { setListingId(e.target.value); setPage(1); }}>
-            <option value="">All experiences</option>
-            {listings.map((listing) => (
-              <option key={listing.id} value={listing.id}>{listing.title || 'Untitled'}</option>
-            ))}
-          </select>
-          <select className="tv-input text-sm" aria-label="Sort bookings" value={sort} onChange={(e) => { setSort(e.target.value as SortKey); setPage(1); }}>
-            <option value="created_desc">Newest bookings</option>
-            <option value="created_asc">Oldest bookings</option>
-            <option value="departure_asc">Upcoming departures</option>
-            <option value="amount_desc">Highest booking amount</option>
-            <option value="amount_asc">Lowest booking amount</option>
-          </select>
-          <select className="tv-input text-sm" aria-label="Payment status" value={paymentStatus} onChange={(e) => { setPaymentStatus(e.target.value); setPage(1); }}>
-            <option value="">Any payment status</option>
-            <option value="pending">Payment pending</option>
-            <option value="paid">Paid</option>
-            <option value="failed">Payment failed</option>
-            <option value="refunded">Refunded</option>
-          </select>
-          <input className="tv-input text-sm" type="date" aria-label="Travel date from" value={travelFrom} onChange={(e) => { setTravelFrom(e.target.value); setPage(1); }} />
-          <input className="tv-input text-sm" type="date" aria-label="Travel date to" value={travelTo} onChange={(e) => { setTravelTo(e.target.value); setPage(1); }} />
-          <input className="tv-input text-sm" type="date" aria-label="Created from" value={createdFrom} onChange={(e) => { setCreatedFrom(e.target.value); setPage(1); }} />
-          <input className="tv-input text-sm" type="date" aria-label="Created to" value={createdTo} onChange={(e) => { setCreatedTo(e.target.value); setPage(1); }} />
+          <input
+            className="tv-input text-sm lg:w-40"
+            type="date"
+            aria-label="Travel date from"
+            value={travelFrom}
+            onChange={(e) => { setTravelFrom(e.target.value); setPage(1); }}
+          />
+          <input
+            className="tv-input text-sm lg:w-40"
+            type="date"
+            aria-label="Travel date to"
+            value={travelTo}
+            onChange={(e) => { setTravelTo(e.target.value); setPage(1); }}
+          />
+          <button
+            type="button"
+            className="tv-btn-secondary inline-flex h-10 items-center gap-2 px-3 text-[13px]"
+            aria-expanded={filtersOpen}
+            onClick={() => setFiltersOpen((open) => !open)}
+          >
+            <SlidersHorizontal className="h-4 w-4" aria-hidden />
+            Filters{extraFiltersActive ? ' · On' : ''}
+          </button>
         </div>
+        {filtersOpen ? (
+          <div className="mt-3 grid gap-2 sm:grid-cols-2 lg:grid-cols-3">
+            <select className="tv-input text-sm" aria-label="Supplier" value={supplierId} onChange={(e) => { setSupplierId(e.target.value); setPage(1); }}>
+              <option value="">All suppliers</option>
+              {suppliers.map((supplier) => (
+                <option key={supplier.id} value={supplier.id}>{supplier.name}</option>
+              ))}
+            </select>
+            <select className="tv-input text-sm" aria-label="Experience" value={listingId} onChange={(e) => { setListingId(e.target.value); setPage(1); }}>
+              <option value="">All experiences</option>
+              {listings.map((listing) => (
+                <option key={listing.id} value={listing.id}>{listing.title || 'Untitled'}</option>
+              ))}
+            </select>
+            <select className="tv-input text-sm" aria-label="Payment status" value={paymentStatus} onChange={(e) => { setPaymentStatus(e.target.value); setPage(1); }}>
+              <option value="">Any payment status</option>
+              <option value="pending">Payment pending</option>
+              <option value="paid">Paid</option>
+              <option value="failed">Payment failed</option>
+              <option value="refunded">Refunded</option>
+            </select>
+            <select className="tv-input text-sm" aria-label="Sort bookings" value={sort} onChange={(e) => { setSort(e.target.value as SortKey); setPage(1); }}>
+              <option value="created_desc">Newest bookings</option>
+              <option value="created_asc">Oldest bookings</option>
+              <option value="departure_asc">Upcoming departures</option>
+              <option value="amount_desc">Highest amount</option>
+              <option value="amount_asc">Lowest amount</option>
+            </select>
+            <input className="tv-input text-sm" type="date" aria-label="Created from" value={createdFrom} onChange={(e) => { setCreatedFrom(e.target.value); setPage(1); }} />
+            <input className="tv-input text-sm" type="date" aria-label="Created to" value={createdTo} onChange={(e) => { setCreatedTo(e.target.value); setPage(1); }} />
+          </div>
+        ) : null}
       </div>
 
-      {rentalExceptionsError ? (
-        <NoticeCallout title="Rental ops exceptions unavailable" tone="warn">
-          {rentalExceptionsError}
-        </NoticeCallout>
-      ) : null}
       {rentalExceptions.length > 0 ? (
         <div className="rounded-lg border border-[#fcd34d] bg-[#fffbeb] px-3 py-3">
-          <h3 className="text-[13px] font-bold text-[#92400e]">Rental ops exceptions ({rentalExceptions.length})</h3>
-          <p className="mt-1 text-[12px] text-[#a16207]">
-            Review holds, unpaid promotions, refunds, and missing earnings. Opening a row filters this list. It does not move money.
+          <p className="text-[13px] font-semibold text-[#92400e]">
+            {rentalExceptions.length} rental {rentalExceptions.length === 1 ? 'item needs' : 'items need'} review
           </p>
-          <ul className="mt-2 max-h-64 space-y-2 overflow-y-auto text-[12px] text-[#78350f]">
-            {rentalExceptions.slice(0, 25).map((ex) => {
+          <ul className="mt-2 space-y-1">
+            {rentalExceptions.slice(0, 8).map((ex) => {
               const bid = ex.booking_id || ex.entity_id || '';
-              const described = rentalExceptionCopy(ex.exception_kind);
               return (
-                <li key={`${ex.exception_kind}-${ex.entity_id}`} className="rounded-md bg-white/70 px-2.5 py-2">
+                <li key={`${ex.exception_kind}-${ex.entity_id}`}>
                   <button
                     type="button"
-                    className="text-left font-semibold underline-offset-2 hover:underline"
+                    className="text-left text-[13px] font-medium text-[#92400e] underline-offset-2 hover:underline"
                     onClick={() => {
                       if (bid) setBookingId(bid);
                     }}
                   >
-                    {described.title}
+                    {rentalExceptionTitle(ex.exception_kind)}
                   </button>
-                  <p className="mt-0.5 text-[#a16207]">{described.impact}</p>
-                  <p className="mt-0.5">
-                    Booking {bid ? `${bid.slice(0, 8)}…` : '—'} · {ex.booking_status || '—'} ·{' '}
-                    {ex.payment_status || ex.hold_status || '—'}
-                    {ex.observed_at ? ` · ${ex.observed_at.slice(0, 16).replace('T', ' ')}` : ''}
-                  </p>
-                  <p className="mt-0.5">{described.recovery}</p>
                 </li>
               );
             })}
@@ -470,72 +436,68 @@ export default function AdminBookingsPanel() {
           <EmptyState
             icon={CalendarDays}
             title={filtersActive ? 'No bookings match' : 'No bookings yet'}
-            body={filtersActive ? 'Nothing matches these filters.' : 'Bookings appear here when a traveler starts checkout.'}
+            body={filtersActive ? 'Try a different search or filter.' : 'Bookings appear here when a customer starts checkout.'}
             action={filtersActive ? <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" onClick={clearFilters}>Clear filters</button> : undefined}
           />
         </div>
       ) : null}
 
-      <div className="space-y-2">
-        {items.map((booking) => {
-          const lifecycle = bookingLifecycleLabel(booking.status, booking.payment_status, booking);
-          const payLabel = partnerPaymentLabel(booking);
-          // Phase 1770: match Partner Money / finance_summary — refunded is not Collected.
-          const collected = isCollectedBooking(booking);
-          const reference = travelerPublicBookingReference(booking.public_reference) ?? 'Reference pending';
-          const title = displayListingTitleFromPurchase(booking.purchase_snapshot, booking.listing_title, 'Listing removed');
-          const clock = formatTravelerDepartureClock(
-            displayStartTimeFromPurchase(booking.purchase_snapshot, booking.start_time),
-            displayDepartureTimezoneFromPurchase(booking.purchase_snapshot)
-          );
-          const totalAmount = adminBookingTotalMajor(booking);
-          const caption = adminBookingAmountCaption(booking);
-          return (
-            <button
-              key={booking.id}
-              type="button"
-              onClick={() => setBookingId(booking.id)}
-              className="flex w-full items-start gap-3 rounded-lg border border-[#e5e7eb] bg-white px-3 py-2.5 text-left"
-            >
-              {booking.listing_image ? (
-                <img src={booking.listing_image} alt="" className="h-12 w-12 shrink-0 rounded-md object-cover" />
-              ) : (
-                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-md bg-[#f4f4f5] text-[10px] text-[#71717a]">No photo</div>
-              )}
-              <div className="min-w-0 flex-1">
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-0.5">
-                  <p className="truncate text-[13px] font-semibold text-[#18181b]">{title}</p>
-                  <span className="text-[12px] font-semibold text-[#073b83]">{reference}</span>
-                </div>
-                <p className="truncate text-[12px] text-[#52525b]">
-                  {booking.supplier_name ?? 'Unknown supplier'}
-                  {booking.listing_city ? ` · ${booking.listing_city}` : ''}
-                </p>
-                <p className="mt-0.5 text-[12px] text-[#71717a]">
-                  {booking.guest_name?.trim() || booking.guest_email || 'Guest'} · {adminBookingDateLine(booking)}
-                  {clock ? ` · ${clock}` : ''} · {formatBookingParticipantsLabel(booking)}
-                </p>
-                <div className="mt-1.5 flex flex-wrap gap-1.5">
-                  <StatusChip tone={toneForPaymentLabel(lifecycle)}>{lifecycle}</StatusChip>
-                  {payLabel !== lifecycle ? <StatusChip tone={toneForPaymentLabel(payLabel)}>{payLabel}</StatusChip> : null}
-                </div>
-              </div>
-              <div className="shrink-0 text-right">
-                <p className="tabular-nums text-[13px] font-semibold text-[#18181b]">
-                  {totalAmount != null ? formatMoney(totalAmount, booking.currency) : '—'}
-                  {collected && isStripeTestCheckoutSession(booking.checkout_session_id) ? (
-                    <span className="ml-1 text-[11px] font-semibold text-amber-700">{STRIPE_TEST_AMOUNT_BADGE}</span>
-                  ) : null}
-                </p>
-                <p className="text-[11px] text-[#71717a]">{caption}</p>
-                <p className="mt-0.5 text-[11px] text-[#a1a1aa]">
-                  {new Date(booking.created_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}
-                </p>
-              </div>
-            </button>
-          );
-        })}
-      </div>
+      {items.length > 0 ? (
+        <div className="overflow-x-auto rounded-lg border border-[#e5e7eb] bg-white">
+          <table className="min-w-full text-left text-[13px]">
+            <thead className="border-b border-[#e5e7eb] bg-[#fafafa] text-[12px] font-medium text-[#52525b]">
+              <tr>
+                <th className="px-3 py-2 font-medium">Reference</th>
+                <th className="px-3 py-2 font-medium">Customer</th>
+                <th className="px-3 py-2 font-medium">Supplier</th>
+                <th className="px-3 py-2 font-medium">Experience</th>
+                <th className="px-3 py-2 font-medium">Departure</th>
+                <th className="px-3 py-2 font-medium">Amount</th>
+                <th className="px-3 py-2 font-medium">Status</th>
+              </tr>
+            </thead>
+            <tbody>
+              {items.map((booking) => {
+                const lifecycle = bookingLifecycleLabel(booking.status, booking.payment_status, booking);
+                const collected = isCollectedBooking(booking);
+                const reference = travelerPublicBookingReference(booking.public_reference) ?? 'Reference pending';
+                const title = displayListingTitleFromPurchase(booking.purchase_snapshot, booking.listing_title, 'Listing removed');
+                const clock = formatTravelerDepartureClock(
+                  displayStartTimeFromPurchase(booking.purchase_snapshot, booking.start_time),
+                  displayDepartureTimezoneFromPurchase(booking.purchase_snapshot)
+                );
+                const totalAmount = adminBookingTotalMajor(booking);
+                const caption = adminBookingAmountCaption(booking);
+                return (
+                  <tr
+                    key={booking.id}
+                    className="cursor-pointer border-b border-[#f4f4f5] last:border-b-0 hover:bg-[#f7f8fa]"
+                    onClick={() => setBookingId(booking.id)}
+                  >
+                    <td className="whitespace-nowrap px-3 py-2.5 font-medium text-[#073b83]">{reference}</td>
+                    <td className="max-w-[10rem] truncate px-3 py-2.5">{booking.guest_name?.trim() || booking.guest_email || 'Customer'}</td>
+                    <td className="max-w-[10rem] truncate px-3 py-2.5">{booking.supplier_name ?? 'Supplier'}</td>
+                    <td className="max-w-[14rem] truncate px-3 py-2.5">{title}</td>
+                    <td className="whitespace-nowrap px-3 py-2.5 text-[#52525b]">
+                      {adminBookingDateLine(booking)}{clock ? ` · ${clock}` : ''}
+                    </td>
+                    <td className="whitespace-nowrap px-3 py-2.5 tabular-nums">
+                      {totalAmount != null ? formatMoney(totalAmount, booking.currency) : '—'}
+                      {collected && isStripeTestCheckoutSession(booking.checkout_session_id) ? (
+                        <span className="ml-1 text-[11px] font-semibold text-amber-700">{STRIPE_TEST_AMOUNT_BADGE}</span>
+                      ) : null}
+                      <span className="mt-0.5 block text-[11px] text-[#71717a]">{caption}</span>
+                    </td>
+                    <td className="px-3 py-2.5">
+                      <StatusChip tone={toneForPaymentLabel(lifecycle)}>{lifecycle}</StatusChip>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
+        </div>
+      ) : null}
 
       {total > pageSize ? (
         <div className="flex items-center justify-between gap-3 text-[13px]">

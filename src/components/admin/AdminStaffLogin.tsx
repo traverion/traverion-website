@@ -232,7 +232,7 @@ export default function AdminStaffLogin() {
       await supabase.auth.signOut();
       setIsLoading(false);
       setError(
-        'This email is not allowed for the panel. The public.admin table must list exactly this email (migration 037).'
+        'This email is not allowed to use Admin.'
       );
       return;
     }
@@ -251,11 +251,11 @@ export default function AdminStaffLogin() {
     authLoading || (isTraverionAdminHost() && !recoveryMode && !loginFormAllowed);
 
   return (
-    <div className="min-h-screen bg-paper flex items-center justify-center p-4">
+    <div className="admin-app-shell min-h-screen bg-[#f6f7f9] flex items-center justify-center p-4">
       <div className="tv-card w-full max-w-md p-8">
         <div className="text-center mb-8">
           <img src={BRAND_LOGO_SRC} alt="" className="h-16 w-16 object-contain mx-auto mb-4" />
-          <h1 className="font-display text-2xl text-ink mb-2">{recoveryMode ? 'Set a new password' : 'Sign in'}</h1>
+          <h1 className="text-2xl font-semibold text-ink mb-2">{recoveryMode ? 'Set a new password' : 'Sign in'}</h1>
           <p className="text-ink-muted text-sm">
             {recoveryMode
               ? 'Choose a new password, then sign in below.'

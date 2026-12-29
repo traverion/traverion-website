@@ -1,6 +1,5 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import {
-  AlertTriangle,
   BarChart3,
   CalendarDays,
   ClipboardCheck,
@@ -13,26 +12,27 @@ import {
   Megaphone,
   Percent,
   RefreshCw,
-  Search,
   ShieldCheck,
   ShieldOff,
-  Archive,
   Store,
   UserCircle,
   Users,
   Wallet,
 } from 'lucide-react';
 import NoticeCallout from '../NoticeCallout';
-import ConfirmDialog from '../feedback/ConfirmDialog';
 import { useAuth } from '../../contexts/AuthContext';
 import { invokeAdminEdgeFunction, type AdminStatsPayload } from '../../lib/adminEdgeFunction';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import { publicMarketingSiteUrl } from '../../lib/adminHost';
 import AdminStripeTestNotice from './AdminStripeTestNotice';
 import { prefetchAdminTab } from '../../lib/admin-tab-prefetch';
+import { fetchAdminAccess } from '../../lib/admin-staff-role';
+import { tabAllowed, type AdminPermission, type AdminRole } from '../../lib/admin-team';
+import AdminMfaBanner from './AdminMfaBanner';
 
 const AdminSupplierVerificationPanel = lazy(() => import('./AdminSupplierVerificationPanel'));
-const AdminSupplierArchivePanel = lazy(() => import('./AdminSupplierArchivePanel'));
+const AdminSupplierDirectoryPanel = lazy(() => import('./AdminSupplierDirectoryPanel'));
+const AdminCustomersPanel = lazy(() => import('./AdminCustomersPanel'));
 const AdminPastVerificationsPanel = lazy(() => import('./AdminPastVerificationsPanel'));
 const AdminSupplierPortalMessagesPanel = lazy(() => import('./AdminSupplierPortalMessagesPanel'));
 const AdminBookingsPanel = lazy(() => import('./AdminBookingsPanel'));
@@ -44,6 +44,8 @@ const AdminListingsModerationPanel = lazy(() => import('./AdminListingsModeratio
 const AdminDestinationsPanel = lazy(() => import('./AdminDestinationsPanel'));
 const AdminContentReportsPanel = lazy(() => import('./AdminContentReportsPanel'));
 const AdminSupportCasesPanel = lazy(() => import('./AdminSupportCasesPanel'));
+const AdminTeamPanel = lazy(() => import('./AdminTeamPanel'));
+const AdminAuthRecordsPanel = lazy(() => import('./AdminAuthRecordsPanel'));
 
 function AdminPanelFallback() {
   return (
@@ -61,7 +63,8 @@ export type AdminTab =
   | 'finance'
   | 'commercial'
   | 'live_v2_pilot'
-  | 'users'
+  | 'team'
+  | 'auth_records'
   | 'suppliers_dir'
   | 'supplier_archive'
   | 'customers'
@@ -72,38 +75,37 @@ export type AdminTab =
   | 'inquiries'
   | 'reports'
   | 'support_cases'
-  | 'portal_messages'
-  | 'system';
+  | 'portal_messages';
 
 type NavItem = { id: AdminTab; label: string; icon: typeof BarChart3; group: string };
 
 const NAV: NavItem[] = [
-  { id: 'overview', label: 'Command center', icon: BarChart3, group: 'Ops' },
-  { id: 'bookings', label: 'Bookings', icon: CalendarDays, group: 'Ops' },
-  { id: 'listings', label: 'Listings', icon: ShieldOff, group: 'Ops' },
-  { id: 'destinations', label: 'Destinations', icon: MapPinned, group: 'Ops' },
-  { id: 'suppliers', label: 'Verification queue', icon: ClipboardCheck, group: 'Ops' },
-  { id: 'past_verifications', label: 'Past reviews', icon: History, group: 'Ops' },
+  { id: 'overview', label: 'Home', icon: BarChart3, group: 'Operations' },
+  { id: 'bookings', label: 'Bookings', icon: CalendarDays, group: 'Operations' },
+  { id: 'listings', label: 'Listings', icon: ShieldOff, group: 'Operations' },
+  { id: 'destinations', label: 'Destinations', icon: MapPinned, group: 'Operations' },
+  { id: 'suppliers', label: 'Supplier reviews', icon: ClipboardCheck, group: 'Operations' },
+  { id: 'past_verifications', label: 'Past reviews', icon: History, group: 'Operations' },
   { id: 'finance', label: 'Finance', icon: Wallet, group: 'Money' },
-  { id: 'commercial', label: 'Commercial & payouts', icon: Percent, group: 'Money' },
-  { id: 'live_v2_pilot', label: 'LIVE v2 pilot', icon: ShieldCheck, group: 'Money' },
-  { id: 'suppliers_dir', label: 'All suppliers', icon: Store, group: 'People' },
-  { id: 'supplier_archive', label: 'Archived suppliers', icon: Archive, group: 'People' },
-  { id: 'customers', label: 'All customers', icon: UserCircle, group: 'People' },
-  { id: 'users', label: 'Auth users', icon: Users, group: 'People' },
+  { id: 'commercial', label: 'Commercial', icon: Percent, group: 'Money' },
+  { id: 'live_v2_pilot', label: 'Live payout accounts', icon: ShieldCheck, group: 'Money' },
+  { id: 'suppliers_dir', label: 'Suppliers', icon: Store, group: 'People' },
+  { id: 'customers', label: 'Customers', icon: UserCircle, group: 'People' },
   { id: 'inquiries', label: 'Inquiries', icon: Mail, group: 'People' },
-  { id: 'reports', label: 'Content reports', icon: Flag, group: 'People' },
-  { id: 'support_cases', label: 'Support cases', icon: Flag, group: 'People' },
-  { id: 'portal_messages', label: 'Portal messages', icon: Megaphone, group: 'People' },
-  { id: 'system', label: 'Wipe / system', icon: AlertTriangle, group: 'System' },
+  { id: 'reports', label: 'Reports', icon: Flag, group: 'People' },
+  { id: 'support_cases', label: 'Support', icon: Flag, group: 'People' },
+  { id: 'portal_messages', label: 'Announcements', icon: Megaphone, group: 'People' },
+  { id: 'team', label: 'Team & permissions', icon: Users, group: 'System' },
+  { id: 'auth_records', label: 'Authentication records', icon: ShieldCheck, group: 'Technical tools' },
 ];
 
 const TAB_IDS = new Set(NAV.map((n) => n.id));
 
 function tabFromHash(): AdminTab {
   if (typeof window === 'undefined') return 'overview';
-  const h = window.location.hash.replace(/^#/, '').split(/[?&]/)[0] as AdminTab;
-  return TAB_IDS.has(h) ? h : 'overview';
+  const h = window.location.hash.replace(/^#/, '').split(/[?&]/)[0];
+  if (h === 'supplier_archive') return 'suppliers_dir';
+  return TAB_IDS.has(h as AdminTab) ? (h as AdminTab) : 'overview';
 }
 
 function MetricCard({
@@ -142,7 +144,7 @@ function MetricCard({
       }`}
     >
       <p className="text-[11px] uppercase tracking-[0.14em] text-ink-faint">{label}</p>
-      <p className={`mt-1 font-display text-2xl tabular-nums tracking-tight ${toneClass}`}>{value}</p>
+      <p className={`mt-1 text-2xl font-semibold tabular-nums tracking-tight ${toneClass}`}>{value}</p>
       {hint ? <p className="mt-1.5 text-xs text-ink-muted leading-snug">{hint}</p> : null}
     </Wrapper>
   );
@@ -163,7 +165,7 @@ function PanelFrame({
     <div className="space-y-4 animate-lux-page-in motion-reduce:animate-none">
       <div className="flex flex-wrap items-end justify-between gap-3">
         <div>
-          <h2 className="font-display text-2xl text-ink tracking-tight">{title}</h2>
+          <h1 className="text-xl font-semibold tracking-tight text-[#18181b]">{title}</h1>
           {subtitle ? <p className="text-sm text-ink-muted mt-1 max-w-2xl leading-relaxed">{subtitle}</p> : null}
         </div>
         {actions}
@@ -204,8 +206,8 @@ function LiveOverview({ onJump }: { onJump: (tab: AdminTab) => void }) {
 
   return (
     <PanelFrame
-      title="Command center"
-      subtitle="Live marketplace pulse. Tiles jump to the right control surface. Auto-refreshes every 15s."
+      title="Home"
+      subtitle="Open items that need attention. This page refreshes automatically."
       actions={
         <button
           type="button"
@@ -250,7 +252,7 @@ function LiveOverview({ onJump }: { onJump: (tab: AdminTab) => void }) {
           label="Refund due"
           value={n(stats?.refund_due_bookings)}
           tone={(stats?.refund_due_bookings ?? 0) > 0 ? 'danger' : 'default'}
-          hint="Cancelled + still paid"
+          hint="Cancelled and still paid"
           onClick={() => onJump('bookings')}
           delayMs={80}
         />
@@ -269,7 +271,7 @@ function LiveOverview({ onJump }: { onJump: (tab: AdminTab) => void }) {
           delayMs={160}
         />
         <MetricCard
-          label="READY payouts"
+          label="Payouts ready"
           value={n(stats?.ready_payout_periods)}
           onClick={() => onJump('commercial')}
           delayMs={200}
@@ -288,7 +290,7 @@ function LiveOverview({ onJump }: { onJump: (tab: AdminTab) => void }) {
         />
       </div>
 
-      <h3 className="font-display text-base text-ink pt-2">Marketplace</h3>
+      <h2 className="pt-2 text-sm font-semibold text-[#18181b]">Marketplace</h2>
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5">
         <MetricCard label="Suppliers" value={n(stats?.total_suppliers)} onClick={() => onJump('suppliers_dir')} delayMs={0} />
         <MetricCard
@@ -309,7 +311,7 @@ function LiveOverview({ onJump }: { onJump: (tab: AdminTab) => void }) {
           label="Customers"
           value={n(stats?.registered_customers)}
           hint={
-            stats?.auth_users != null && stats.auth_users >= 0 ? `${stats.auth_users} auth users` : undefined
+            stats?.auth_users != null && stats.auth_users >= 0 ? `${stats.auth_users} accounts` : undefined
           }
           onClick={() => onJump('customers')}
           delayMs={120}
@@ -319,308 +321,24 @@ function LiveOverview({ onJump }: { onJump: (tab: AdminTab) => void }) {
   );
 }
 
-function SearchField({
-  value,
-  onChange,
-  placeholder,
-}: {
-  value: string;
-  onChange: (v: string) => void;
-  placeholder: string;
-}) {
-  return (
-    <label className="relative block min-w-[14rem] flex-1 max-w-md">
-      <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-ink-faint" aria-hidden />
-      <input
-        type="search"
-        value={value}
-        onChange={(e) => onChange(e.target.value)}
-        placeholder={placeholder}
-        className="tv-input w-full text-sm pl-9"
-      />
-    </label>
-  );
-}
-
-function UsersPanel() {
-  const [items, setItems] = useState<
-    {
-      id: string;
-      email: string | null;
-      created_at: string;
-      last_sign_in_at: string | null;
-      role: string | null;
-      is_admin_keep: boolean;
-    }[]
-  >([]);
-  const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await invokeAdminEdgeFunction<{ items: typeof items }>({ action: 'users_list' });
-      setItems(Array.isArray(data.items) ? data.items : []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load users');
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return items;
-    return items.filter(
-      (u) =>
-        (u.email ?? '').toLowerCase().includes(needle) ||
-        u.id.toLowerCase().includes(needle) ||
-        (u.role ?? '').toLowerCase().includes(needle)
-    );
-  }, [items, q]);
-
-  return (
-    <PanelFrame
-      title="Auth users"
-      subtitle="Every account in Supabase Auth. Sole keep account for wipe: info.traverion@gmail.com."
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <SearchField value={q} onChange={setQ} placeholder="Filter email, id, role…" />
-          <button type="button" onClick={() => void load()} className="tv-btn-secondary text-sm" disabled={loading}>
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Refresh'}
-          </button>
-        </div>
-      }
-    >
-      {error ? (
-        <NoticeCallout title="Could not load users" tone="danger">
-          {error}
-        </NoticeCallout>
-      ) : null}
-      <p className="text-xs text-ink-faint">
-        {filtered.length} shown · {items.length} total
-      </p>
-      <ul className="tv-card divide-y divide-black/[0.06] overflow-hidden">
-        {filtered.map((u, i) => (
-          <li
-            key={u.id}
-            style={{ animationDelay: `${Math.min(i, 12) * 30}ms` }}
-            className="px-4 py-3 flex flex-wrap justify-between gap-2 text-sm animate-fade-in-up motion-reduce:animate-none"
-          >
-            <div className="min-w-0">
-              <p className="font-medium text-ink truncate">
-                {u.email ?? '(no email)'}
-                {u.is_admin_keep ? (
-                  <span className="ml-2 text-[10px] uppercase tracking-wide text-finland">Admin keep</span>
-                ) : null}
-              </p>
-              <p className="text-xs text-ink-muted font-mono mt-0.5 break-all">{u.id}</p>
-            </div>
-            <div className="text-xs text-ink-muted text-right shrink-0">
-              <p>role: {u.role ?? '—'}</p>
-              <p>created {new Date(u.created_at).toLocaleDateString()}</p>
-              <p>last {u.last_sign_in_at ? new Date(u.last_sign_in_at).toLocaleDateString() : '—'}</p>
-            </div>
-          </li>
-        ))}
-        {!loading && filtered.length === 0 ? (
-          <li className="px-4 py-8 text-sm text-ink-muted text-center">No users match.</li>
-        ) : null}
-      </ul>
-    </PanelFrame>
-  );
-}
-
-function CustomersDirectoryPanel() {
-  const [items, setItems] = useState<
-    {
-      id: string;
-      display_name: string | null;
-      email: string | null;
-      contact_phone: string | null;
-      bookings_count: number;
-      created_at: string;
-    }[]
-  >([]);
-  const [q, setQ] = useState('');
-  const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
-
-  const load = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-    try {
-      const data = await invokeAdminEdgeFunction<{ items: typeof items }>({ action: 'consumers_directory' });
-      setItems(Array.isArray(data.items) ? data.items : []);
-    } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load customers');
-      setItems([]);
-    } finally {
-      setLoading(false);
-    }
-  }, []);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  const filtered = useMemo(() => {
-    const needle = q.trim().toLowerCase();
-    if (!needle) return items;
-    return items.filter(
-      (c) =>
-        (c.display_name ?? '').toLowerCase().includes(needle) ||
-        (c.email ?? '').toLowerCase().includes(needle) ||
-        (c.contact_phone ?? '').includes(needle) ||
-        c.id.toLowerCase().includes(needle)
-    );
-  }, [items, q]);
-
-  return (
-    <PanelFrame
-      title="All customers"
-      subtitle="Traveler / consumer profiles with booking counts."
-      actions={
-        <div className="flex flex-wrap items-center gap-2">
-          <SearchField value={q} onChange={setQ} placeholder="Search customers…" />
-          <button type="button" onClick={() => void load()} className="tv-btn-secondary text-sm" disabled={loading}>
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" /> : 'Refresh'}
-          </button>
-        </div>
-      }
-    >
-      {error ? (
-        <NoticeCallout title="Could not load customers" tone="danger">
-          {error}
-        </NoticeCallout>
-      ) : null}
-      <ul className="tv-card divide-y divide-black/[0.06]">
-        {filtered.map((c) => (
-          <li key={c.id} className="px-4 py-3 flex flex-wrap justify-between gap-2 text-sm">
-            <div>
-              <p className="font-medium text-ink">{c.display_name || c.email || 'Traveler'}</p>
-              <p className="text-xs text-ink-muted">{c.email ?? '—'}</p>
-              {c.contact_phone ? <p className="text-xs text-ink-faint mt-0.5">{c.contact_phone}</p> : null}
-            </div>
-            <div className="text-xs text-ink-muted text-right">
-              <p className="tabular-nums font-medium text-ink">{c.bookings_count} bookings</p>
-              <p>joined {new Date(c.created_at).toLocaleDateString()}</p>
-            </div>
-          </li>
-        ))}
-        {!loading && filtered.length === 0 ? (
-          <li className="px-4 py-8 text-sm text-ink-muted text-center">No customers yet — clean slate.</li>
-        ) : null}
-      </ul>
-    </PanelFrame>
-  );
-}
-
-function SystemResetPanel() {
-  const [confirm, setConfirm] = useState('');
-  const [wipeConfirmOpen, setWipeConfirmOpen] = useState(false);
-  const [busy, setBusy] = useState(false);
-  const [result, setResult] = useState<string | null>(null);
-
-  const run = async () => {
-    if (confirm.trim() !== 'RESET MARKETPLACE') {
-      setResult('Type exactly: RESET MARKETPLACE');
-      return;
-    }
-    setWipeConfirmOpen(false);
-    setBusy(true);
-    setResult(null);
-    try {
-      const data = await invokeAdminEdgeFunction<{
-        ok?: boolean;
-        deletedUsers?: number;
-        keptUsers?: number;
-        wipe?: unknown;
-        errors?: string[];
-      }>({
-        action: 'marketplace_reset',
-        marketplaceResetConfirm: 'RESET MARKETPLACE',
-      });
-      setResult(
-        JSON.stringify(
-          {
-            deletedUsers: data.deletedUsers,
-            keptUsers: data.keptUsers,
-            wipe: data.wipe,
-            errors: data.errors,
-          },
-          null,
-          2
-        )
-      );
-      setConfirm('');
-    } catch (e) {
-      setResult(e instanceof Error ? e.message : 'Reset failed');
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  return (
-    <PanelFrame
-      title="Wipe marketplace"
-      subtitle="Clean TEST slate before founder dogfooding. Keeps only info.traverion@gmail.com."
-    >
-      <NoticeCallout title="Destructive — TEST wipe" tone="danger">
-        Removes all listings (tours + stays), bookings, money ledgers, supplier/customer profiles, and every auth
-        user except <strong>info.traverion@gmail.com</strong>. Does not change Stripe keys or go LIVE.
-      </NoticeCallout>
-      <label className="block max-w-xl">
-        <span className="text-xs font-medium text-ink-muted">Type RESET MARKETPLACE</span>
-        <input
-          type="text"
-          value={confirm}
-          onChange={(e) => setConfirm(e.target.value)}
-          className="tv-input mt-1 w-full text-sm"
-          autoComplete="off"
-        />
-      </label>
-      <button
-        type="button"
-        onClick={() => setWipeConfirmOpen(true)}
-        disabled={busy || confirm.trim() !== 'RESET MARKETPLACE'}
-        className="tv-btn-primary text-sm disabled:opacity-50 inline-flex items-center gap-2"
-      >
-        {busy ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <AlertTriangle className="w-4 h-4" aria-hidden />}
-        Wipe tours, stays & users
-      </button>
-      {result ? (
-        <NoticeCallout title="Reset result" tone="info">
-          <pre className="whitespace-pre-wrap text-xs mt-1 font-mono max-h-80 overflow-auto">{result}</pre>
-        </NoticeCallout>
-      ) : null}
-      <ConfirmDialog
-        open={wipeConfirmOpen}
-        title="Wipe the marketplace?"
-        description="This deletes tours, stays, bookings, suppliers, customers, and auth users except info.traverion@gmail.com. It does not change Stripe keys."
-        confirmLabel="Wipe marketplace"
-        destructive
-        busy={busy}
-        onConfirm={() => void run()}
-        onCancel={() => {
-          if (!busy) setWipeConfirmOpen(false);
-        }}
-      />
-    </PanelFrame>
-  );
-}
-
 export default function AdminShell() {
   const { user, signOut } = useAuth();
   const [activeTab, setActiveTab] = useState<AdminTab>(() => tabFromHash());
   const [navOpen, setNavOpen] = useState(false);
+  const [role, setRole] = useState<AdminRole>('support');
+  const [permissions, setPermissions] = useState<AdminPermission[]>([]);
+  const [accessReady, setAccessReady] = useState(false);
+
+  useEffect(() => {
+    void fetchAdminAccess().then((access) => {
+      setRole(access.role);
+      setPermissions(access.permissions);
+      setAccessReady(true);
+    });
+  }, []);
+
+  const owner = role === 'owner';
+  const visibleNav = NAV.filter((item) => tabAllowed(item.id, permissions));
 
   const setTab = useCallback((tab: AdminTab) => {
     setActiveTab(tab);
@@ -636,16 +354,26 @@ export default function AdminShell() {
     return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
-  const groups = [...new Set(NAV.map((n) => n.group))];
-  const activeLabel = NAV.find((n) => n.id === activeTab)?.label ?? 'Admin';
+  useEffect(() => {
+    if (!tabAllowed(activeTab, permissions)) setTab('overview');
+  }, [permissions, activeTab, setTab]);
+
+  const groups = [...new Set(visibleNav.map((n) => n.group))];
+
+  if (!accessReady) {
+    return (
+      <div className="admin-app-shell min-h-screen bg-[#f6f7f9] text-[#18181b] flex items-center justify-center">
+        <p className="text-sm text-[#52525b]">Checking Admin access…</p>
+      </div>
+    );
+  }
 
   return (
-    <div className="min-h-screen bg-gradient-to-br from-paper via-[#f3f0ea] to-[#e8eef6] text-ink flex flex-col lg:flex-row">
-      {/* Mobile top bar */}
-      <div className="lg:hidden flex items-center justify-between gap-3 px-4 py-3 border-b border-black/[0.06] bg-paper-raised/90 backdrop-blur-md sticky top-0 z-20">
+    <div className="admin-app-shell min-h-screen bg-[#f6f7f9] text-[#18181b] flex flex-col lg:flex-row">
+      <div className="lg:hidden flex items-center justify-between gap-3 px-4 py-3 border-b border-[#e5e7eb] bg-white sticky top-0 z-20">
         <div>
-          <p className="text-[10px] font-semibold uppercase tracking-[0.14em] text-finland">Traverion Admin</p>
-          <p className="font-display text-base tracking-tight">{activeLabel}</p>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#073b83]">Traverion Admin</p>
+          <p className="text-base font-semibold tracking-tight">Operations</p>
         </div>
         <button type="button" className="tv-btn-secondary text-sm" onClick={() => setNavOpen((v) => !v)}>
           {navOpen ? 'Close' : 'Menu'}
@@ -655,22 +383,23 @@ export default function AdminShell() {
       <aside
         className={`${
           navOpen ? 'flex' : 'hidden'
-        } lg:flex lg:w-64 shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-black/[0.06] bg-paper-raised/85 backdrop-blur-md lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto animate-fade-in motion-reduce:animate-none`}
+        } lg:flex lg:w-60 shrink-0 flex-col border-b lg:border-b-0 lg:border-r border-[#e5e7eb] bg-white lg:sticky lg:top-0 lg:h-screen lg:overflow-y-auto`}
       >
         <div className="px-4 py-5 hidden lg:block">
-          <p className="text-[11px] font-semibold uppercase tracking-[0.16em] text-finland">Traverion</p>
-          <h1 className="font-display text-xl tracking-tight text-ink mt-0.5">Control</h1>
-          <p className="text-xs text-ink-muted mt-1.5 truncate" title={user?.email ?? undefined}>
+          <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#073b83]">Traverion</p>
+          <h1 className="mt-0.5 text-lg font-semibold tracking-tight text-[#18181b]">Admin</h1>
+          <p className="text-xs text-[#52525b] mt-1.5 truncate" title={user?.email ?? undefined}>
             {user?.email ?? '—'}
           </p>
+          <p className="mt-1 text-[11px] text-[#71717a]">{owner ? 'Owner' : 'Employee'}</p>
           <AdminStripeTestNotice variant="chip" />
         </div>
         <nav className="px-2 pb-4 space-y-4 flex-1" aria-label="Admin">
           {groups.map((group) => (
             <div key={group}>
-              <p className="px-2.5 mb-1.5 text-[10px] uppercase tracking-[0.16em] text-ink-faint">{group}</p>
+              <p className="px-2.5 mb-1.5 text-[11px] font-medium text-[#71717a]">{group}</p>
               <ul className="space-y-0.5">
-                {NAV.filter((n) => n.group === group).map((item) => {
+                {visibleNav.filter((n) => n.group === group).map((item) => {
                   const active = activeTab === item.id;
                   return (
                     <li key={item.id}>
@@ -679,10 +408,10 @@ export default function AdminShell() {
                         onClick={() => setTab(item.id)}
                         onPointerEnter={() => prefetchAdminTab(item.id)}
                         onFocus={() => prefetchAdminTab(item.id)}
-                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-lg text-sm text-left transition-[background-color,color,transform,box-shadow] duration-[var(--tv-duration-hover,160ms)] ease-lux ${
+                        className={`w-full flex items-center gap-2.5 px-2.5 py-2 rounded-md text-sm text-left ${
                           active
-                            ? 'bg-finland text-white shadow-sm'
-                            : 'text-ink-muted hover:bg-finland/10 hover:text-finland'
+                            ? 'bg-[#f0f4fa] text-[#073b83] font-medium'
+                            : 'text-[#3f3f46] hover:bg-[#f4f4f5]'
                         }`}
                       >
                         <item.icon className="w-4 h-4 shrink-0" aria-hidden />
@@ -710,88 +439,68 @@ export default function AdminShell() {
         </div>
       </aside>
 
-      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-5 lg:py-7" key={activeTab}>
+      <main className="flex-1 min-w-0 px-4 sm:px-6 lg:px-8 py-5 lg:py-6" key={activeTab}>
+        <AdminMfaBanner />
         <Suspense fallback={<AdminPanelFallback />}>
           {activeTab === 'overview' && <LiveOverview onJump={setTab} />}
-          {activeTab === 'bookings' && (
-            <PanelFrame title="Bookings" subtitle="Every reservation — refunds, disputes, investigation.">
-              <AdminBookingsPanel />
-            </PanelFrame>
-          )}
-          {activeTab === 'finance' && (
-            <PanelFrame title="Finance" subtitle="Platform totals and manual payout recording.">
-              <AdminFinancePanel />
-            </PanelFrame>
-          )}
-          {activeTab === 'commercial' && (
-            <PanelFrame title="Commercial & payouts" subtitle="Commission terms, periods, holds, refund instructions.">
-              <AdminCommercialPanel />
-            </PanelFrame>
-          )}
-          {activeTab === 'live_v2_pilot' && (
+          {activeTab === 'bookings' && <AdminBookingsPanel />}
+          {activeTab === 'finance' && tabAllowed('finance', permissions) && <AdminFinancePanel />}
+          {activeTab === 'commercial' && tabAllowed('commercial', permissions) && <AdminCommercialPanel />}
+          {activeTab === 'live_v2_pilot' && tabAllowed('live_v2_pilot', permissions) && (
             <PanelFrame
-              title="LIVE Accounts v2 pilot"
-              subtitle="Eligibility and approval only — never enables the creation gate or allowlist."
+              title="Live payout accounts"
+              subtitle="Review and approve supplier payout accounts."
             >
               <AdminLiveV2PilotPanel />
             </PanelFrame>
           )}
-          {activeTab === 'users' && <UsersPanel />}
+          {activeTab === 'team' && tabAllowed('team', permissions) && <AdminTeamPanel />}
+          {activeTab === 'auth_records' && tabAllowed('auth_records', permissions) && <AdminAuthRecordsPanel />}
           {activeTab === 'suppliers_dir' && (
             <Suspense fallback={<AdminPanelFallback />}>
-              <AdminSupplierArchivePanel initialView="active" />
+              <AdminSupplierDirectoryPanel />
             </Suspense>
           )}
-          {activeTab === 'supplier_archive' && (
+          {activeTab === 'customers' && (
             <Suspense fallback={<AdminPanelFallback />}>
-              <AdminSupplierArchivePanel initialView="archived" />
+              <AdminCustomersPanel />
             </Suspense>
           )}
-          {activeTab === 'customers' && <CustomersDirectoryPanel />}
           {activeTab === 'suppliers' && (
-            <PanelFrame title="Verification queue" subtitle="Approve or reject business and payout submissions.">
+            <PanelFrame title="Supplier reviews" subtitle="Review business and payout submissions.">
               <AdminSupplierVerificationPanel />
             </PanelFrame>
           )}
           {activeTab === 'past_verifications' && (
-            <PanelFrame title="Past reviews" subtitle="Historical verification decisions.">
+            <PanelFrame title="Past reviews" subtitle="Previous verification decisions.">
               <AdminPastVerificationsPanel />
             </PanelFrame>
           )}
           {activeTab === 'listings' && (
-            <PanelFrame title="Listings" subtitle="Moderate tours and stays — force unpublish when needed.">
+            <PanelFrame title="Listings" subtitle="Review published tours and stays.">
               <AdminListingsModerationPanel />
             </PanelFrame>
           )}
           {activeTab === 'destinations' && (
-            <PanelFrame title="Destinations" subtitle="Country, region, and city covers, descriptions, and SEO.">
+            <PanelFrame title="Destinations" subtitle="Country, region, and city pages.">
               <AdminDestinationsPanel />
             </PanelFrame>
           )}
-          {activeTab === 'inquiries' && (
-            <PanelFrame title="Inquiries" subtitle="Contact form inbox.">
-              <AdminInquiriesPanel />
-            </PanelFrame>
-          )}
+          {activeTab === 'inquiries' && <AdminInquiriesPanel />}
           {activeTab === 'reports' && (
-            <PanelFrame title="Content reports" subtitle="Review reports and hide abusive reviews.">
+            <PanelFrame title="Reports" subtitle="Review reported content and reviews.">
               <AdminContentReportsPanel />
             </PanelFrame>
           )}
           {activeTab === 'support_cases' && (
             <PanelFrame
-              title="Support cases"
-              subtitle="Customer booking protection — holds are internal payout flags, not Stripe escrow."
+              title="Support"
+              subtitle="Customer booking protection cases."
             >
               <AdminSupportCasesPanel />
             </PanelFrame>
           )}
-          {activeTab === 'portal_messages' && (
-            <PanelFrame title="Portal messages" subtitle="Broadcast notices into the partner app.">
-              <AdminSupplierPortalMessagesPanel />
-            </PanelFrame>
-          )}
-          {activeTab === 'system' && <SystemResetPanel />}
+          {activeTab === 'portal_messages' && <AdminSupplierPortalMessagesPanel />}
         </Suspense>
       </main>
     </div>

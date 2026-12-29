@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { X } from 'lucide-react';
 import { invokeAdminEdgeFunction } from '../../lib/adminEdgeFunction';
+import { supabase } from '../../lib/supabase';
 import { formatMoney, appStripeIsTestMode, isStripeTestCheckoutSession } from '../../lib/money';
 import { ADMIN_STRIPE_TEST_LABEL, showStripeTestAmountBadge } from '../../lib/traveler-env-presentation';
 import { bookingLifecycleLabel } from '../../lib/status-language';
@@ -8,6 +9,7 @@ import { partnerPaymentLabel, isPaidPaymentStatus } from '../../lib/payment-stat
 import { travelerPublicBookingReference } from '../../lib/public-booking-reference';
 import { formatBookingParticipantsLabel } from '../../lib/participant-mix';
 import {
+  displayBookingContactPhoneFromPurchase,
   displayFulfillmentFromPurchase,
   displayListingTitleFromPurchase,
   displayMeetingPointFromPurchase,
@@ -18,19 +20,21 @@ import {
   displayDepartureTimezoneFromPurchase,
   isPurchaseSnapshot,
 } from '../../lib/purchase-snapshot';
+import { adminBookingDateLine } from '../../lib/admin-bookings-date-line';
 import { customerRequestNotes, guestPhoneFromBookingNotes } from '../../lib/booking-notes';
 import { formatBookingContactForDisplay } from '../../lib/listing-booking-contact-phone';
-import { adminBookingDateLine } from '../../lib/admin-bookings-date-line';
 import {
   adminBookingTotalMajor,
   adminPaymentExplanation,
   buildAdminBookingTimeline,
 } from '../../lib/admin-booking-ops';
 import { fromMinorUnits, toMinorUnits } from '../../lib/commercial-money';
+import { adminRoleCanUseOwnerControls, fetchAdminStaffRole, type AdminStaffRole } from '../../lib/admin-staff-role';
 import StatusChip, { toneForPaymentLabel } from '../StatusChip';
 import NoticeCallout from '../NoticeCallout';
 import type { AdminBookingRow } from './AdminBookingsPanel';
-import BookingPickupHistory from '../traveler/BookingPickupHistory';
+
+type DetailTab = 'overview' | 'payments' | 'activity' | 'actions';
 
 type Detail = {
   booking: AdminBookingRow & {
@@ -43,7 +47,13 @@ type Detail = {
     dispute_id?: string | null;
   };
   listing: { id: string; title: string | null; image: string | null; city: string | null; supplier_id: string | null } | null;
-  supplier: { id: string; display_name: string | null; company_legal_name: string | null } | null;
+  supplier: {
+    id: string;
+    display_name: string | null;
+    company_legal_name: string | null;
+    contact_phone?: string | null;
+    email?: string | null;
+  } | null;
   paymentEvents: Array<{
     id: string;
     event_id: string | null;
@@ -70,6 +80,8 @@ type Detail = {
     created_at: string;
     responded_at: string | null;
   }>;
+  messages?: Array<{ id: string; sender_role: string; created_at: string }>;
+  pickupChanges?: Array<{ id: string; created_at: string; new_address: string | null }>;
   investigation: {
     ok?: boolean;
     snapshot?: {
@@ -102,7 +114,7 @@ function copyText(value: string) {
 }
 
 function when(value: string | null | undefined): string {
-  if (!value) return 'Time not stored';
+  if (!value) return 'Time not recorded';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return value;
   return date.toLocaleString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', hour: '2-digit', minute: '2-digit' });
@@ -112,6 +124,28 @@ function moneyMinor(minor: number | null | undefined, currency: string | null | 
   if (typeof minor !== 'number' || !Number.isInteger(minor)) return 'Not on file';
   return formatMoney(fromMinorUnits(minor), currency || 'EUR');
 }
+
+function displayPhone(raw: string | null | undefined): string | null {
+  const phone = (raw ?? '').trim();
+  return phone ? formatBookingContactForDisplay(phone) : null;
+}
+
+function payoutStatusLabel(status: string | null | undefined): string {
+  const value = (status ?? '').trim().toLowerCase();
+  if (!value) return 'Not assigned';
+  if (value === 'paid') return 'Paid out';
+  if (value === 'ready') return 'Ready for payout';
+  if (value === 'held' || value === 'hold') return 'On hold';
+  if (value === 'pending') return 'Pending';
+  return status ?? 'Not assigned';
+}
+
+const TABS: Array<[DetailTab, string]> = [
+  ['overview', 'Overview'],
+  ['payments', 'Payments'],
+  ['activity', 'Activity'],
+  ['actions', 'Actions'],
+];
 
 export default function AdminBookingDrawer({
   bookingId,
@@ -123,6 +157,9 @@ export default function AdminBookingDrawer({
   const [detail, setDetail] = useState<Detail | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
+  const [tab, setTab] = useState<DetailTab>('overview');
+  const [role, setRole] = useState<AdminStaffRole>('owner');
+  const [breakdownOpen, setBreakdownOpen] = useState(false);
   const [refundOpen, setRefundOpen] = useState(false);
   const [refundKind, setRefundKind] = useState<'full' | 'partial'>('full');
   const [refundAmount, setRefundAmount] = useState('');
@@ -137,6 +174,28 @@ export default function AdminBookingDrawer({
     setError(null);
     try {
       const data = await invokeAdminEdgeFunction<Detail>({ action: 'booking_ops_detail', opsBookingId: bookingId });
+      if (supabase) {
+        const [messages, pickups] = await Promise.all([
+          supabase.from('booking_messages').select('id, sender_role, created_at').eq('booking_id', bookingId).order('created_at', { ascending: true }).limit(40),
+          supabase.from('booking_pickup_changes').select('id, created_at, new_address').eq('booking_id', bookingId).order('created_at', { ascending: true }).limit(20),
+        ]);
+        data.messages = (messages.data ?? []) as Detail['messages'];
+        data.pickupChanges = (pickups.data ?? []) as Detail['pickupChanges'];
+      }
+      if (data.supplier?.id && !data.supplier.contact_phone) {
+        try {
+          const supplierDetail = await invokeAdminEdgeFunction<{ profile?: { contact_phone?: string | null } }>({
+            action: 'detail',
+            supplierId: data.supplier.id,
+          });
+          data.supplier = {
+            ...data.supplier,
+            contact_phone: supplierDetail.profile?.contact_phone ?? data.supplier.contact_phone ?? null,
+          };
+        } catch {
+          /* Production booking detail may not include supplier phone until the admin API is deployed. */
+        }
+      }
       setDetail(data);
     } catch (e) {
       setDetail(null);
@@ -149,6 +208,10 @@ export default function AdminBookingDrawer({
   useEffect(() => {
     void load();
   }, [load]);
+
+  useEffect(() => {
+    void fetchAdminStaffRole().then(setRole);
+  }, []);
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -172,16 +235,17 @@ export default function AdminBookingDrawer({
     displayStartTimeFromPurchase(snapshot, booking?.start_time),
     displayDepartureTimezoneFromPurchase(snapshot)
   );
-  const travelerPhone = booking ? guestPhoneFromBookingNotes(booking.special_requests) : null;
-  const phone = travelerPhone ? formatBookingContactForDisplay(travelerPhone) : null;
-  const customerRequests = customerRequestNotes(booking?.special_requests);
+  const customerPhone = booking ? displayPhone(guestPhoneFromBookingNotes(booking.special_requests)) : null;
+  const supplierPhone = displayPhone(
+    detail?.supplier?.contact_phone ||
+      (booking ? displayBookingContactPhoneFromPurchase(snapshot, booking.payment_status) : null)
+  );
   const total = booking ? adminBookingTotalMajor(booking) : null;
   const currency = booking?.currency || (isPurchaseSnapshot(snapshot) ? snapshot.currency : null) || 'EUR';
-  const lifecycle = booking
-    ? bookingLifecycleLabel(booking.status, booking.payment_status, booking)
-    : '';
+  const lifecycle = booking ? bookingLifecycleLabel(booking.status, booking.payment_status, booking) : '';
   const payLabel = booking ? partnerPaymentLabel(booking) : '';
   const paid = booking ? isPaidPaymentStatus(booking.payment_status) : false;
+  const owner = adminRoleCanUseOwnerControls(role);
   const timeline = useMemo(() => {
     if (!booking || !detail) return [];
     return buildAdminBookingTimeline({
@@ -189,27 +253,33 @@ export default function AdminBookingDrawer({
       cancelledAt: booking.cancelled_at,
       status: booking.status,
       paymentEvents: detail.paymentEvents,
-      emails: detail.emails,
+      emails: (detail.pickupChanges?.length
+        ? detail.emails.filter((row) => !(row.template_key ?? '').toLowerCase().includes('pickup'))
+        : detail.emails),
       cancellations: detail.cancellations,
       holds: detail.investigation?.holds,
       disputes: detail.investigation?.disputes,
       refundInstructions: detail.investigation?.refund_instructions,
+      messages: detail.messages,
+      pickupChanges: detail.pickupChanges,
     });
   }, [booking, detail]);
 
   const snap = detail?.investigation?.snapshot;
-  const remaining = !booking
-    ? null
-    : (booking.payment_status ?? '').toLowerCase() === 'refunded'
-      ? 0
-      : paid
-        ? Number(booking.amount_paid ?? 0)
-        : 0;
+  const paidAmount = booking
+    ? booking.original_amount_paid != null
+      ? Number(booking.original_amount_paid)
+      : booking.amount_paid != null && paid
+        ? Number(booking.amount_paid)
+        : total
+    : null;
+  const refundedAmount = booking ? Number(booking.refunded_amount ?? 0) : 0;
   const stripeUrl = booking?.payment_intent_id
     ? `https://dashboard.stripe.com/${
         isStripeTestCheckoutSession(booking.checkout_session_id) || appStripeIsTestMode() ? 'test/' : ''
       }payments/${encodeURIComponent(booking.payment_intent_id)}`
     : null;
+  const customerRequests = customerRequestNotes(booking?.special_requests);
   const pickupDeferred =
     !pickupAddress &&
     snapshot &&
@@ -257,7 +327,7 @@ export default function AdminBookingDrawer({
     }
     setRefundSaving(true);
     try {
-      const result = await invokeAdminEdgeFunction<{ ok?: boolean; status?: string; already?: boolean; executes_stripe?: boolean }>({
+      const result = await invokeAdminEdgeFunction<{ ok?: boolean; status?: string; already?: boolean }>({
         action: 'prepare_refund_instruction',
         investigateBookingId: booking.id,
         refundKind,
@@ -267,13 +337,13 @@ export default function AdminBookingDrawer({
       });
       setRefundMessage(
         result.already
-          ? `This instruction already exists with status ${result.status ?? 'ready'}. Stripe has not been refunded by this action.`
-          : `Instruction status: ${result.status ?? 'ready'}. Stripe has not been refunded.`
+          ? 'This refund was already prepared.'
+          : 'Refund prepared. The customer has not been refunded yet.'
       );
       setRefundOpen(false);
       await load();
     } catch (e) {
-      setRefundError(e instanceof Error ? e.message : 'Could not prepare the refund instruction');
+      setRefundError(e instanceof Error ? e.message : 'Could not prepare the refund');
     } finally {
       setRefundSaving(false);
     }
@@ -282,25 +352,42 @@ export default function AdminBookingDrawer({
   return (
     <div className="fixed inset-0 z-[80] flex justify-end bg-black/30" role="presentation" onMouseDown={onClose}>
       <aside
-        className="flex h-full w-full max-w-xl flex-col bg-white shadow-xl"
+        className="flex h-full w-full max-w-2xl flex-col bg-white shadow-xl"
         role="dialog"
         aria-modal="true"
         aria-label="Booking details"
         onMouseDown={(event) => event.stopPropagation()}
       >
-        <header className="sticky top-0 z-10 flex items-start justify-between gap-3 border-b border-[#e5e7eb] bg-white px-4 py-3">
-          <div className="min-w-0">
-            <p className="font-sans text-sm font-bold tracking-wide text-[#073b83]">{reference}</p>
-            <div className="mt-1 flex flex-wrap gap-1.5">
-              {lifecycle ? <StatusChip tone={toneForPaymentLabel(lifecycle)}>{lifecycle}</StatusChip> : null}
-              {payLabel && payLabel !== lifecycle ? <StatusChip tone={toneForPaymentLabel(payLabel)}>{payLabel}</StatusChip> : null}
+        <header className="sticky top-0 z-10 border-b border-[#e5e7eb] bg-white px-4 py-3">
+          <div className="flex items-start justify-between gap-3">
+            <div className="min-w-0">
+              <p className="text-sm font-semibold text-[#073b83]">{reference}</p>
+              <p className="mt-0.5 truncate text-[13px] text-[#52525b]">{title}</p>
+              <div className="mt-1.5 flex flex-wrap gap-1.5">
+                {lifecycle ? <StatusChip tone={toneForPaymentLabel(lifecycle)}>{lifecycle}</StatusChip> : null}
+                {payLabel && payLabel !== lifecycle ? <StatusChip tone={toneForPaymentLabel(payLabel)}>{payLabel}</StatusChip> : null}
+              </div>
             </div>
+            <button type="button" className="tv-btn-ghost h-9 px-2" onClick={onClose} aria-label="Close booking details">
+              <X className="h-4 w-4" />
+            </button>
           </div>
-          <button type="button" className="tv-btn-ghost h-9 px-2" onClick={onClose} aria-label="Close booking details">
-            <X className="h-4 w-4" />
-          </button>
+          <div className="mt-3 flex gap-1 overflow-x-auto" role="tablist" aria-label="Booking sections">
+            {TABS.map(([id, label]) => (
+              <button
+                key={id}
+                type="button"
+                role="tab"
+                aria-selected={tab === id}
+                className={`h-8 shrink-0 rounded-md px-2.5 text-[13px] font-medium ${tab === id ? 'bg-[#f0f4fa] text-[#073b83]' : 'text-[#52525b]'}`}
+                onClick={() => setTab(id)}
+              >
+                {label}
+              </button>
+            ))}
+          </div>
         </header>
-        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-3">
+        <div className="min-h-0 flex-1 overflow-y-auto px-4 py-4">
           {loading ? <p className="text-sm text-[#71717a]">Loading booking…</p> : null}
           {error ? (
             <NoticeCallout title="Could not open this booking" tone="danger">
@@ -308,144 +395,168 @@ export default function AdminBookingDrawer({
             </NoticeCallout>
           ) : null}
           {booking && !loading ? (
-            <div className="space-y-4 font-sans text-[13px] text-[#18181b]">
+            <div className="space-y-4 text-[13px] text-[#18181b]">
               {showStripeTestAmountBadge(booking.checkout_session_id) ? (
                 <p className="rounded-md bg-amber-50 px-3 py-2 text-[12px] text-amber-900">
                   {ADMIN_STRIPE_TEST_LABEL}. This is not a live charge or a live payout.
                 </p>
               ) : null}
-              <section>
-                <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">Booking</h3>
-                <div className="mt-2 flex gap-3">
-                  {detail?.listing?.image ? (
-                    <img src={detail.listing.image} alt="" className="h-14 w-14 rounded-md object-cover" />
-                  ) : (
-                    <div className="flex h-14 w-14 items-center justify-center rounded-md bg-[#f4f4f5] text-[11px] text-[#71717a]">No photo</div>
-                  )}
-                  <div className="min-w-0">
-                    <p className="font-semibold">{title}</p>
-                    {option ? <p className="text-[#52525b]">{option}</p> : null}
-                    <p className="text-[#52525b]">{detail?.supplier?.display_name || detail?.supplier?.company_legal_name || 'Supplier not on file'}</p>
-                  </div>
-                </div>
-                <dl className="mt-3 grid gap-2 sm:grid-cols-2">
-                  <div><dt className="text-[11px] text-[#71717a]">Created</dt><dd>{when(booking.created_at)}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Departure</dt><dd>{adminBookingDateLine(booking)}{clock ? ` · ${clock}` : ''}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Participants</dt><dd>{formatBookingParticipantsLabel(booking)}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Reference</dt><dd className="flex items-center gap-2">{reference}<button type="button" className="font-semibold text-[#073b83]" onClick={() => copyText(reference)}>Copy</button></dd></div>
-                </dl>
-              </section>
 
-              <section>
-                <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">Customer</h3>
-                <dl className="mt-2 space-y-1">
-                  <div className="flex flex-wrap items-center gap-2"><dt className="text-[#71717a]">Name</dt><dd>{booking.guest_name?.trim() || 'Not provided'}</dd></div>
-                  <div className="flex flex-wrap items-center gap-2"><dt className="text-[#71717a]">Email</dt><dd className="break-all">{booking.guest_email || 'Not provided'}</dd>{booking.guest_email ? <button type="button" className="font-semibold text-[#073b83]" onClick={() => copyText(booking.guest_email || '')}>Copy</button> : null}</div>
-                  <div><dt className="text-[#71717a]">Phone</dt><dd>{phone || 'Not on file'}</dd></div>
-                  <div><dt className="text-[#71717a]">Special requests</dt><dd className="whitespace-pre-wrap">{customerRequests || 'None'}</dd></div>
-                </dl>
-              </section>
-
-              {showPickup || meeting ? (
-                <section>
-                  <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">{showPickup ? 'Pickup' : 'Meeting point'}</h3>
-                  <div className="mt-2 space-y-1">
-                    {showPickup && pickupAddress ? <p>Pickup provided · {pickupAddress}</p> : null}
-                    {showPickup && !pickupAddress ? <p>Pickup pending</p> : null}
-                    {!showPickup && meeting ? <p>Pickup not applicable · {meeting}</p> : null}
-                    {showPickup && pickupAddress && meeting && meeting !== pickupAddress ? <p className="text-[#52525b]">Meeting note: {meeting}</p> : null}
-                    {pickupInstructions ? <p className="text-[#52525b]">{pickupInstructions}</p> : null}
-                    {booking.pickup_time ? <p>Pickup time {booking.pickup_time}</p> : null}
-                    {mapHref ? <a className="font-semibold text-[#073b83]" href={mapHref} target="_blank" rel="noreferrer">Open map</a> : null}
-                    {booking?.id ? <BookingPickupHistory bookingId={booking.id} /> : null}
+              {tab === 'overview' ? (
+                <>
+                  <section className="rounded-lg border border-[#e5e7eb] p-3">
+                    <h2 className="text-sm font-semibold">Booking</h2>
+                    <dl className="mt-2 grid gap-2 sm:grid-cols-2">
+                      <div><dt className="text-[12px] text-[#71717a]">Experience</dt><dd>{title}{option ? ` · ${option}` : ''}</dd></div>
+                      <div><dt className="text-[12px] text-[#71717a]">Departure</dt><dd>{adminBookingDateLine(booking)}{clock ? ` · ${clock}` : ''}</dd></div>
+                      <div><dt className="text-[12px] text-[#71717a]">Participants</dt><dd>{formatBookingParticipantsLabel(booking)}</dd></div>
+                      <div><dt className="text-[12px] text-[#71717a]">Created</dt><dd>{when(booking.created_at)}</dd></div>
+                    </dl>
+                  </section>
+                  <div className="grid gap-3 sm:grid-cols-2">
+                    <section className="rounded-lg border border-[#e5e7eb] p-3">
+                      <h2 className="text-sm font-semibold">Customer</h2>
+                      <dl className="mt-2 space-y-1.5">
+                        <div><dt className="text-[12px] text-[#71717a]">Name</dt><dd>{booking.guest_name?.trim() || 'Not provided'}</dd></div>
+                        <div>
+                          <dt className="text-[12px] text-[#71717a]">Email</dt>
+                          <dd className="break-all">{booking.guest_email || 'Not provided'}</dd>
+                          {booking.guest_email ? <button type="button" className="font-medium text-[#073b83]" onClick={() => copyText(booking.guest_email || '')}>Copy</button> : null}
+                        </div>
+                        <div><dt className="text-[12px] text-[#71717a]">Phone</dt><dd>{customerPhone || 'Not on file'}</dd></div>
+                      </dl>
+                    </section>
+                    <section className="rounded-lg border border-[#e5e7eb] p-3">
+                      <h2 className="text-sm font-semibold">Supplier</h2>
+                      <dl className="mt-2 space-y-1.5">
+                        <div><dt className="text-[12px] text-[#71717a]">Name</dt><dd>{detail?.supplier?.display_name || detail?.supplier?.company_legal_name || 'Not on file'}</dd></div>
+                        <div><dt className="text-[12px] text-[#71717a]">Email</dt><dd className="break-all">{detail?.supplier?.email || 'Not on file'}</dd></div>
+                        <div><dt className="text-[12px] text-[#71717a]">Phone</dt><dd>{supplierPhone || 'Not on file'}</dd></div>
+                      </dl>
+                    </section>
                   </div>
+                  {showPickup || meeting ? (
+                    <section className="rounded-lg border border-[#e5e7eb] p-3">
+                      <h2 className="text-sm font-semibold">{showPickup ? 'Pickup' : 'Meeting point'}</h2>
+                      <div className="mt-2 space-y-1">
+                        {showPickup && pickupAddress ? <p>{pickupAddress}</p> : null}
+                        {showPickup && !pickupAddress ? <p>{pickupDeferred ? 'Pickup pending' : 'Pickup not provided yet'}</p> : null}
+                        {!showPickup && meeting ? <p>{meeting}</p> : null}
+                        {pickupInstructions ? <p className="text-[#52525b]">{pickupInstructions}</p> : null}
+                        {booking.pickup_time ? <p>Pickup time {booking.pickup_time}</p> : null}
+                        {mapHref ? <a className="font-medium text-[#073b83]" href={mapHref} target="_blank" rel="noreferrer">Open map</a> : null}
+                      </div>
+                    </section>
+                  ) : null}
+                  {customerRequests ? (
+                    <section className="rounded-lg border border-[#e5e7eb] p-3">
+                      <h2 className="text-sm font-semibold">Customer requests</h2>
+                      <p className="mt-2 whitespace-pre-wrap">{customerRequests}</p>
+                    </section>
+                  ) : null}
+                </>
+              ) : null}
+
+              {tab === 'payments' ? (
+                <section className="rounded-lg border border-[#e5e7eb] p-3">
+                  <h2 className="text-sm font-semibold">Payments</h2>
+                  <p className="mt-1 text-[12px] text-[#52525b]">{adminPaymentExplanation(booking)}</p>
+                  <dl className="mt-3 grid gap-3 sm:grid-cols-2">
+                    <div><dt className="text-[12px] text-[#71717a]">Customer paid</dt><dd className="text-base font-semibold tabular-nums">{paidAmount != null ? formatMoney(paidAmount, currency) : 'Not collected'}</dd></div>
+                    <div><dt className="text-[12px] text-[#71717a]">Refunded</dt><dd className="text-base font-semibold tabular-nums">{formatMoney(refundedAmount, currency)}</dd></div>
+                    <div><dt className="text-[12px] text-[#71717a]">Commission</dt><dd className="text-base font-semibold tabular-nums">{moneyMinor(snap?.remaining_commission_minor ?? snap?.commission_minor, snap?.currency || currency)}</dd></div>
+                    <div><dt className="text-[12px] text-[#71717a]">Supplier earnings</dt><dd className="text-base font-semibold tabular-nums">{moneyMinor(snap?.remaining_supplier_minor ?? snap?.supplier_minor ?? detail.investigation?.earning_item?.amount_minor, snap?.currency || currency)}</dd></div>
+                    <div><dt className="text-[12px] text-[#71717a]">Payout status</dt><dd>{payoutStatusLabel(detail.investigation?.payout_period?.status)}</dd></div>
+                  </dl>
+                  {owner ? (
+                    <div className="mt-3">
+                      <button type="button" className="text-[13px] font-medium text-[#073b83]" onClick={() => setBreakdownOpen((open) => !open)}>
+                        {breakdownOpen ? 'Hide financial breakdown' : 'Show financial breakdown'}
+                      </button>
+                      {breakdownOpen ? (
+                        <dl className="mt-2 grid gap-2 sm:grid-cols-2 text-[12px]">
+                          <div><dt className="text-[#71717a]">Original booking total</dt><dd>{moneyMinor(snap?.gross_minor, snap?.currency || currency)}</dd></div>
+                          <div><dt className="text-[#71717a]">Original commission</dt><dd>{moneyMinor(snap?.commission_minor, snap?.currency || currency)}</dd></div>
+                          <div><dt className="text-[#71717a]">Original supplier earnings</dt><dd>{moneyMinor(snap?.supplier_minor, snap?.currency || currency)}</dd></div>
+                          <div><dt className="text-[#71717a]">Remaining customer amount</dt><dd>{moneyMinor(snap?.remaining_gross_minor, snap?.currency || currency)}</dd></div>
+                          <div><dt className="text-[#71717a]">Payout period</dt><dd>{detail.investigation?.payout_period?.period_key || 'Not assigned'}</dd></div>
+                        </dl>
+                      ) : null}
+                    </div>
+                  ) : null}
                 </section>
               ) : null}
 
-              <section>
-                <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">Payment</h3>
-                <p className="mt-2 text-[12px] leading-relaxed text-[#52525b]">{adminPaymentExplanation(booking)}</p>
-                <dl className="mt-2 grid gap-2 sm:grid-cols-2">
-                  <div><dt className="text-[11px] text-[#71717a]">Original gross</dt><dd>{moneyMinor(snap?.gross_minor, snap?.currency || currency)}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Customer total</dt><dd>{total != null ? formatMoney(total, currency) : 'Not on file'}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Payment status</dt><dd>{payLabel}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Original amount paid</dt><dd>{booking.original_amount_paid != null ? formatMoney(Number(booking.original_amount_paid), currency) : booking.amount_paid != null && paid ? formatMoney(Number(booking.amount_paid), currency) : 'Not on file'}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Refunded</dt><dd>{formatMoney(Number(booking.refunded_amount ?? 0), currency)}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Net collected</dt><dd>{paid || (booking.payment_status ?? '').toLowerCase() === 'refunded' ? formatMoney(Number(booking.amount_paid ?? 0), currency) : 'Not collected'}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Still refundable</dt><dd>{remaining != null ? formatMoney(remaining, currency) : 'Not on file'}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Original commission</dt><dd>{moneyMinor(snap?.commission_minor, snap?.currency || currency)}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Remaining commission</dt><dd>{moneyMinor(snap?.remaining_commission_minor, snap?.currency || currency)}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Original supplier earnings</dt><dd>{moneyMinor(snap?.supplier_minor, snap?.currency || currency)}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Remaining supplier payable</dt><dd>{moneyMinor(snap?.remaining_supplier_minor ?? detail.investigation?.earning_item?.amount_minor, snap?.currency || currency)}</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Payment method</dt><dd>Not stored</dd></div>
-                  <div><dt className="text-[11px] text-[#71717a]">Payout period</dt><dd>{detail.investigation?.payout_period?.period_key || 'Not assigned'}</dd></div>
-                </dl>
-                {(detail.investigation?.refund_instructions ?? []).length > 0 ? (
-                  <ul className="mt-2 space-y-1 text-[12px] text-[#52525b]">
-                    {detail.investigation.refund_instructions?.map((row) => (
-                      <li key={row.id}>Prepared {row.kind} instruction · {moneyMinor(row.amount_minor, row.currency)} · {row.status}. Not a completed Stripe refund.</li>
+              {tab === 'activity' ? (
+                <section>
+                  <h2 className="text-sm font-semibold">Activity</h2>
+                  <ol className="mt-3 space-y-3">
+                    {timeline.map((event) => (
+                      <li key={event.id} className="border-l-2 border-[#e5e7eb] pl-3">
+                        <p className="font-medium">{event.label}</p>
+                        <p className="text-[12px] text-[#71717a]">{when(event.at)}{event.detail ? ` · ${event.detail}` : ''}</p>
+                      </li>
                     ))}
-                  </ul>
-                ) : null}
-              </section>
+                  </ol>
+                </section>
+              ) : null}
 
-              <section>
-                <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">Timeline</h3>
-                <ol className="mt-2 space-y-2">
-                  {timeline.map((event) => (
-                    <li key={event.id}>
-                      <p className="font-semibold">{event.label}</p>
-                      <p className="text-[12px] text-[#71717a]">{when(event.at)}{event.detail ? ` · ${event.detail}` : ''}</p>
-                    </li>
-                  ))}
-                </ol>
-              </section>
-
-              <section className="space-y-2">
-                <h3 className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#71717a]">Actions</h3>
-                <div className="flex flex-wrap gap-2">
-                  {detail.listing?.id ? (
-                    <a className="tv-btn-secondary inline-flex h-9 items-center px-3 text-[13px]" href={`/tour/${detail.listing.id}`} target="_blank" rel="noreferrer">View listing</a>
-                  ) : (
-                    <span className="text-[12px] text-[#71717a]">Listing is not available.</span>
-                  )}
-                  {stripeUrl ? (
-                    <a className="tv-btn-secondary inline-flex h-9 items-center px-3 text-[13px]" href={stripeUrl} target="_blank" rel="noreferrer">Review payment in Stripe</a>
+              {tab === 'actions' ? (
+                <section className="space-y-3">
+                  <h2 className="text-sm font-semibold">Actions</h2>
+                  <div className="flex flex-wrap gap-2">
+                    {detail.listing?.id ? (
+                      <a className="tv-btn-secondary inline-flex h-9 items-center px-3 text-[13px]" href={`/tour/${detail.listing.id}`} target="_blank" rel="noreferrer">View listing</a>
+                    ) : null}
+                    {owner && stripeUrl ? (
+                      <a className="tv-btn-secondary inline-flex h-9 items-center px-3 text-[13px]" href={stripeUrl} target="_blank" rel="noreferrer">Open payment</a>
+                    ) : null}
+                    {owner ? (
+                      <>
+                        <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={!paid} onClick={() => openRefund('full')}>Prepare full refund</button>
+                        <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={!paid} onClick={() => openRefund('partial')}>Prepare partial refund</button>
+                      </>
+                    ) : (
+                      <p className="text-[12px] text-[#52525b]">Refunds are limited to owner accounts.</p>
+                    )}
+                  </div>
+                  <div className="rounded-lg border border-[#e5e7eb] bg-[#fafafa] p-3 text-[13px] text-[#52525b]">
+                    <p className="font-medium text-[#18181b]">Not available in Admin</p>
+                    <ul className="mt-1 list-disc space-y-1 pl-5">
+                      <li>Cancel this booking</li>
+                      <li>Reschedule this booking</li>
+                      <li>Message the customer or supplier from Admin</li>
+                    </ul>
+                    <p className="mt-2">Use the customer Trips page or the supplier booking desk for those changes.</p>
+                  </div>
+                  {refundMessage ? <p className="text-[12px]" role="status">{refundMessage}</p> : null}
+                  {owner ? (
+                    <details className="rounded-md border border-[#e5e7eb] px-3 py-2">
+                      <summary className="cursor-pointer text-[13px] font-medium">Technical details</summary>
+                      <dl className="mt-2 space-y-1 break-all text-[12px]">
+                        <div><dt>Booking id</dt><dd>{booking.id}</dd></div>
+                        <div><dt>Checkout session</dt><dd>{booking.checkout_session_id || 'None'}</dd></div>
+                        <div><dt>Payment intent</dt><dd>{booking.payment_intent_id || 'None'}</dd></div>
+                        <div><dt>Dispute</dt><dd>{booking.dispute_id || booking.dispute_status || 'None'}</dd></div>
+                        {(detail.paymentEvents ?? []).map((event) => (
+                          <div key={event.id}><dt>{event.event_type}</dt><dd>{event.event_id || event.id}</dd></div>
+                        ))}
+                      </dl>
+                    </details>
                   ) : null}
-                  <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={!paid} onClick={() => openRefund('full')}>Prepare full refund</button>
-                  <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={!paid} onClick={() => openRefund('partial')}>Prepare partial refund</button>
-                </div>
-                <p className="text-[12px] leading-relaxed text-[#71717a]">
-                  Cancel booking is unavailable here. Traveler and supplier cancellation stays on the existing booking flows.
-                  Opening the customer’s Trips page or a support thread is unavailable from admin.
-                  Preparing a refund does not call Stripe and does not mark the booking refunded.
-                </p>
-                {refundMessage ? <p className="text-[12px]" role="status">{refundMessage}</p> : null}
-              </section>
-
-              <details className="rounded-md border border-[#e5e7eb] px-3 py-2">
-                <summary className="cursor-pointer text-[13px] font-semibold">Technical details</summary>
-                <dl className="mt-2 space-y-1 break-all text-[12px]">
-                  <div className="flex flex-wrap items-center gap-2"><dt>Booking id</dt><dd>{booking.id}</dd><button type="button" className="font-semibold text-[#073b83]" onClick={() => copyText(booking.id)}>Copy</button></div>
-                  <div><dt>Checkout session</dt><dd>{booking.checkout_session_id || 'None'}</dd></div>
-                  <div><dt>Payment intent</dt><dd>{booking.payment_intent_id || 'None'}</dd></div>
-                  <div><dt>Dispute</dt><dd>{booking.dispute_id || booking.dispute_status || 'None'}</dd></div>
-                  {(detail.paymentEvents ?? []).map((event) => (
-                    <div key={event.id}><dt>{event.event_type}</dt><dd>{event.event_id || event.id}</dd></div>
-                  ))}
-                </dl>
-              </details>
+                </section>
+              ) : null}
             </div>
           ) : null}
         </div>
-        {refundOpen && booking ? (
+        {refundOpen && booking && owner ? (
           <div className="border-t border-[#e5e7eb] bg-[#fafafa] px-4 py-3">
             <p className="text-sm font-semibold">Prepare {refundKind} refund for {reference}</p>
             <p className="mt-1 text-[12px] text-[#52525b]">
               {refundKind === 'full'
                 ? `Full collected amount ${formatMoney(Number(booking.amount_paid ?? 0), currency)}.`
-                : 'Enter the partial amount in major units.'}{' '}
-              This writes an instruction for staff. It does not refund Stripe.
+                : 'Enter the partial amount.'}{' '}
+              This prepares the refund for review. It does not send money yet.
             </p>
             {refundKind === 'partial' ? (
               <label className="mt-2 block text-[12px]">
@@ -460,7 +571,7 @@ export default function AdminBookingDrawer({
             {refundError ? <p className="mt-2 text-[12px] text-red-800" role="alert">{refundError}</p> : null}
             <div className="mt-2 flex gap-2">
               <button type="button" className="tv-btn-primary h-9 px-3 text-[13px]" disabled={refundSaving} onClick={() => void submitRefund()}>
-                {refundSaving ? 'Preparing…' : 'Confirm instruction'}
+                {refundSaving ? 'Preparing…' : 'Confirm'}
               </button>
               <button type="button" className="tv-btn-ghost h-9 px-3 text-[13px]" disabled={refundSaving} onClick={() => setRefundOpen(false)}>Back</button>
             </div>

@@ -6,6 +6,7 @@ import CommunicationAttachmentsField, {
 import LegalPageShell, { ConsumerAsideCard } from '../components/LegalPageShell';
 import NoticeCallout from '../components/NoticeCallout';
 import type { CommUploadSession } from '../data/supabase-communication-uploads';
+import ContactHoneypotField from '../components/ContactHoneypotField';
 import { submitContactInquiry } from '../data/supabase-contact';
 import {
   PARTNERSHIP_FORM_SUBMIT_ERROR,
@@ -43,6 +44,7 @@ export default function ContentCreatorPage({ onNavigate }: ContentCreatorPagePro
     collab: '',
     portfolio: '',
     message: CONTACT_PRESETS.creator.message,
+    honeypot: '',
   });
   const [attachments, setAttachments] = useState<CommAttachmentItem[]>([]);
   const [uploadSession, setUploadSession] = useState<CommUploadSession | null>(null);
@@ -104,6 +106,7 @@ export default function ContentCreatorPage({ onNavigate }: ContentCreatorPagePro
           subject: `${formData.name.trim()} — creator application`,
           message: `${formData.collab.trim()}${extra}`,
           inquiry_type: 'content_creator',
+          honeypot: formData.honeypot,
           structured_data: {
             country: formData.country.trim(),
             primary_platform: formData.platform.trim(),
@@ -132,6 +135,7 @@ export default function ContentCreatorPage({ onNavigate }: ContentCreatorPagePro
           collab: '',
           portfolio: '',
           message: CONTACT_PRESETS.creator.message,
+          honeypot: '',
         });
         setAttachments((prev) => {
           for (const a of prev) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
@@ -187,7 +191,8 @@ export default function ContentCreatorPage({ onNavigate }: ContentCreatorPagePro
         </div>
       ) : (
         <>
-          <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <form noValidate onSubmit={(e) => void handleSubmit(e)} className="relative space-y-4">
+            <ContactHoneypotField value={formData.honeypot} onChange={(honeypot) => setFormData((prev) => ({ ...prev, honeypot }))} />
             {fieldErrors.form ? (
               <NoticeCallout title="Could not submit application" tone="danger">
                 {fieldErrors.form}

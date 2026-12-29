@@ -8,7 +8,8 @@ export function isTraverionAdminUser(user: User | null | undefined): boolean {
 }
 
 /**
- * Panel access: JWT must have role admin and email must match `public.admin` (see migration 037).
+ * Panel access: JWT must have role admin and email must match the owner row
+ * in `public.admin` or an employee row in `public.admin_staff`.
  */
 export async function verifyTraverionPanelAccess(
   client: SupabaseClient,

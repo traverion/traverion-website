@@ -81,7 +81,7 @@ export default function AdminGate({ mode = 'gate' }: AdminGateProps) {
       <div className="min-h-screen bg-paper flex items-center justify-center p-4">
         <div className="tv-card w-full max-w-md p-8 text-center">
           <img src={BRAND_LOGO_SRC} alt="" className="h-14 w-14 object-contain mx-auto mb-4" />
-          <h1 className="font-display text-xl text-ink mb-2">Access denied</h1>
+          <h1 className="text-xl font-semibold text-ink mb-2">Access denied</h1>
           <p className="text-ink-muted text-sm mb-6">
             Signed in as <span className="text-ink font-medium">{user.email}</span>, but this account is not
             authorized to use this area.

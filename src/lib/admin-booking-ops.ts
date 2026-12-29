@@ -56,27 +56,50 @@ type RefundInstruction = {
   created_at?: string | null;
 };
 
-function paymentEventLabel(eventType: string): string {
+function paymentEventLabel(eventType: string): string | null {
   const type = eventType.trim();
+  if (!type || type.startsWith('notify_')) return null;
   if (type === 'checkout.session.completed' || type === 'payment_intent.succeeded' || type === 'charge.succeeded') {
-    return 'Payment succeeded';
+    return 'Payment received';
   }
   if (type === 'payment_intent.payment_failed' || type === 'checkout.session.async_payment_failed' || type === 'charge.failed') {
     return 'Payment failed';
   }
   if (type === 'checkout.session.expired') return 'Checkout expired';
-  if (type === 'charge.refunded' || type === 'refund.updated' || type === 'refund.created') return 'Refund event recorded';
-  if (type.startsWith('charge.dispute')) return 'Dispute event recorded';
-  return type || 'Payment event';
+  if (type === 'charge.refunded' || type === 'refund.updated' || type === 'refund.created') return 'Refund recorded';
+  if (type.startsWith('charge.dispute')) return 'Dispute opened';
+  return 'Payment update';
 }
 
 function emailLabel(row: EmailEvent): string {
   const status = (row.status ?? '').trim().toLowerCase();
-  const template = (row.template_key ?? 'email').replace(/_/g, ' ');
-  if (status === 'sent') return `${template} accepted by the email provider`;
-  if (status === 'failed') return `${template} was not accepted`;
-  if (status === 'skipped') return `${template} was skipped`;
-  return `${template} recorded`;
+  const template = (row.template_key ?? '').trim().toLowerCase();
+  const failed = status === 'failed';
+  if (template.includes('confirm') || template.includes('booking_confirmed')) {
+    return failed ? 'Confirmation could not be sent' : 'Confirmation sent';
+  }
+  if (template === 'new_booking') return failed ? 'Supplier could not be notified' : 'Supplier notified';
+  if (template === 'guest_message') return failed ? 'Message notification could not be sent' : 'Customer messaged supplier';
+  if (template === 'new_booking_message') return failed ? 'Message notification could not be sent' : 'Supplier messaged customer';
+  if (template.includes('pickup')) return failed ? 'Pickup update could not be sent' : 'Pickup changed';
+  if (template.includes('booking_detail')) return failed ? 'Booking update could not be sent' : 'Booking updated';
+  if (status === 'sent') return 'Notification sent';
+  if (failed) return 'Notification could not be sent';
+  if (status === 'skipped') return 'Notification skipped';
+  return 'Notification recorded';
+}
+
+function groupTimeline(events: AdminTimelineEvent[]): AdminTimelineEvent[] {
+  const grouped: AdminTimelineEvent[] = [];
+  for (const event of events) {
+    const previous = grouped[grouped.length - 1];
+    if (previous && previous.label === event.label) {
+      previous.detail = previous.detail || event.detail;
+      continue;
+    }
+    grouped.push({ ...event });
+  }
+  return grouped;
 }
 
 /** Chronological history from stored rows. Missing timestamps stay unset. */
@@ -90,99 +113,108 @@ export function buildAdminBookingTimeline(input: {
   holds?: HoldEvent[];
   disputes?: DisputeEvent[];
   refundInstructions?: RefundInstruction[];
+  messages?: Array<{ id: string; sender_role?: string | null; created_at?: string | null }>;
+  pickupChanges?: Array<{ id: string; created_at?: string | null; new_address?: string | null }>;
 }): AdminTimelineEvent[] {
   const events: AdminTimelineEvent[] = [];
   if (input.createdAt) {
-    events.push({ id: 'created', at: input.createdAt, label: 'Booking initiated' });
+    events.push({ id: 'created', at: input.createdAt, label: 'Booking created' });
   }
   for (const row of input.paymentEvents ?? []) {
+    const label = paymentEventLabel(row.event_type ?? '');
+    if (!label) continue;
     events.push({
       id: `pay-${row.id}`,
       at: row.created_at ?? null,
-      label: paymentEventLabel(row.event_type ?? ''),
-      detail: row.event_id ? `Event ${row.event_id}` : undefined,
+      label,
     });
   }
   for (const row of input.emails ?? []) {
-    const status = (row.status ?? '').trim().toLowerCase();
     events.push({
       id: `mail-${row.id}`,
       at: row.created_at ?? null,
       label: emailLabel(row),
-      detail:
-        status === 'failed' && row.error_message
-          ? row.error_message
-          : status === 'sent'
-            ? 'Provider acceptance is not proof the guest opened the message.'
-            : row.channel
-              ? `${row.channel} · ${status || 'recorded'}`
-              : undefined,
+    });
+  }
+  for (const row of input.messages ?? []) {
+    const role = (row.sender_role ?? '').trim().toLowerCase();
+    events.push({
+      id: `msg-${row.id}`,
+      at: row.created_at ?? null,
+      label:
+        role === 'traveler'
+          ? 'Customer messaged supplier'
+          : role === 'supplier'
+            ? 'Supplier messaged customer'
+            : 'Booking message sent',
+    });
+  }
+  for (const row of input.pickupChanges ?? []) {
+    events.push({
+      id: `pickup-${row.id}`,
+      at: row.created_at ?? null,
+      label: 'Pickup changed',
+      detail: row.new_address?.trim() || undefined,
     });
   }
   for (const row of input.cancellations ?? []) {
     events.push({
       id: `cancel-${row.id}`,
       at: row.created_at ?? null,
-      label: `Cancellation requested by ${row.requested_by || 'a party'}`,
-      detail: row.status ? `Status ${row.status}` : undefined,
+      label: row.requested_by === 'supplier' ? 'Supplier requested cancellation' : 'Cancellation requested',
     });
     if (row.responded_at) {
       events.push({
         id: `cancel-response-${row.id}`,
         at: row.responded_at,
-        label: 'Cancellation request updated',
-        detail: row.status ? `Status ${row.status}` : undefined,
+        label: 'Cancellation updated',
       });
     }
   }
   if (input.cancelledAt) {
-    events.push({ id: 'cancelled', at: input.cancelledAt, label: 'Cancellation recorded' });
+    events.push({ id: 'cancelled', at: input.cancelledAt, label: 'Booking cancelled' });
   }
   for (const row of input.refundInstructions ?? []) {
     events.push({
       id: `refund-${row.id ?? row.created_at ?? 'instruction'}`,
       at: row.created_at ?? null,
-      label: 'Refund instruction prepared',
-      detail: 'Stripe has not been asked to refund this amount.',
+      label: 'Refund prepared',
     });
   }
   for (const row of input.disputes ?? []) {
     events.push({
       id: `dispute-${row.id ?? row.created_at ?? row.event_type}`,
       at: row.created_at ?? null,
-      label: 'Dispute event recorded',
-      detail: [row.event_type, row.status].filter(Boolean).join(' · ') || undefined,
+      label: 'Dispute opened',
     });
   }
   for (const row of input.holds ?? []) {
     events.push({
       id: `hold-${row.id ?? row.created_at}`,
       at: row.created_at ?? null,
-      label: 'Financial hold set',
-      detail: row.reason_code ?? undefined,
+      label: 'Payout hold placed',
     });
     if (row.released_at) {
       events.push({
         id: `hold-release-${row.id ?? row.released_at}`,
         at: row.released_at,
-        label: 'Financial hold released',
+        label: 'Payout hold released',
       });
     }
   }
-  if ((input.status ?? '').trim().toLowerCase() === 'confirmed' && !events.some((event) => event.label === 'Payment succeeded')) {
+  if ((input.status ?? '').trim().toLowerCase() === 'confirmed' && !events.some((event) => event.label === 'Payment received')) {
     events.push({
       id: 'confirmed-status',
       at: null,
-      label: 'Booking status is confirmed',
-      detail: 'No separate confirmation timestamp is stored.',
+      label: 'Booking confirmed',
     });
   }
-  return events.sort((a, b) => {
+  return groupTimeline(events.sort((a, b) => {
     if (!a.at && !b.at) return 0;
     if (!a.at) return 1;
     if (!b.at) return -1;
     return a.at.localeCompare(b.at);
-  });
+  }));
 }
 
 export function adminBookingTotalMajor(booking: {
@@ -212,18 +244,18 @@ export function adminBookingAmountCaption(booking: MoneyBookingRow): string {
 export function adminPaymentExplanation(booking: MoneyBookingRow): string {
   const label = partnerPaymentLabel(booking);
   if (label === 'Payment failed') {
-    return 'Checkout did not collect payment. This is not a confirmed booking and it is not supplier revenue.';
+    return 'Payment was not collected. This is not a confirmed booking and it is not supplier revenue.';
   }
   if (label === 'Hold expired' || label === 'Checkout expired') {
-    return 'The Stripe checkout session expired before payment. Instant Book nights were never reserved.';
+    return 'Checkout expired before payment. The booking was not reserved.';
   }
   if (label === 'Checkout hold' || label === 'Payment pending') {
-    return 'Payment is not collected. Instant Book nights are not reserved until payment succeeds.';
+    return 'Payment is not collected yet. The booking is reserved only after payment succeeds.';
   }
   if (label === 'Refund due') {
-    return 'Money was collected and a refund is still due. Traverion does not mark this refunded until Stripe records the refund.';
+    return 'Payment was collected and a refund is still due.';
   }
-  if (label === 'Refunded') return 'Stripe records this payment as refunded.';
-  if (label === 'Paid') return 'Payment was collected. A payout to the supplier is a separate later step.';
+  if (label === 'Refunded') return 'This payment has been refunded.';
+  if (label === 'Paid') return 'The customer payment was collected. Supplier payout happens later.';
   return label;
 }

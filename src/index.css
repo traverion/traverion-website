@@ -1440,6 +1440,243 @@ body {
     margin-left: auto;
     display: flex;
     align-items: center;
+    gap: 0.5rem;
+  }
+
+  .partner-announcement-bell {
+    position: relative;
+    display: inline-flex;
+    height: 2.25rem;
+    width: 2.25rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.65rem;
+    border: 1px solid rgba(15, 23, 42, 0.1);
+    background: #fff;
+    color: #334155;
+  }
+
+  .partner-announcement-bell:hover {
+    background: #f8fafc;
+  }
+
+  .partner-announcement-bell__count {
+    position: absolute;
+    right: -0.2rem;
+    top: -0.2rem;
+    display: flex;
+    min-width: 1rem;
+    height: 1rem;
+    align-items: center;
+    justify-content: center;
+    border-radius: 999px;
+    background: #e11d48;
+    padding: 0 0.25rem;
+    color: #fff;
+    font-size: 0.625rem;
+    font-weight: 700;
+  }
+
+  .partner-announcement-center {
+    position: absolute;
+    right: 0;
+    top: calc(100% + 0.45rem);
+    z-index: 50;
+    width: min(22rem, calc(100vw - 2rem));
+  }
+
+  @media (max-width: 639px) {
+    .partner-announcement-center {
+      position: fixed;
+      left: 0.75rem;
+      right: 0.75rem;
+      top: calc(var(--partner-topbar-h) + env(safe-area-inset-top) + 0.4rem);
+      width: auto;
+    }
+  }
+
+  .partner-announcement-center {
+    overflow: hidden;
+    border-radius: 0.85rem;
+    background: #fff;
+    box-shadow: 0 12px 40px rgba(15, 23, 42, 0.12);
+    border: 1px solid rgba(15, 23, 42, 0.08);
+  }
+
+  .partner-announcement-center__head {
+    border-bottom: 1px solid rgba(15, 23, 42, 0.06);
+    padding: 0.7rem 0.9rem;
+    font-size: 0.8125rem;
+    font-weight: 650;
+    color: #0f172a;
+  }
+
+  .partner-announcement-center__body {
+    max-height: min(24rem, 60vh);
+    overflow-y: auto;
+  }
+
+  .partner-announcement-center__label {
+    padding: 0.65rem 0.9rem 0.25rem;
+    font-size: 0.6875rem;
+    font-weight: 700;
+    letter-spacing: 0.04em;
+    text-transform: uppercase;
+    color: #64748b;
+  }
+
+  .partner-announcement-center__empty {
+    padding: 1.4rem 0.9rem;
+    text-align: center;
+    font-size: 0.8125rem;
+    color: #64748b;
+  }
+
+  .partner-announcement-center__item {
+    display: flex;
+    width: 100%;
+    flex-direction: column;
+    gap: 0.15rem;
+    padding: 0.7rem 0.9rem;
+    text-align: left;
+    border-top: 1px solid rgba(15, 23, 42, 0.05);
+  }
+
+  .partner-announcement-center__item.is-unread {
+    background: rgba(7, 59, 131, 0.03);
+  }
+
+  .partner-announcement-center__item.is-previous {
+    opacity: 0.82;
+  }
+
+  .partner-announcement-center__meta {
+    font-size: 0.6875rem;
+    color: #64748b;
+  }
+
+  .partner-announcement-center__title {
+    font-size: 0.8125rem;
+    font-weight: 650;
+    color: #0f172a;
+  }
+
+  .partner-announcement-center__message {
+    display: -webkit-box;
+    overflow: hidden;
+    -webkit-line-clamp: 2;
+    -webkit-box-orient: vertical;
+    font-size: 0.75rem;
+    line-height: 1.4;
+    color: #475569;
+  }
+
+  .partner-announcement-stack {
+    display: flex;
+    flex-direction: column;
+    gap: 0.5rem;
+  }
+
+  .partner-announcement {
+    display: flex;
+    align-items: flex-start;
+    gap: 0.7rem;
+    border-radius: 0.85rem;
+    border: 1px solid transparent;
+    padding: 0.7rem 0.75rem;
+  }
+
+  .partner-announcement--info {
+    border-color: #dbeafe;
+    background: #f8fbff;
+    color: #0f2744;
+  }
+
+  .partner-announcement--success {
+    border-color: #bbf7d0;
+    background: #f3fdf6;
+    color: #14532d;
+  }
+
+  .partner-announcement--warning {
+    border-color: #fde68a;
+    background: #fffbeb;
+    color: #78350f;
+  }
+
+  .partner-announcement--urgent {
+    border-color: #fecdd3;
+    background: #fff1f2;
+    color: #881337;
+  }
+
+  .partner-announcement--maintenance {
+    border-color: #e2e8f0;
+    background: #f8fafc;
+    color: #0f172a;
+  }
+
+  .partner-announcement__icon {
+    margin-top: 0.1rem;
+    height: 1rem;
+    width: 1rem;
+    flex-shrink: 0;
+  }
+
+  .partner-announcement__body {
+    min-width: 0;
+    flex: 1;
+  }
+
+  .partner-announcement__title {
+    margin: 0;
+    font-size: 0.8125rem;
+    font-weight: 700;
+    line-height: 1.3;
+  }
+
+  .partner-announcement__message {
+    margin: 0.15rem 0 0;
+    font-size: 0.75rem;
+    line-height: 1.45;
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+  }
+
+  .partner-announcement__action {
+    display: inline-flex;
+    margin-top: 0.45rem;
+    border-radius: 0.5rem;
+    background: #073b83;
+    padding: 0.28rem 0.6rem;
+    color: #fff;
+    font-size: 0.75rem;
+    font-weight: 650;
+    text-decoration: none;
+  }
+
+  .partner-announcement__dismiss {
+    display: inline-flex;
+    height: 1.75rem;
+    width: 1.75rem;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    border-radius: 0.45rem;
+    color: inherit;
+    opacity: 0.7;
+  }
+
+  .partner-announcement__dismiss:hover {
+    background: rgba(15, 23, 42, 0.06);
+    opacity: 1;
+  }
+
+  .partner-announcement-more {
+    align-self: flex-start;
+    color: #073b83;
+    font-size: 0.75rem;
+    font-weight: 650;
   }
 
   .partner-account-trigger {
@@ -4306,7 +4543,7 @@ body[data-partner-overlay='1'] .partner-bottom-nav {
   /* Consumer: Fraunces stays on page titles and .font-display. Section and UI
      headings use the sans family so the site is not all-serif. Partner shell
      keeps the base rule. */
-  body:not(:has(.partner-app-shell)) :is(h2, h3, h4, h5, h6):not(.font-display) {
+  body:not(:has(.partner-app-shell)):not(:has(.admin-app-shell)) :is(h2, h3, h4, h5, h6):not(.font-display) {
     font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
     font-weight: 600;
     letter-spacing: -0.018em;
@@ -27933,4 +28170,31 @@ details:not([open]) > :not(summary) {
 
 .cancel-center {
   font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+.admin-app-shell,
+.admin-app-shell h1,
+.admin-app-shell h2,
+.admin-app-shell h3,
+.admin-app-shell h4,
+.admin-app-shell h5,
+.admin-app-shell h6,
+.admin-app-shell .font-display,
+.admin-app-shell .font-heading {
+  font-family: "Plus Jakarta Sans", ui-sans-serif, system-ui, sans-serif;
+}
+
+.admin-app-shell h1,
+.admin-app-shell h2,
+.admin-app-shell h3 {
+  font-weight: 600;
+  letter-spacing: -0.018em;
+}
+
+.admin-app-shell input[type='search']::-webkit-search-decoration,
+.admin-app-shell input[type='search']::-webkit-search-cancel-button,
+.admin-app-shell input[type='search']::-webkit-search-results-button,
+.admin-app-shell input[type='search']::-webkit-search-results-decoration {
+  -webkit-appearance: none;
+  appearance: none;
 }

@@ -12,6 +12,7 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
+import { actionAllowed, defaultPermissions, effectivePermissions, isStaffRole, type AdminRole } from '../_shared/admin-permissions.ts';
 import {
   assessLiveAccountsV2PilotEligibility,
   normalizePilotLegalName,
@@ -376,11 +377,11 @@ function isAdminUser(user: { app_metadata?: Record<string, unknown> } | null): b
   return user?.app_metadata?.role === 'admin';
 }
 
-/** public.admin must contain exactly one row; JWT email must match it. */
-async function assertSoleAdminRowEmail(
+/** public.admin must contain exactly one owner row. Employees live in admin_staff. */
+async function resolveAdminAccess(
   adminClient: ReturnType<typeof createClient>,
   jwtEmail: string | null | undefined
-): Promise<Response | null> {
+): Promise<{ role: AdminRole; permissions: string[] } | Response> {
   const e = jwtEmail?.trim().toLowerCase();
   if (!e) return json({ error: 'Forbidden' }, 403);
   const { data, error } = await adminClient.from('admin').select('email');
@@ -395,17 +396,32 @@ async function assertSoleAdminRowEmail(
   }
   const row = data[0] as { email?: string | null };
   const allowed = row.email?.trim().toLowerCase();
-  if (!allowed || allowed !== e) {
+  if (allowed && allowed === e) return { role: 'owner', permissions: defaultPermissions('owner') };
+  const staff = await adminClient
+    .from('admin_staff')
+    .select('role, status, permissions, use_custom_permissions')
+    .eq('email', e)
+    .maybeSingle();
+  const roleValue = String(staff.data?.role ?? '') === 'employee' ? 'operations' : String(staff.data?.role ?? '');
+  const status = String(staff.data?.status ?? '');
+  if (!staff.data || (status !== 'active' && status !== 'invited') || !isStaffRole(roleValue)) {
     return json({ error: 'Forbidden: email not allowed for admin API.' }, 403);
   }
-  return null;
+  return {
+    role: roleValue,
+    permissions: effectivePermissions({
+      role: roleValue,
+      custom: staff.data.permissions,
+      useCustom: Boolean(staff.data.use_custom_permissions),
+    }),
+  };
 }
 
 async function assertAdmin(
   req: Request,
   serviceKey: string,
   url: string
-): Promise<{ admin: ReturnType<typeof createClient>; userId: string; email: string | null } | Response> {
+): Promise<{ admin: ReturnType<typeof createClient>; userId: string; email: string | null; role: AdminRole; permissions: string[] } | Response> {
   const authHeader = req.headers.get('Authorization')?.trim();
   if (!authHeader?.toLowerCase().startsWith('bearer ')) {
     return json({ error: 'Missing or invalid Authorization' }, 401);
@@ -424,9 +440,9 @@ async function assertAdmin(
   if (!verifiedEmail) {
     return json({ error: 'Forbidden: confirm your email before using the admin API.' }, 403);
   }
-  const block = await assertSoleAdminRowEmail(admin, verifiedEmail);
-  if (block) return block;
-  return { admin, userId: userData.user.id, email: verifiedEmail };
+  const access = await resolveAdminAccess(admin, verifiedEmail);
+  if (access instanceof Response) return access;
+  return { admin, userId: userData.user.id, email: verifiedEmail, role: access.role, permissions: access.permissions };
 }
 
 async function signedUrlForPath(
@@ -493,13 +509,23 @@ serve(async (req) => {
 
   const gate = await assertAdmin(req, serviceKey, url);
   if (gate instanceof Response) return gate;
-  const { admin, userId: adminUserId, email: adminEmail } = gate;
+  const { admin, userId: adminUserId, email: adminEmail, role: staffRole, permissions } = gate;
 
   let body: Body;
   try {
     body = (await req.json()) as Body;
   } catch {
     return json({ error: 'Invalid JSON' }, 400);
+  }
+
+  if (body.action === 'admin_session') {
+    return json({ ok: true, role: staffRole, permissions });
+  }
+  if (body.action === 'marketplace_reset') {
+    return json({ error: 'Marketplace reset is not available.' }, 403);
+  }
+  if (body.action && !actionAllowed(String(body.action), staffRole, permissions)) {
+    return json({ error: 'This action is not available for this account.' }, 403);
   }
 
   const listSel =
@@ -2378,106 +2404,7 @@ serve(async (req) => {
   }
 
   if (body.action === 'marketplace_reset') {
-    const confirm =
-      typeof body.marketplaceResetConfirm === 'string' ? body.marketplaceResetConfirm.trim() : '';
-    if (confirm !== 'RESET MARKETPLACE') {
-      return json({ error: "Type exact confirmation: RESET MARKETPLACE" }, 400);
-    }
-
-    const KEEP_EMAIL = 'info.traverion@gmail.com';
-    const errors: string[] = [];
-
-    const { data: wipeData, error: wipeErr } = await admin.rpc('admin_marketplace_wipe', {
-      p_confirm: 'RESET MARKETPLACE',
-    });
-    if (wipeErr) {
-      // Fallback row deletes if migration 241 not applied yet
-      errors.push(`wipe_rpc: ${wipeErr.message}`);
-      for (const table of [
-        'supplier_payout_period_items',
-        'supplier_payout_periods',
-        'supplier_earning_items',
-        'booking_commercial_snapshots',
-        'booking_refund_instructions',
-        'booking_financial_holds',
-        'booking_dispute_events',
-        'booking_payment_events',
-        'supplier_ledger_entries',
-        'cancellation_requests',
-        'booking_messages',
-        'reviews',
-        'content_reports',
-        'bookings',
-        'listing_images',
-        'listing_availability',
-        'listings',
-        'supplier_team_members',
-        'supplier_commercial_terms',
-        'supplier_portal_notifications',
-        'supplier_export_runs',
-        'supplier_earnings',
-        'supplier_profiles',
-        'consumer_profiles',
-        'contact_inquiries',
-      ]) {
-        const { error } = await admin
-          .from(table)
-          .delete()
-          .neq('id', '00000000-0000-0000-0000-000000000000');
-        if (error) errors.push(`${table}: ${error.message}`);
-      }
-    }
-
-    let deletedUsers = 0;
-    let keptUsers = 0;
-    let page = 1;
-    const toDelete: string[] = [];
-    for (;;) {
-      const listed = await admin.auth.admin.listUsers({ page, perPage: 200 });
-      if (listed.error) {
-        errors.push(`listUsers: ${listed.error.message}`);
-        break;
-      }
-      const batch = listed.data.users ?? [];
-      for (const u of batch) {
-        const email = (u.email ?? '').trim().toLowerCase();
-        if (email === KEEP_EMAIL) {
-          keptUsers += 1;
-          continue;
-        }
-        toDelete.push(u.id);
-      }
-      if (batch.length < 200) break;
-      page += 1;
-      if (page > 50) break;
-    }
-
-    for (const uid of toDelete) {
-      const { error } = await admin.auth.admin.deleteUser(uid);
-      if (error) errors.push(`deleteUser ${uid}: ${error.message}`);
-      else deletedUsers += 1;
-    }
-
-    await admin.from('admin').upsert(
-      { email: KEEP_EMAIL, password: '' },
-      { onConflict: 'email' }
-    );
-
-    await admin.from('financial_audit_log').insert({
-      actor_id: adminUserId,
-      action: 'marketplace_reset',
-      reason: 'Admin marketplace reset — keep info.traverion@gmail.com only',
-      after_state: { wipe: wipeData, deletedUsers, keptUsers, errors },
-    });
-
-    return json({
-      ok: true,
-      keptEmail: KEEP_EMAIL,
-      deletedUsers,
-      keptUsers,
-      wipe: wipeData,
-      errors,
-    });
+    return json({ error: 'Marketplace reset is not available.' }, 403);
   }
 
   if (body.action === 'list_contact_inquiries') {

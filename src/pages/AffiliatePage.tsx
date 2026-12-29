@@ -6,6 +6,7 @@ import CommunicationAttachmentsField, {
 import LegalPageShell, { ConsumerAsideCard } from '../components/LegalPageShell';
 import NoticeCallout from '../components/NoticeCallout';
 import type { CommUploadSession } from '../data/supabase-communication-uploads';
+import ContactHoneypotField from '../components/ContactHoneypotField';
 import { submitContactInquiry } from '../data/supabase-contact';
 import {
   PARTNERSHIP_FORM_SUBMIT_ERROR,
@@ -40,6 +41,7 @@ export default function AffiliatePage({ onNavigate }: AffiliatePageProps) {
     audienceSize: '',
     promote: '',
     message: CONTACT_PRESETS.affiliate.message,
+    honeypot: '',
   });
   const [attachments, setAttachments] = useState<CommAttachmentItem[]>([]);
   const [uploadSession, setUploadSession] = useState<CommUploadSession | null>(null);
@@ -105,6 +107,7 @@ export default function AffiliatePage({ onNavigate }: AffiliatePageProps) {
           subject: `${formData.name.trim()} — affiliate application`,
           message: messageParts,
           inquiry_type: 'affiliate',
+          honeypot: formData.honeypot,
           structured_data: {
             country: formData.country.trim(),
             website_or_social: formData.website.trim(),
@@ -129,6 +132,7 @@ export default function AffiliatePage({ onNavigate }: AffiliatePageProps) {
           audienceSize: '',
           promote: '',
           message: CONTACT_PRESETS.affiliate.message,
+          honeypot: '',
         });
         setAttachments((prev) => {
           for (const a of prev) if (a.previewUrl) URL.revokeObjectURL(a.previewUrl);
@@ -185,7 +189,8 @@ export default function AffiliatePage({ onNavigate }: AffiliatePageProps) {
         </div>
       ) : (
         <>
-          <form noValidate onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
+          <form noValidate onSubmit={(e) => void handleSubmit(e)} className="relative space-y-4">
+            <ContactHoneypotField value={formData.honeypot} onChange={(honeypot) => setFormData((prev) => ({ ...prev, honeypot }))} />
             {fieldErrors.form ? (
               <NoticeCallout title="Could not submit application" tone="danger">
                 {fieldErrors.form}

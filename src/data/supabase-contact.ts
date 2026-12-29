@@ -5,17 +5,8 @@
  */
 import { FunctionsHttpError } from '@supabase/supabase-js';
 import { supabase } from '../lib/supabase';
+import { contactSubmitErrorMessage } from '../lib/admin-inquiries';
 import type { CommUploadSession } from './supabase-communication-uploads';
-
-function contactSubmitErrorMessage(raw: string | null | undefined): string {
-  const text = String(raw ?? '');
-  if (text.includes('rate_limited')) return 'Please wait a few minutes before sending another message.';
-  if (text.includes('invalid_email')) return 'Enter a valid email.';
-  if (text.includes('invalid_name')) return 'Enter your name.';
-  if (text.includes('invalid_subject')) return 'Enter a subject.';
-  if (text.includes('invalid_message')) return 'Enter your message.';
-  return text.trim() || 'Could not send your message.';
-}
 
 export type ContactInquiry = {
   id?: string;

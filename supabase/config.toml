@@ -5,6 +5,21 @@
 [functions.admin-supplier-verification]
 verify_jwt = false
 
+[functions.admin-supplier-directory]
+verify_jwt = false
+
+[functions.admin-customer-directory]
+verify_jwt = false
+
+[functions.admin-team]
+verify_jwt = false
+
+[functions.admin-inquiries]
+verify_jwt = false
+
+[functions.admin-supplier-announcements]
+verify_jwt = false
+
 [functions.admin-stripe-reconcile]
 verify_jwt = false
 

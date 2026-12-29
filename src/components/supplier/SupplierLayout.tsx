@@ -18,6 +18,7 @@ import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useSupplierRole } from '../../hooks/useSupplierRole';
 import { usePartnerInboxUnreadCount } from '../../hooks/usePartnerInboxUnreadCount';
 import PartnerInboxUnreadBadge from './PartnerInboxUnreadBadge';
+import PartnerAnnouncementBell from './PartnerAnnouncementBell';
 import { canManageBookings } from '../../lib/supplierTeamRoles';
 import { supabase } from '../../lib/supabase';
 import PartnerAuthPage from './PartnerAuthPage';
@@ -1244,6 +1245,7 @@ export default function SupplierLayout() {
                 <span className="font-sans text-[10px] font-semibold tracking-[0.18em] text-slate-800">TRAVERION</span>
               </button>
               <div className="partner-account">
+                <PartnerAnnouncementBell enabled={Boolean(user?.id && isSupabase)} />
                 <button
                   type="button"
                   ref={accountTriggerRef}
