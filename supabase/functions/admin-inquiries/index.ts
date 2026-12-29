@@ -6,6 +6,8 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
+import { recordAdminAudit } from '../_shared/admin-audit.ts';
+import { adminMfaChallengeSatisfied, jwtAssuranceLevel } from '../_shared/admin-mfa.ts';
 import {
   defaultPermissions,
   effectivePermissions,
@@ -59,7 +61,7 @@ async function accessFor(admin: SupabaseClient, email: string, owner: string) {
     .maybeSingle();
   const role = String(staff.data?.role ?? '');
   const status = String(staff.data?.status ?? '');
-  if (!staff.data || (status !== 'active' && status !== 'invited') || !isStaffRole(role === 'employee' ? 'operations' : role)) {
+  if (!staff.data || status !== 'active' || !isStaffRole(role === 'employee' ? 'operations' : role)) {
     return null;
   }
   const normalized = (role === 'employee' ? 'operations' : role) as AdminRole;
@@ -105,8 +107,12 @@ serve(async (req) => {
   const authHeader = req.headers.get('Authorization')?.trim() ?? '';
   if (!authHeader.toLowerCase().startsWith('bearer ')) return json({ error: 'Missing or invalid Authorization' }, 401);
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
-  const { data: userData, error: userError } = await admin.auth.getUser(authHeader.slice(7).trim());
+  const jwt = authHeader.slice(7).trim();
+  const { data: userData, error: userError } = await admin.auth.getUser(jwt);
   if (userError || !userData.user) return json({ error: 'Unauthorized' }, 401);
+  if (!adminMfaChallengeSatisfied({ enforcement: Deno.env.get('ADMIN_MFA_ENFORCEMENT'), aal: jwtAssuranceLevel(jwt) })) {
+    return json({ error: 'Multi-factor authentication is required.' }, 403);
+  }
   if (userData.user.app_metadata?.role !== 'admin') return json({ error: 'Forbidden: Traverion admin role required.' }, 403);
   const email = authUserVerifiedEmail(userData.user);
   if (!email) return json({ error: 'Forbidden: confirm your email before using the admin API.' }, 403);
@@ -241,7 +247,9 @@ serve(async (req) => {
 
   if (action === 'resolve') {
     const targetIds = ids.length ? ids : inquiryId ? [inquiryId] : [];
-    return updateIds({ status: 'resolved', awaiting_response: false, read_at: new Date().toISOString() }, targetIds);
+    const response = await updateIds({ status: 'resolved', awaiting_response: false, read_at: new Date().toISOString() }, targetIds);
+    if (response.ok) await recordAdminAudit(admin, email, 'resolve_inquiry', targetIds[0] ?? null, { count: targetIds.length });
+    return response;
   }
 
   if (action === 'reopen') {

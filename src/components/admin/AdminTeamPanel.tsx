@@ -49,7 +49,7 @@ export default function AdminTeamPanel() {
   const [selected, setSelected] = useState<TeamRow | null>(null);
   const [custom, setCustom] = useState<AdminPermission[]>([]);
   const [useCustom, setUseCustom] = useState(false);
-  const [pending, setPending] = useState<'suspend' | 'revoke' | 'restore' | null>(null);
+  const [pending, setPending] = useState<'suspend' | 'revoke' | 'restore' | 'activate' | null>(null);
 
   const load = useCallback(async () => {
     setLoading(true);
@@ -192,7 +192,9 @@ export default function AdminTeamPanel() {
             >
               Save permissions
             </button>
-            {selected.status === 'Suspended' || selected.status === 'Revoked' ? (
+            {selected.status === 'Invited' ? (
+              <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" onClick={() => setPending('activate')}>Activate access</button>
+            ) : selected.status === 'Suspended' || selected.status === 'Revoked' ? (
               <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" onClick={() => setPending('restore')}>Restore access</button>
             ) : (
               <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" onClick={() => setPending('suspend')}>Suspend access</button>
@@ -212,10 +214,10 @@ export default function AdminTeamPanel() {
       </section>
       <ConfirmDialog
         open={pending != null}
-        title={pending === 'restore' ? 'Restore this employee?' : pending === 'revoke' ? 'Revoke this employee?' : 'Suspend this employee?'}
+        title={pending === 'activate' ? 'Activate this employee?' : pending === 'restore' ? 'Restore this employee?' : pending === 'revoke' ? 'Revoke this employee?' : 'Suspend this employee?'}
         description="This changes Admin access only. The account record is kept."
         confirmLabel="Confirm"
-        destructive={pending !== 'restore'}
+        destructive={pending !== 'restore' && pending !== 'activate'}
         onCancel={() => setPending(null)}
         onConfirm={() => {
           if (!pending || !selected) return;

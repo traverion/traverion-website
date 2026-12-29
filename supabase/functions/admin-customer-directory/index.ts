@@ -5,6 +5,8 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
+import { recordAdminAudit } from '../_shared/admin-audit.ts';
+import { adminMfaChallengeSatisfied, jwtAssuranceLevel } from '../_shared/admin-mfa.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -66,8 +68,12 @@ serve(async (req) => {
   const authHeader = req.headers.get('Authorization')?.trim() ?? '';
   if (!authHeader.toLowerCase().startsWith('bearer ')) return json({ error: 'Missing or invalid Authorization' }, 401);
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
-  const { data: userData, error: userError } = await admin.auth.getUser(authHeader.slice(7).trim());
+  const jwt = authHeader.slice(7).trim();
+  const { data: userData, error: userError } = await admin.auth.getUser(jwt);
   if (userError || !userData.user) return json({ error: 'Unauthorized' }, 401);
+  if (!adminMfaChallengeSatisfied({ enforcement: Deno.env.get('ADMIN_MFA_ENFORCEMENT'), aal: jwtAssuranceLevel(jwt) })) {
+    return json({ error: 'Multi-factor authentication is required.' }, 403);
+  }
   if (userData.user.app_metadata?.role !== 'admin') return json({ error: 'Forbidden: Traverion admin role required.' }, 403);
   const email = authUserVerifiedEmail(userData.user);
   if (!email) return json({ error: 'Forbidden: confirm your email before using the admin API.' }, 403);
@@ -79,7 +85,7 @@ serve(async (req) => {
     const staff = await admin.from('admin_staff').select('email, role, status').eq('email', email).maybeSingle();
     const staffRole = String(staff.data?.role ?? '');
     const status = String(staff.data?.status ?? '');
-    if (!staff.data || status === 'suspended' || status === 'revoked' || staffRole === 'content') {
+    if (!staff.data || status !== 'active' || staffRole === 'content') {
       return json({ error: 'Forbidden: email not allowed for admin API.' }, 403);
     }
   }
@@ -103,6 +109,7 @@ serve(async (req) => {
     if (!customerId || note.length < 3) return json({ error: 'A note of at least 3 characters is required.' }, 400);
     const inserted = await admin.from('customer_admin_notes').insert({ customer_id: customerId, author_email: email, body: note });
     if (inserted.error) return json({ error: 'Could not save the note.' }, 500);
+    await recordAdminAudit(admin, email, 'customer_note', customerId, {});
     return json({ ok: true });
   }
 
@@ -116,6 +123,7 @@ serve(async (req) => {
       ban_duration: body.action === 'restrict' ? '876000h' : 'none',
     });
     if (updated.error) return json({ error: 'Could not update account access.' }, 500);
+    await recordAdminAudit(admin, email, body.action === 'restrict' ? 'restrict_customer' : 'restore_customer', customerId, {});
     return json({ ok: true });
   }
 

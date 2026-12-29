@@ -6,6 +6,7 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
+import { adminMfaChallengeSatisfied, jwtAssuranceLevel } from '../_shared/admin-mfa.ts';
 import {
   actionAllowed,
   defaultPermissions,
@@ -44,7 +45,7 @@ async function accessFor(admin: SupabaseClient, email: string, owner: string) {
     .maybeSingle();
   const role = String(staff.data?.role ?? '');
   const status = String(staff.data?.status ?? '');
-  if (!staff.data || (status !== 'active' && status !== 'invited') || !isStaffRole(role === 'employee' ? 'operations' : role)) {
+  if (!staff.data || status !== 'active' || !isStaffRole(role === 'employee' ? 'operations' : role)) {
     return null;
   }
   const normalized = (role === 'employee' ? 'operations' : role) as AdminRole;
@@ -87,8 +88,12 @@ serve(async (req) => {
   const authHeader = req.headers.get('Authorization')?.trim() ?? '';
   if (!authHeader.toLowerCase().startsWith('bearer ')) return json({ error: 'Missing or invalid Authorization' }, 401);
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
-  const { data: userData, error: userError } = await admin.auth.getUser(authHeader.slice(7).trim());
+  const jwt = authHeader.slice(7).trim();
+  const { data: userData, error: userError } = await admin.auth.getUser(jwt);
   if (userError || !userData.user) return json({ error: 'Unauthorized' }, 401);
+  if (!adminMfaChallengeSatisfied({ enforcement: Deno.env.get('ADMIN_MFA_ENFORCEMENT'), aal: jwtAssuranceLevel(jwt) })) {
+    return json({ error: 'Multi-factor authentication is required.' }, 403);
+  }
   if (userData.user.app_metadata?.role !== 'admin') return json({ error: 'Forbidden: Traverion admin role required.' }, 403);
   const email = authUserVerifiedEmail(userData.user);
   if (!email) return json({ error: 'Forbidden: confirm your email before using the admin API.' }, 403);
@@ -169,7 +174,7 @@ serve(async (req) => {
     return json({ role: access.role, items, audit: auditRows.data ?? [] });
   }
 
-  if (body.action === 'invite' || body.action === 'update_permissions' || body.action === 'suspend' || body.action === 'restore' || body.action === 'revoke') {
+  if (body.action === 'invite' || body.action === 'update_permissions' || body.action === 'suspend' || body.action === 'restore' || body.action === 'activate' || body.action === 'revoke') {
     if (access.role !== 'owner') return json({ error: 'Only the owner can manage employees.' }, 403);
     const target = String(body.targetEmail ?? body.inviteEmail ?? '').trim().toLowerCase();
     if (!target) return json({ error: 'An employee email is required.' }, 400);
@@ -217,7 +222,7 @@ serve(async (req) => {
       return json({ ok: true });
     }
 
-    const nextStatus = body.action === 'suspend' ? 'suspended' : body.action === 'restore' ? 'active' : 'revoked';
+    const nextStatus = body.action === 'suspend' ? 'suspended' : body.action === 'restore' || body.action === 'activate' ? 'active' : 'revoked';
     const updated = await admin.from('admin_staff').update({ status: nextStatus, updated_at: new Date().toISOString() }).eq('email', target);
     if (updated.error) return json({ error: 'Could not update access.' }, 500);
     const listed = await admin.auth.admin.listUsers({ page: 1, perPage: 200 });
@@ -225,7 +230,7 @@ serve(async (req) => {
     if (match && (body.action === 'suspend' || body.action === 'revoke')) {
       await admin.auth.admin.updateUserById(match.id, { ban_duration: '876000h' });
     }
-    if (match && body.action === 'restore') {
+    if (match && (body.action === 'restore' || body.action === 'activate')) {
       await admin.auth.admin.updateUserById(match.id, { ban_duration: 'none' });
     }
     await audit(admin, email, body.action, target, { status: nextStatus });

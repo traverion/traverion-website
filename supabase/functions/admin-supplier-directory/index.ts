@@ -5,6 +5,8 @@
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient, type SupabaseClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
+import { recordAdminAudit } from '../_shared/admin-audit.ts';
+import { adminMfaChallengeSatisfied, jwtAssuranceLevel } from '../_shared/admin-mfa.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -77,6 +79,9 @@ serve(async (req) => {
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   const { data: userData, error: userError } = await admin.auth.getUser(jwt);
   if (userError || !userData.user) return json({ error: 'Unauthorized' }, 401);
+  if (!adminMfaChallengeSatisfied({ enforcement: Deno.env.get('ADMIN_MFA_ENFORCEMENT'), aal: jwtAssuranceLevel(jwt) })) {
+    return json({ error: 'Multi-factor authentication is required.' }, 403);
+  }
   if (userData.user.app_metadata?.role !== 'admin') return json({ error: 'Forbidden: Traverion admin role required.' }, 403);
   const email = authUserVerifiedEmail(userData.user);
   if (!email) return json({ error: 'Forbidden: confirm your email before using the admin API.' }, 403);
@@ -92,7 +97,7 @@ serve(async (req) => {
     const staff = await admin.from('admin_staff').select('email, role, status').eq('email', email).maybeSingle();
     const staffRole = String(staff.data?.role ?? '');
     const status = String(staff.data?.status ?? '');
-    if (staff.error || !staff.data || status === 'suspended' || status === 'revoked' || (staffRole !== 'operations' && staffRole !== 'finance' && staffRole !== 'employee')) {
+    if (staff.error || !staff.data || status !== 'active' || (staffRole !== 'operations' && staffRole !== 'finance' && staffRole !== 'employee')) {
       return json({ error: 'Forbidden: email not allowed for admin API.' }, 403);
     }
   }
@@ -110,6 +115,7 @@ serve(async (req) => {
       body: note,
     });
     if (inserted.error) return json({ error: 'Could not save the note.' }, 500);
+    await recordAdminAudit(admin, email, 'supplier_note', supplierId, {});
     return json({ ok: true });
   }
 

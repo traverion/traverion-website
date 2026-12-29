@@ -13,6 +13,8 @@ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
 import { actionAllowed, defaultPermissions, effectivePermissions, isStaffRole, type AdminRole } from '../_shared/admin-permissions.ts';
+import { recordAdminAudit } from '../_shared/admin-audit.ts';
+import { adminMfaChallengeSatisfied, jwtAssuranceLevel } from '../_shared/admin-mfa.ts';
 import {
   assessLiveAccountsV2PilotEligibility,
   normalizePilotLegalName,
@@ -324,7 +326,7 @@ async function resolveAdminAccess(
     .maybeSingle();
   const roleValue = String(staff.data?.role ?? '') === 'employee' ? 'operations' : String(staff.data?.role ?? '');
   const status = String(staff.data?.status ?? '');
-  if (!staff.data || (status !== 'active' && status !== 'invited') || !isStaffRole(roleValue)) {
+  if (!staff.data || status !== 'active' || !isStaffRole(roleValue)) {
     return json({ error: 'Forbidden: email not allowed for admin API.' }, 403);
   }
   return {
@@ -352,6 +354,9 @@ async function assertAdmin(
   const admin = createClient(url, serviceKey, { auth: { persistSession: false } });
   const { data: userData, error } = await admin.auth.getUser(jwt);
   if (error || !userData.user) return json({ error: 'Unauthorized' }, 401);
+  if (!adminMfaChallengeSatisfied({ enforcement: Deno.env.get('ADMIN_MFA_ENFORCEMENT'), aal: jwtAssuranceLevel(jwt) })) {
+    return json({ error: 'Multi-factor authentication is required.' }, 403);
+  }
   if (!isAdminUser(userData.user)) {
     return json({ error: 'Forbidden: Traverion admin role required (see grant_traverion_admin.sql).' }, 403);
   }
@@ -1035,6 +1040,7 @@ serve(async (req) => {
     if (rpcError) return json({ error: rpcError.message }, 500);
     const result = rpcData as { ok: boolean; error?: string; id?: string } | null;
     if (!result?.ok) return json({ error: result?.error ?? 'Could not record payout' }, 400);
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'record_supplier_payout', payoutSupplierId, { status: payoutStatus });
     return json({ ok: true, id: result.id });
   }
 
@@ -1404,6 +1410,7 @@ serve(async (req) => {
         // Resolution already committed. Email retry uses the same idempotency keys.
       }
     }
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'support_case_resolve', caseId, { resolution: resolutionCode });
     return json(result);
   }
 
@@ -1720,6 +1727,7 @@ serve(async (req) => {
     if (error) return json({ error: error.message }, 500);
     const result = data as { ok?: boolean; error?: string; id?: string } | null;
     if (!result?.ok) return json({ error: result?.error ?? 'Could not set terms' }, 400);
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'commercial_terms_set', supplierId, { plan });
     return json({ ok: true, id: result.id });
   }
 
@@ -2043,6 +2051,7 @@ serve(async (req) => {
     if (error) return json({ error: error.message }, 500);
     const result = data as { ok?: boolean; error?: string } | null;
     if (!result?.ok) return json({ error: result?.error ?? 'Could not set hold' }, 400);
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'financial_hold_set', bookingId, { reason });
     return json(result);
   }
 
@@ -2084,6 +2093,7 @@ serve(async (req) => {
     if (error) return json({ error: error.message }, 500);
     const result = data as { ok?: boolean; error?: string } | null;
     if (!result?.ok) return json({ error: result?.error ?? 'Could not prepare refund' }, 400);
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'prepare_refund_instruction', bookingId, { kind });
     return json(result);
   }
 
@@ -2219,6 +2229,7 @@ serve(async (req) => {
         : { p_supplier_id: supplierId, p_reason: reason, p_actor: adminUserId };
     const { data, error } = await admin.rpc(rpc, args);
     if (error) return json({ error: error.message }, 400);
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, String(body.action), supplierId, {});
     return json({ ok: true, result: data });
   }
 
@@ -2934,6 +2945,7 @@ serve(async (req) => {
       hrefPath: '/partner',
     });
 
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'approve_business', supplierId, {});
     return json({
       ok: true,
       business_approved: true,
