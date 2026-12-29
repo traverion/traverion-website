@@ -9,6 +9,7 @@ import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
 import { isAuthorizedServiceRoleRequest } from '../_shared/notify-customer-booking-auth.ts';
 import { reconcileStripeToTraverion, type StripeReconcileCode } from '../_shared/stripe-traverion-reconcile.ts';
 import { recordStripeProcessingFee } from '../_shared/stripe-processing-fee.ts';
+import { captureMissingStripeProcessingFees, captureStripeProcessingFee } from '../_shared/capture-stripe-processing-fee.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -61,8 +62,18 @@ serve(async (req) => {
     if (!allowed || allowed !== email) return json({ error: 'Forbidden: email not allowed for admin API.' }, 403);
   }
 
-  const body = (await req.json().catch(() => ({}))) as { bookingId?: string };
+  const body = (await req.json().catch(() => ({}))) as { bookingId?: string; action?: string };
   const bookingId = String(body.bookingId ?? '').trim();
+  if (body.action === 'sync_processing_fees') {
+    const stripeKey = (Deno.env.get('STRIPE_SECRET_KEY') ?? '').trim();
+    const synced = await captureMissingStripeProcessingFees(admin, stripeKey);
+    return json({ ok: true, ...synced, note: 'Fee sync records Stripe balance-transaction costs only. It does not move money.' });
+  }
+  if (body.action === 'capture_processing_fee' && bookingId) {
+    const stripeKey = (Deno.env.get('STRIPE_SECRET_KEY') ?? '').trim();
+    const captured = await captureStripeProcessingFee(admin, bookingId, stripeKey);
+    return json(captured);
+  }
   let comparison: Record<string, unknown> | null = null;
   if (bookingId) {
     comparison = await compareBookingToStripe(admin, bookingId);
@@ -117,7 +128,8 @@ serve(async (req) => {
     installed: true,
     findings: data ?? [],
     comparison,
-    processingFees: fees.error ? [] : (fees.data ?? []),
+    processingFees: fees.error ? null : (fees.data ?? []),
+    processingFeesUnavailable: Boolean(fees.error),
     note: 'An unresolved discrepancy blocks that booking from settlement. This view does not move money. Stripe fees are recorded separately and are not deducted from supplier earnings.',
   });
 });

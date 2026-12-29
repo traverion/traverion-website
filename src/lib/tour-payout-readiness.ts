@@ -34,6 +34,8 @@ export type TourPayoutBlockReason =
   | 'zero_or_negative_amount'
   | 'duplicate_earning'
   | 'unknown_earning_status'
+  | 'stripe_discrepancy'
+  | 'missing_policy_inferred_completion_disabled'
   | TourPaymentLedgerReconcileFlag;
 
 export type TourPayoutBalanceBucket =
@@ -258,6 +260,8 @@ export function classifyTourPayoutReadiness(
         'failed_or_pending_has_earnings',
         'duplicate_payment_intent',
         'duplicate_checkout_session',
+        'stripe_discrepancy',
+        'missing_policy_inferred_completion_disabled',
       ].includes(r)
     )
   ) {
@@ -335,4 +339,53 @@ export function aggregateTourPayoutBalances(
     heldDisputedMinor,
     alreadyPaidMinor,
   };
+}
+
+const TOUR_PAYOUT_REASON_LABELS: Record<string, string> = {
+  not_tour: 'This booking is not a tour.',
+  invalid_supplier: 'The supplier account could not be confirmed.',
+  missing_earning: 'The supplier earning record is missing.',
+  missing_snapshot: 'The commercial snapshot is missing.',
+  unreconciled: 'The payment, commission, and supplier earning do not match.',
+  payment_not_confirmed: 'The customer payment is not confirmed.',
+  payment_refunded: 'The customer payment was refunded.',
+  payment_unknown: 'The payment status is unknown.',
+  booking_cancelled: 'The booking was cancelled.',
+  booking_status_unknown: 'The booking status is unknown.',
+  service_not_completed: 'The supplier has not confirmed that the tour was completed.',
+  hold_period_active: 'The payout hold period is still open.',
+  tour_fulfillment_not_attested: 'The supplier has not marked the tour as completed.',
+  no_show: 'The booking is marked as a no-show and stays on hold.',
+  fulfillment_disputed: 'The tour completion is disputed and stays on hold.',
+  blocked_by_policy: 'A payout hold is active on this booking.',
+  disputed: 'The payment is disputed and stays on hold.',
+  already_paid: 'This earning has already been paid.',
+  already_included: 'This earning is already in a payout.',
+  reversed: 'This earning was reversed.',
+  zero_or_negative_amount: 'The supplier amount is zero or negative.',
+  duplicate_earning: 'More than one earning exists for this booking.',
+  unknown_earning_status: 'The earning status is unknown.',
+  stripe_discrepancy: 'An unresolved Stripe payment finding is open.',
+  missing_policy_inferred_completion_disabled: 'Scheduled end time alone does not make this tour payable.',
+  amount_mismatch: 'The amount paid does not match the commercial snapshot.',
+  split_mismatch: 'Commission and supplier amounts do not add up to the booking total.',
+  earning_net_mismatch: 'The supplier earning does not match the commercial snapshot.',
+  refunded_still_payable: 'A refunded booking still has a payable earning.',
+  paid_but_reversed: 'A paid booking has a reversed earning.',
+  failed_or_pending_has_earnings: 'An unpaid booking still has a supplier earning.',
+  duplicate_payment_intent: 'The same payment is attached to more than one booking.',
+  duplicate_checkout_session: 'The same checkout is attached to more than one booking.',
+};
+
+export function tourPayoutReasonLabel(code: string): string {
+  return TOUR_PAYOUT_REASON_LABELS[code] || 'This earning cannot move to payout yet.';
+}
+
+export function tourPayoutBucketLabel(bucket: string | null | undefined): string {
+  if (bucket === 'eligible') return 'Available';
+  if (bucket === 'pending_not_eligible') return 'Pending';
+  if (bucket === 'held' || bucket === 'ineligible') return 'On hold';
+  if (bucket === 'already_paid') return 'Paid';
+  if (bucket === 'reversed') return 'Reversed';
+  return 'Unavailable';
 }

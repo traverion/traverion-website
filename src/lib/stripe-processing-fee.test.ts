@@ -82,6 +82,23 @@ describe('Stripe processing fee currency attribution', () => {
     ).toEqual({ eur: 673, usd: 30 });
   });
 
+  it('records the live €0.50 booking fee from the balance transaction without changing supplier earnings', () => {
+    const row = recordStripeProcessingFee({
+      chargeCurrency: 'eur',
+      chargeAmountMinor: 50,
+      commissionMinor: 7,
+      feeMinor: 26,
+      feeCurrency: 'eur',
+      settlementAmountMinor: 50,
+      settlementNetMinor: 24,
+      feeDetails: [{ amount: 26, currency: 'eur', description: 'Stripe processing fees', type: 'stripe_fee' }],
+    });
+    expect(row.stripeFeeMinor).toBe(26);
+    expect(row.commissionMinor).toBe(7);
+    expect(row.platformRevenueAfterFeeMinor).toBe(-19);
+    expect(row.settlementNetMinor).toBe(24);
+  });
+
   it('refuses to convert a fee without a recorded exchange rate', () => {
     expect(
       convertFeeMinor({

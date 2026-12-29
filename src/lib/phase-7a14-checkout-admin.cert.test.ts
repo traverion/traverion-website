@@ -32,8 +32,10 @@ describe('Phase 7A.14 admin checkout access control', () => {
     expect(panel).toContain('OPEN PUBLIC CHECKOUT');
     expect(panel).toContain('Traveler email allowlist');
     expect(panel).toContain('Current checkout status');
-    expect(commercial.indexOf('AdminCheckoutAccessPanel')).toBeLessThan(
-      commercial.indexOf('Commercial terms & payouts')
+    expect(commercial).toContain("['owner', 'Owner settings']");
+    expect(commercial.indexOf("tab === 'owner'")).toBeGreaterThan(-1);
+    expect(commercial.indexOf('<AdminCheckoutAccessPanel')).toBeGreaterThan(
+      commercial.indexOf("tab === 'owner'")
     );
   });
 });

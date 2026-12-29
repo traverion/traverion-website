@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from 'react';
-import { Loader2, Lock, RefreshCw } from 'lucide-react';
+import { Loader2 } from 'lucide-react';
 import { invokeAdminEdgeFunction } from '../../lib/adminEdgeFunction';
 import { isSupabaseConfigured } from '../../lib/supabase';
 import NoticeCallout from '../NoticeCallout';
@@ -128,133 +128,56 @@ export default function AdminCheckoutAccessPanel() {
   const mode = payload?.mode ?? 'closed';
 
   return (
-    <div className="tv-card p-4 sm:p-5 space-y-4">
-      <div className="flex items-start gap-3">
-        <div className="w-9 h-9 rounded-lg bg-finland/10 flex items-center justify-center shrink-0">
-          <Lock className="w-4 h-4 text-finland" aria-hidden />
-        </div>
-        <div className="flex-1 min-w-0">
-          <h2 className="font-display text-lg text-ink tracking-tight">Traveler checkout</h2>
-          <p className="text-sm text-ink-muted mt-1 leading-relaxed">
-            Closed blocks every payment. Restricted allows only authorized travelers. Public opens
-            checkout to signed-in travelers. Product publication stays independent of this control.
-          </p>
-        </div>
-        <button
-          type="button"
-          onClick={() => void load()}
-          disabled={loading || !isSupabaseConfigured()}
-          className="tv-btn-secondary text-sm inline-flex items-center gap-2 disabled:opacity-50"
-        >
-          {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <RefreshCw className="w-4 h-4" aria-hidden />}
-          Refresh
+    <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold text-[#18181b]">Traveler checkout</h2>
+        <button type="button" onClick={() => void load()} disabled={loading} className="text-[13px] font-medium text-[#073b83]">
+          {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Refresh'}
         </button>
       </div>
-
-      {error ? <NoticeCallout tone="danger" title="Checkout access">{error}</NoticeCallout> : null}
-      {notice ? <NoticeCallout tone="info" title="Checkout access">{notice}</NoticeCallout> : null}
-
-      <div>
-        <p className="text-[11px] font-semibold uppercase tracking-[0.12em] text-ink-faint">
-          Current checkout status
-        </p>
-        <p className="mt-1 text-sm text-ink">
-          <span className="font-medium">{payload ? modeLabel(mode) : loading ? 'Loading…' : 'Unavailable'}</span>
-        </p>
-        <div className="mt-3 flex flex-wrap gap-2" role="list" aria-label="Checkout statuses">
-          {(['closed', 'restricted', 'public'] as CheckoutMode[]).map((next) => (
-            <span
-              key={next}
-              role="listitem"
-              className={`rounded-full border px-3 py-1 text-xs font-semibold ${
-                payload && mode === next
-                  ? 'border-finland bg-[#f0f4fa] text-finland'
-                  : 'border-black/10 bg-white text-ink-muted'
-              }`}
-            >
-              {modeLabel(next)}
-            </span>
-          ))}
-        </div>
-      </div>
-
-      <div className="flex flex-wrap gap-2">
+      {error ? <div className="mt-2"><NoticeCallout tone="danger" title="Checkout access">{error}</NoticeCallout></div> : null}
+      {notice ? <div className="mt-2"><NoticeCallout tone="info" title="Checkout access">{notice}</NoticeCallout></div> : null}
+      <p className="mt-2 text-[13px] text-[#52525b]">
+        Current checkout status: <span className="font-medium text-[#18181b]">{payload ? modeLabel(mode) : loading ? 'Loading…' : 'Unavailable'}</span>
+      </p>
+      <div className="mt-2 flex flex-wrap gap-1.5">
         {(['closed', 'restricted', 'public'] as CheckoutMode[]).map((next) => (
           <button
             key={next}
             type="button"
             onClick={() => void setMode(next)}
             disabled={busy || loading || mode === next}
-            className="tv-btn-secondary text-sm disabled:opacity-50"
+            className={`h-8 rounded-md px-2.5 text-[13px] ${mode === next ? 'bg-[#f0f4fa] font-medium text-[#073b83]' : 'text-[#52525b]'} disabled:opacity-50`}
           >
-            Set {modeLabel(next)}
+            {modeLabel(next)}
           </button>
         ))}
       </div>
-
-      <label className="block max-w-md">
-        <span className="text-xs font-medium text-ink-muted">
-          Type CONFIRM for Closed or Restricted. Type OPEN PUBLIC CHECKOUT for Public.
-        </span>
-        <input
-          type="text"
-          value={confirmText}
-          onChange={(e) => setConfirmText(e.target.value)}
-          className="tv-input mt-1 w-full text-sm"
-          autoComplete="off"
-        />
+      <label className="mt-2 block max-w-md">
+        <span className="text-[12px] text-[#71717a]">Type CONFIRM for Closed or Restricted. Type OPEN PUBLIC CHECKOUT for Public.</span>
+        <input className="tv-input mt-1 w-full text-sm" value={confirmText} onChange={(e) => setConfirmText(e.target.value)} autoComplete="off" />
       </label>
-
-      <div className="border-t border-black/5 pt-4 space-y-3">
-        <h3 className="text-sm font-medium text-ink">Traveler email allowlist</h3>
-        <div className="flex flex-wrap gap-2 items-end">
-          <label className="block min-w-[14rem] flex-1">
-            <span className="text-xs font-medium text-ink-muted">Traveler email</span>
-            <input
-              type="email"
-              value={allowEmail}
-              onChange={(e) => setAllowEmail(e.target.value)}
-              className="tv-input mt-1 w-full text-sm"
-            />
-          </label>
-          <label className="block min-w-[12rem] flex-1">
-            <span className="text-xs font-medium text-ink-muted">Note</span>
-            <input
-              type="text"
-              value={allowNote}
-              onChange={(e) => setAllowNote(e.target.value)}
-              className="tv-input mt-1 w-full text-sm"
-            />
-          </label>
-          <button
-            type="button"
-            onClick={() => void addAllowlist()}
-            disabled={busy}
-            className="tv-btn-secondary text-sm disabled:opacity-50"
-          >
-            Add traveler
-          </button>
-        </div>
-        {payload?.allowlist.length ? (
-          <ul className="space-y-2">
-            {payload.allowlist.map((row) => (
-              <li key={row.user_id} className="flex flex-wrap items-center justify-between gap-2 text-sm">
-                <span className="font-mono text-ink">{row.email || row.user_id}</span>
-                <button
-                  type="button"
-                  onClick={() => void removeAllowlist(row.user_id)}
-                  disabled={busy}
-                  className="tv-btn-secondary text-sm disabled:opacity-50"
-                >
-                  Remove
-                </button>
+      {mode === 'restricted' ? (
+        <div className="mt-3 border-t border-[#f4f4f5] pt-3">
+          <h3 className="text-[13px] font-medium">Traveler email allowlist</h3>
+          <div className="mt-2 flex flex-wrap gap-2">
+            <input className="tv-input min-w-[12rem] flex-1 text-sm" type="email" placeholder="Traveler email" value={allowEmail} onChange={(e) => setAllowEmail(e.target.value)} />
+            <input className="tv-input min-w-[10rem] flex-1 text-sm" placeholder="Note" value={allowNote} onChange={(e) => setAllowNote(e.target.value)} />
+            <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={busy} onClick={() => void addAllowlist()}>Add traveler</button>
+          </div>
+          <ul className="mt-2 space-y-1">
+            {(payload?.allowlist ?? []).map((row) => (
+              <li key={row.user_id} className="flex items-center justify-between gap-2 text-[13px]">
+                <span>{row.email || 'Authorized traveler'}</span>
+                <button type="button" className="text-[#073b83]" disabled={busy} onClick={() => void removeAllowlist(row.user_id)}>Remove</button>
               </li>
             ))}
+            {payload && payload.allowlist.length === 0 ? <li className="text-[13px] text-[#71717a]">No authorized travelers yet.</li> : null}
           </ul>
-        ) : (
-          <p className="text-sm text-ink-muted">No authorized travelers yet.</p>
-        )}
-      </div>
-    </div>
+        </div>
+      ) : (
+        <p className="sr-only">Traveler email allowlist</p>
+      )}
+    </section>
   );
 }

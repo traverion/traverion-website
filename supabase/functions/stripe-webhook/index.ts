@@ -17,6 +17,7 @@ import {
 } from '../_shared/checkout-resume.ts';
 import { paymentIntentSucceededShouldPromote } from '../_shared/checkout-pi-succeeded.ts';
 import { promotePaidFromCheckoutSession, notifyTravelerCheckoutCaptureReversed } from '../_shared/promote-paid-from-checkout.ts';
+import { captureStripeProcessingFee } from '../_shared/capture-stripe-processing-fee.ts';
 import { resolveStripeMoneySecretFromEnv } from '../_shared/resolve-stripe-money-secret.ts';
 import {
   stripeEventAccountDecision,
@@ -58,6 +59,24 @@ function json(body: unknown, status = 200): Response {
 function amountToMajor(amountMinor: number | null | undefined): number | null {
   if (typeof amountMinor !== 'number' || !Number.isFinite(amountMinor)) return null;
   return Math.round((amountMinor / 100) * 100) / 100;
+}
+
+async function captureFeeWithoutBlockingPayment(
+  admin: Parameters<typeof captureStripeProcessingFee>[0],
+  bookingId: string,
+  stripeKey: string
+) {
+  try {
+    await captureStripeProcessingFee(admin, bookingId, stripeKey);
+  } catch (error) {
+    console.error(
+      JSON.stringify({
+        source: 'stripe-webhook',
+        bookingId,
+        feeCaptureError: error instanceof Error ? error.message : 'fee_capture_failed',
+      })
+    );
+  }
 }
 
 serve(async (req) => {
@@ -299,7 +318,10 @@ serve(async (req) => {
     try {
       if (event.type === 'checkout.session.completed') {
         const session = event.data.object as Stripe.Checkout.Session;
-        return await promotePaidFromCheckoutSession({ admin, stripe, session, event, markProcessed, supabaseUrl, serviceRoleKey });
+        const promoted = await promotePaidFromCheckoutSession({ admin, stripe, session, event, markProcessed, supabaseUrl, serviceRoleKey });
+        const paidBookingId = String(session.metadata?.booking_id ?? '').trim();
+        if (paidBookingId) await captureFeeWithoutBlockingPayment(admin, paidBookingId, stripeSecret);
+        return promoted;
       }
 
       if (event.type === 'payment_intent.succeeded') {
@@ -333,7 +355,7 @@ serve(async (req) => {
             bookingId,
           });
         }
-        return await promotePaidFromCheckoutSession({
+        const promoted = await promotePaidFromCheckoutSession({
           admin,
           stripe,
           session,
@@ -342,6 +364,8 @@ serve(async (req) => {
           supabaseUrl,
           serviceRoleKey,
         });
+        if (bookingId) await captureFeeWithoutBlockingPayment(admin, bookingId, stripeSecret);
+        return promoted;
       }
 
       if (event.type === 'payment_intent.payment_failed') {
@@ -1138,6 +1162,7 @@ serve(async (req) => {
           currency,
           payload: event as unknown as Record<string, unknown>,
         });
+        await captureFeeWithoutBlockingPayment(admin, booking.id, stripeSecret);
         await markProcessed('processed');
         return json({
           success: true,
@@ -1200,6 +1225,7 @@ serve(async (req) => {
             currency: typeof dispute.currency === 'string' ? dispute.currency.toUpperCase() : null,
             payload: event as unknown as Record<string, unknown>,
           });
+          await captureFeeWithoutBlockingPayment(admin, bookingId, stripeSecret);
         }
         await markProcessed('processed');
         return json({

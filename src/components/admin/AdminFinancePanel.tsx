@@ -1,31 +1,42 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Loader2, RefreshCw, Wallet, Banknote } from 'lucide-react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { Download, Loader2, RefreshCw, Search } from 'lucide-react';
 import { invokeAdminEdgeFunction } from '../../lib/adminEdgeFunction';
 import { isSupabaseConfigured } from '../../lib/supabase';
-import { formatMoney, SUPPORTED_CURRENCIES } from '../../lib/money';
+import { SUPPORTED_CURRENCIES, formatMoney } from '../../lib/money';
+import { csvSafeCell } from '../../lib/csv-export';
+import { loadAdminFinanceSources } from '../../data/admin-finance-dashboard';
+import {
+  buildFinanceDashboard,
+  financeDateRange,
+  formatFinanceMinor,
+  type FinanceDatePreset,
+  type FinanceDashboardModel,
+  type FinanceTransaction,
+} from '../../lib/admin-finance-dashboard';
 import AdminStripeTestNotice from './AdminStripeTestNotice';
-import { REFUND_DUE_MANUAL_COPY } from '../../lib/payment-states';
+import AdminStripeDiscrepancySection from './AdminStripeDiscrepancySection';
 import NoticeCallout from '../NoticeCallout';
-import EmptyState from '../EmptyState';
-
-type CurrencyBucket = {
-  collected: number;
-  collectedCount: number;
-  refundDue: number;
-  refundDueCount: number;
-  ledgerAdjustments: number;
-  paidOut: number;
-  pendingPayout: number;
-  availableBalance: number;
-};
-
-type FinanceSummaryPayload = {
-  byCurrency: Record<string, CurrencyBucket>;
-  truncated: boolean;
-  missingAmountPaidCount?: number;
-};
 
 type RecordPayoutPayload = { ok: true; id: string };
+type MetricKey =
+  | 'all'
+  | 'customer_payment'
+  | 'refund'
+  | 'supplier_entitlement'
+  | 'commission'
+  | 'cancellation_fee'
+  | 'processing_fee'
+  | 'payout'
+  | 'supplier_debt';
+
+const PRESETS: Array<[FinanceDatePreset, string]> = [
+  ['today', 'Today'],
+  ['last_7', 'Last 7 days'],
+  ['last_30', 'Last 30 days'],
+  ['this_month', 'This month'],
+  ['this_year', 'This year'],
+  ['custom', 'Custom'],
+];
 
 const emptyPayoutForm = {
   supplierId: '',
@@ -37,16 +48,7 @@ const emptyPayoutForm = {
   note: '',
 };
 
-/**
- * Phase 587/588: this form is the only place in the app that can ever move
- * "Paid out to suppliers" / "Pending payout" below (or above) zero — see
- * migration 094_admin_record_supplier_payout.sql. Payouts stay manual by
- * design (Traverion does not compute or send them); this only records that
- * one already happened or was initiated outside the system, matching the
- * "Payouts are manual, so this page never invents a transfer" copy above.
- */
 function RecordPayoutForm({ onRecorded }: { onRecorded: () => void }) {
-  const [open, setOpen] = useState(false);
   const [form, setForm] = useState(emptyPayoutForm);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState<string | null>(null);
@@ -55,26 +57,12 @@ function RecordPayoutForm({ onRecorded }: { onRecorded: () => void }) {
   const submit = useCallback(async () => {
     setFormError(null);
     setSuccess(null);
-
     const supplierId = form.supplierId.trim();
     const amount = Number(form.amount);
-    if (!supplierId) {
-      setFormError('Supplier user ID is required.');
-      return;
-    }
-    if (!Number.isFinite(amount) || amount <= 0) {
-      setFormError('Amount must be a positive number.');
-      return;
-    }
-    if (!form.periodStart || !form.periodEnd) {
-      setFormError('Period start and end are required.');
-      return;
-    }
-    if (form.periodEnd < form.periodStart) {
-      setFormError('Period end cannot be before period start.');
-      return;
-    }
-
+    if (!supplierId) return setFormError('Supplier user ID is required.');
+    if (!Number.isFinite(amount) || amount <= 0) return setFormError('Amount must be a positive number.');
+    if (!form.periodStart || !form.periodEnd) return setFormError('Period start and end are required.');
+    if (form.periodEnd < form.periodStart) return setFormError('Period end cannot be before period start.');
     setSubmitting(true);
     try {
       await invokeAdminEdgeFunction<RecordPayoutPayload>({
@@ -87,9 +75,7 @@ function RecordPayoutForm({ onRecorded }: { onRecorded: () => void }) {
         payoutStatus: form.status,
         payoutNote: form.note.trim() || null,
       });
-      setSuccess(
-        `Recorded: ${formatMoney(amount, form.currency)} (${form.status}) for supplier ${supplierId.slice(0, 8)}…`
-      );
+      setSuccess(`Recorded ${formatMoney(amount, form.currency)} as ${form.status}.`);
       setForm(emptyPayoutForm);
       onRecorded();
     } catch (e) {
@@ -99,321 +85,346 @@ function RecordPayoutForm({ onRecorded }: { onRecorded: () => void }) {
     }
   }, [form, onRecorded]);
 
-  if (!open) {
-    return (
-      <button
-        type="button"
-        onClick={() => setOpen(true)}
-        className="tv-btn-secondary text-sm inline-flex items-center gap-2"
-      >
-        <Banknote className="w-4 h-4" aria-hidden />
-        Record a payout
-      </button>
-    );
-  }
-
   return (
-    <div className="tv-card p-4 sm:p-5">
-      <div className="flex items-start gap-3 mb-3">
-        <div className="w-9 h-9 rounded-lg bg-finland/10 flex items-center justify-center shrink-0">
-          <Banknote className="w-4 h-4 text-finland" aria-hidden />
-        </div>
-        <div className="flex-1 min-w-0">
-          <h3 className="font-display text-base text-ink tracking-tight">Record a payout</h3>
-          <p className="text-sm text-ink-muted mt-1 leading-relaxed">
-            Use this after you actually send a supplier money outside Traverion (bank transfer, etc.). This does not
-            move any money itself — it only records that a real payout happened (or was initiated), so "Paid out to
-            suppliers" and a supplier's own Money page reflect it. There is no undo yet; double-check before
-            submitting.
-          </p>
-        </div>
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-        <label className="block">
-          <span className="text-xs font-medium text-ink-muted">Supplier user ID</span>
-          <input
-            type="text"
-            value={form.supplierId}
-            onChange={(e) => setForm((f) => ({ ...f, supplierId: e.target.value }))}
-            placeholder="uuid from the supplier's detail page"
-            className="tv-input mt-1 w-full text-sm"
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs font-medium text-ink-muted">Status</span>
-          <select
-            value={form.status}
-            onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as 'paid' | 'pending' }))}
-            className="tv-input mt-1 w-full text-sm"
-          >
-            <option value="paid">Paid — the transfer already landed</option>
-            <option value="pending">Pending — initiated, not yet confirmed</option>
-          </select>
-        </label>
-        <label className="block">
-          <span className="text-xs font-medium text-ink-muted">Amount</span>
-          <input
-            type="number"
-            min="0"
-            step="0.01"
-            value={form.amount}
-            onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))}
-            className="tv-input mt-1 w-full text-sm"
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs font-medium text-ink-muted">Currency</span>
-          <select
-            value={form.currency}
-            onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}
-            className="tv-input mt-1 w-full text-sm"
-          >
-            {SUPPORTED_CURRENCIES.map((c) => (
-              <option key={c} value={c}>
-                {c}
-              </option>
-            ))}
-          </select>
-        </label>
-        <label className="block">
-          <span className="text-xs font-medium text-ink-muted">Period start</span>
-          <input
-            type="date"
-            value={form.periodStart}
-            onChange={(e) => setForm((f) => ({ ...f, periodStart: e.target.value }))}
-            className="tv-input mt-1 w-full text-sm"
-          />
-        </label>
-        <label className="block">
-          <span className="text-xs font-medium text-ink-muted">Period end</span>
-          <input
-            type="date"
-            value={form.periodEnd}
-            onChange={(e) => setForm((f) => ({ ...f, periodEnd: e.target.value }))}
-            className="tv-input mt-1 w-full text-sm"
-          />
-        </label>
-        <label className="block sm:col-span-2">
-          <span className="text-xs font-medium text-ink-muted">Note (optional — e.g. a bank transfer reference)</span>
-          <input
-            type="text"
-            value={form.note}
-            onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))}
-            className="tv-input mt-1 w-full text-sm"
-          />
-        </label>
-      </div>
-
-      {formError ? (
-        <div className="mt-3">
-          <NoticeCallout title="Could not record payout" tone="danger">
-            {formError}
-          </NoticeCallout>
-        </div>
-      ) : null}
-      {success ? (
-        <div className="mt-3">
-          <NoticeCallout title="Payout recorded" tone="success">
-            {success}
-          </NoticeCallout>
-        </div>
-      ) : null}
-
-      <div className="mt-4 flex items-center gap-2">
-        <button
-          type="button"
-          onClick={() => void submit()}
-          disabled={submitting}
-          className="tv-btn-primary text-sm inline-flex items-center gap-2 disabled:opacity-50"
-        >
-          {submitting ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : null}
-          Record payout
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            setOpen(false);
-            setForm(emptyPayoutForm);
-            setFormError(null);
-          }}
-          disabled={submitting}
-          className="tv-btn-secondary text-sm"
-        >
-          Close
-        </button>
-      </div>
+    <div className="mt-3 grid gap-2 sm:grid-cols-2">
+      <input className="tv-input text-sm" placeholder="Supplier user ID" value={form.supplierId} onChange={(e) => setForm((f) => ({ ...f, supplierId: e.target.value }))} />
+      <select className="tv-input text-sm" value={form.status} onChange={(e) => setForm((f) => ({ ...f, status: e.target.value as 'paid' | 'pending' }))}>
+        <option value="paid">Paid</option>
+        <option value="pending">Pending</option>
+      </select>
+      <input className="tv-input text-sm" type="number" min="0" step="0.01" placeholder="Amount" value={form.amount} onChange={(e) => setForm((f) => ({ ...f, amount: e.target.value }))} />
+      <select className="tv-input text-sm" value={form.currency} onChange={(e) => setForm((f) => ({ ...f, currency: e.target.value }))}>
+        {SUPPORTED_CURRENCIES.map((code) => <option key={code} value={code}>{code}</option>)}
+      </select>
+      <input className="tv-input text-sm" type="date" aria-label="Period start" value={form.periodStart} onChange={(e) => setForm((f) => ({ ...f, periodStart: e.target.value }))} />
+      <input className="tv-input text-sm" type="date" aria-label="Period end" value={form.periodEnd} onChange={(e) => setForm((f) => ({ ...f, periodEnd: e.target.value }))} />
+      <input className="tv-input text-sm sm:col-span-2" placeholder="Note" value={form.note} onChange={(e) => setForm((f) => ({ ...f, note: e.target.value }))} />
+      {formError ? <p className="text-[13px] text-red-800 sm:col-span-2">{formError}</p> : null}
+      {success ? <p className="text-[13px] text-emerald-800 sm:col-span-2">{success}</p> : null}
+      <button type="button" className="tv-btn-primary h-9 px-3 text-[13px] sm:col-span-2" disabled={submitting} onClick={() => void submit()}>
+        {submitting ? 'Recording…' : 'Record a payout'}
+      </button>
     </div>
   );
 }
 
+function Metric({
+  label,
+  value,
+  active,
+  onClick,
+}: {
+  label: string;
+  value: string;
+  active: boolean;
+  onClick: () => void;
+}) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      className={`rounded-lg border px-3 py-2.5 text-left ${active ? 'border-[#073b83] bg-[#f0f4fa]' : 'border-[#e5e7eb] bg-white hover:bg-[#fafafa]'}`}
+    >
+      <span className="block text-[12px] text-[#71717a]">{label}</span>
+      <span className="mt-1 block text-lg font-semibold tabular-nums tracking-tight text-[#18181b]">{value}</span>
+    </button>
+  );
+}
+
+function downloadCsv(rows: FinanceTransaction[]) {
+  const header = ['date', 'type', 'reference', 'supplier', 'currency', 'amount'];
+  const lines = rows.map((row) =>
+    [
+      row.at ?? '',
+      row.label,
+      row.reference,
+      row.supplierName,
+      row.currency,
+      (row.minor / 100).toFixed(2),
+    ].map(csvSafeCell).join(',')
+  );
+  const blob = new Blob([[header.join(','), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement('a');
+  link.href = url;
+  link.download = 'traverion-finance.csv';
+  link.click();
+  URL.revokeObjectURL(url);
+}
+
 export default function AdminFinancePanel() {
-  const [data, setData] = useState<FinanceSummaryPayload | null>(null);
+  const [preset, setPreset] = useState<FinanceDatePreset>('this_year');
+  const [customFrom, setCustomFrom] = useState('');
+  const [customTo, setCustomTo] = useState('');
+  const [model, setModel] = useState<FinanceDashboardModel | null>(null);
+  const [currency, setCurrency] = useState('EUR');
+  const [metric, setMetric] = useState<MetricKey>('all');
+  const [supplierQuery, setSupplierQuery] = useState('');
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [advanced, setAdvanced] = useState(false);
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured()) return;
     setLoading(true);
     setError(null);
     try {
-      const payload = await invokeAdminEdgeFunction<FinanceSummaryPayload>({ action: 'finance_summary' });
-      setData(payload);
+      const sources = await loadAdminFinanceSources();
+      const next = buildFinanceDashboard({
+        range: financeDateRange(preset, new Date(), customFrom, customTo),
+        ...sources,
+      });
+      setModel(next);
+      setCurrency((current) => (next.currencies.includes(current) ? current : next.currencies[0] || 'EUR'));
     } catch (e) {
-      setError(e instanceof Error ? e.message : 'Could not load finance summary');
-      setData(null);
+      setError(e instanceof Error ? e.message : 'Could not load finance');
+      setModel(null);
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [preset, customFrom, customTo]);
 
   useEffect(() => {
-    if (isSupabaseConfigured()) void load();
+    void load();
   }, [load]);
 
-  const currencies = data ? Object.keys(data.byCurrency).sort((a, b) => (a === 'EUR' ? -1 : a.localeCompare(b))) : [];
+  const overview = model?.overviewByCurrency[currency];
+  const transactions = useMemo(() => {
+    const rows = (model?.transactions ?? []).filter((row) => row.currency === currency);
+    return metric === 'all' ? rows : rows.filter((row) => row.kind === metric);
+  }, [model, currency, metric]);
+  const suppliers = useMemo(() => {
+    const q = supplierQuery.trim().toLowerCase();
+    return (model?.suppliers ?? []).filter((row) => row.currency === currency && (!q || row.supplierName.toLowerCase().includes(q)));
+  }, [model, currency, supplierQuery]);
+  const chart = (model?.chart ?? []).filter((point) => point.currency === currency);
+  const maxChart = Math.max(...chart.map((point) => point.paymentsMinor), 1);
 
   return (
-    <div className="space-y-4">
-      <div className="tv-card p-4 sm:p-5">
-        <div className="flex items-start gap-3 mb-3">
-          <div className="w-9 h-9 rounded-lg bg-finland/10 flex items-center justify-center shrink-0">
-            <Wallet className="w-4 h-4 text-finland" aria-hidden />
-          </div>
-          <div className="flex-1 min-w-0">
-            <h2 className="font-display text-lg text-ink tracking-tight">Finance</h2>
-            <p className="text-sm text-ink-muted mt-1 leading-relaxed">
-              Platform-wide traveler payments, ledger adjustments, and supplier payouts — the same figures and
-              formulas partners see on their own Money page, totalled across every supplier. Grouped by currency;
-              amounts are never converted or blended across currencies. Payouts are manual, so this page never
-              invents a transfer.
-            </p>
-          </div>
-        </div>
-
-        <AdminStripeTestNotice
-          className="mb-4"
-          body="Every figure below reflects Traverion's Stripe TEST environment. No real money has moved."
-        />
-
-        {!isSupabaseConfigured() ? (
-          <NoticeCallout title="Supabase not configured" tone="warn">
-            Finance needs the live app configuration.
-          </NoticeCallout>
-        ) : null}
-
-        {data?.truncated ? (
-          <div className="mb-4">
-            <NoticeCallout title="Totals may be incomplete" tone="warn">
-              This summary is capped at the most recent 5,000 rows per table. Once the platform has more history than
-              that, these totals will undercount — treat them as a lower bound until pagination is added here.
-            </NoticeCallout>
-          </div>
-        ) : null}
-
-        <div className="flex flex-wrap items-center gap-2">
-          <button
-            type="button"
-            onClick={() => void load()}
-            disabled={loading || !isSupabaseConfigured()}
-            className="tv-btn-secondary text-sm inline-flex items-center gap-2 disabled:opacity-50"
-          >
-            {loading ? <Loader2 className="w-4 h-4 animate-spin" aria-hidden /> : <RefreshCw className="w-4 h-4" aria-hidden />}
-            Refresh
+    <div className="admin-finance space-y-4">
+      <div className="flex flex-wrap items-center justify-between gap-3">
+        <h1 className="text-xl font-semibold tracking-tight text-[#18181b]">Finance</h1>
+        <div className="flex items-center gap-2">
+          <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={loading} onClick={() => void load()} aria-label="Refresh finance">
+            {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
           </button>
-          {isSupabaseConfigured() ? <RecordPayoutForm onRecorded={() => void load()} /> : null}
+          <button type="button" className="tv-btn-secondary inline-flex h-9 items-center gap-1.5 px-3 text-[13px]" disabled={transactions.length === 0} onClick={() => downloadCsv(transactions)}>
+            <Download className="h-4 w-4" /> CSV
+          </button>
         </div>
       </div>
 
-      {error ? (
-        <NoticeCallout title="Could not load finance summary" tone="danger">
-          {error}
+      <AdminStripeTestNotice body="These figures come from Traverion records. Stripe available and pending balances stay separate from platform earnings." />
+
+      <div className="flex flex-wrap items-center gap-1.5">
+        {PRESETS.map(([id, label]) => (
+          <button key={id} type="button" className={`h-8 rounded-md px-2.5 text-[13px] ${preset === id ? 'bg-[#f0f4fa] font-medium text-[#073b83]' : 'text-[#52525b]'}`} onClick={() => setPreset(id)}>
+            {label}
+          </button>
+        ))}
+        {preset === 'custom' ? (
+          <>
+            <input className="tv-input h-8 text-[13px]" type="date" aria-label="From" value={customFrom} onChange={(e) => setCustomFrom(e.target.value)} />
+            <input className="tv-input h-8 text-[13px]" type="date" aria-label="To" value={customTo} onChange={(e) => setCustomTo(e.target.value)} />
+          </>
+        ) : null}
+        {(model?.currencies.length ?? 0) > 1 ? (
+          <select className="tv-input h-8 text-[13px]" aria-label="Currency" value={currency} onChange={(e) => setCurrency(e.target.value)}>
+            {model?.currencies.map((code) => <option key={code} value={code}>{code}</option>)}
+          </select>
+        ) : null}
+      </div>
+
+      {error ? <NoticeCallout title="Could not load finance" tone="danger">{error}</NoticeCallout> : null}
+      {!loading && model && model.missingFeeBookingIds.length > 0 ? (
+        <NoticeCallout title="Stripe processing fees are incomplete" tone="warn">
+          {model.missingFeeBookingIds.length} paid booking{model.missingFeeBookingIds.length === 1 ? '' : 's'} {model.missingFeeBookingIds.length === 1 ? 'has' : 'have'} no recorded processing fee. Net earnings stay unavailable. Amounts are not estimated.
+        </NoticeCallout>
+      ) : null}
+      {!loading && model && !model.feesAvailable ? (
+        <NoticeCallout title="Processing fees unavailable" tone="warn">
+          The fee ledger could not be read. Missing fees are not treated as zero.
+        </NoticeCallout>
+      ) : null}
+      {!loading && model && model.missingSnapshotBookingIds.length > 0 ? (
+        <NoticeCallout title="Commission records are incomplete" tone="warn">
+          {model.missingSnapshotBookingIds.length} paid booking{model.missingSnapshotBookingIds.length === 1 ? '' : 's'} {model.missingSnapshotBookingIds.length === 1 ? 'has' : 'have'} no commercial snapshot. Commission and net earnings stay unavailable. Amounts are not estimated.
+        </NoticeCallout>
+      ) : null}
+      {!loading && model && !model.ledgerAvailable ? (
+        <NoticeCallout title="Cancellation fees and supplier debts need a ledger read" tone="warn">
+          Cancellation fee revenue and outstanding supplier debts stay unavailable until Finance can read the supplier ledger. Amounts are not estimated.
         </NoticeCallout>
       ) : null}
 
-      {!loading && !error && (data?.missingAmountPaidCount ?? 0) > 0 ? (
-        <NoticeCallout title="Paid bookings missing amount paid" tone="warn">
-          {data?.missingAmountPaidCount} paid booking{data?.missingAmountPaidCount === 1 ? '' : 's'} have no amount paid on file. Those rows are excluded from Collected. Amounts are not estimated.
-        </NoticeCallout>
+      {overview ? (
+        <section className="grid gap-2 sm:grid-cols-2 xl:grid-cols-4">
+          <Metric label="Customer payments" value={formatFinanceMinor(overview.customerPaymentsMinor, currency)} active={metric === 'customer_payment'} onClick={() => setMetric('customer_payment')} />
+          <Metric label="Supplier earnings" value={formatFinanceMinor(overview.supplierEarningsMinor, currency)} active={metric === 'supplier_entitlement'} onClick={() => setMetric('supplier_entitlement')} />
+          <Metric label="Traverion gross commission" value={formatFinanceMinor(overview.commissionRevenueMinor, currency)} active={metric === 'commission'} onClick={() => setMetric('commission')} />
+          <Metric label="Stripe processing costs" value={overview.processingFeesIncomplete ? 'Incomplete' : formatFinanceMinor(overview.processingFeesMinor, currency)} active={metric === 'processing_fee'} onClick={() => setMetric('processing_fee')} />
+          <Metric label="Other platform fees" value={formatFinanceMinor(overview.otherPlatformFeesMinor, currency)} active={metric === 'cancellation_fee'} onClick={() => setMetric('cancellation_fee')} />
+          <Metric label="Traverion earnings after fees" value={formatFinanceMinor(overview.earningsAfterFeesMinor, currency)} active={metric === 'commission'} onClick={() => setMetric('commission')} />
+          <Metric label="Outstanding supplier liabilities" value={formatFinanceMinor(overview.outstandingSupplierMinor, currency)} active={metric === 'supplier_entitlement'} onClick={() => setMetric('supplier_entitlement')} />
+          <Metric label="Available supplier payouts" value={formatFinanceMinor(overview.availableSupplierPayoutsMinor, currency)} active={metric === 'payout'} onClick={() => setMetric('payout')} />
+          <div className="rounded-lg border border-[#e5e7eb] bg-white px-3 py-2.5">
+            <span className="block text-[12px] text-[#71717a]">Stripe balance</span>
+            <span className="mt-1 block text-[13px] font-medium text-[#52525b]">Unavailable. Available and pending Stripe balances are not platform earnings.</span>
+          </div>
+        </section>
       ) : null}
 
-      {!loading && !error && currencies.length === 0 ? (
-        <div className="tv-card px-4 py-2">
-          <EmptyState
-            icon={Wallet}
-            title="No money movement yet"
-            body="No traveler payment, ledger entry, or payout exists yet. This page never fills itself with sample figures."
-          />
+      {chart.length > 0 ? (
+        <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+          <h2 className="text-sm font-semibold">Revenue and earnings</h2>
+          <ul className="mt-3 flex h-28 items-end gap-3 overflow-x-auto">
+            {chart.map((point) => (
+              <li key={point.day} className="flex w-12 shrink-0 flex-col items-center gap-1">
+                <div className="flex h-20 items-end gap-1">
+                  <span className="block w-3 rounded-sm bg-[#073b83]" style={{ height: `${Math.max(4, (point.paymentsMinor / maxChart) * 100)}%` }} title={`Payments ${formatFinanceMinor(point.paymentsMinor, currency)}`} />
+                  <span className="block w-3 rounded-sm bg-[#93c5fd]" style={{ height: `${Math.max(4, (point.commissionMinor / maxChart) * 100)}%` }} title={`Commission ${formatFinanceMinor(point.commissionMinor, currency)}`} />
+                </div>
+                <span className="text-[10px] text-[#71717a]">{point.day.slice(5)}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-2 text-[12px] text-[#71717a]">Navy is customer payments. Light blue is commission. Supplier balances are not included.</p>
+        </section>
+      ) : null}
+
+      <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+        <h2 className="text-sm font-semibold">Booking breakdown</h2>
+        <div className="mt-2 overflow-x-auto">
+          <table className="min-w-full text-left text-[13px]">
+            <thead className="border-b border-[#e5e7eb] text-[12px] text-[#52525b]">
+              <tr>
+                <th className="py-2 pr-3 font-medium">Booking</th>
+                <th className="py-2 pr-3 font-medium">Customer paid</th>
+                <th className="py-2 pr-3 font-medium">Supplier earnings</th>
+                <th className="py-2 pr-3 font-medium">Commission</th>
+                <th className="py-2 pr-3 font-medium">Stripe fee</th>
+                <th className="py-2 font-medium">After fees</th>
+              </tr>
+            </thead>
+            <tbody>
+              {(model?.bookingBreakdowns ?? []).filter((row) => row.currency === currency).map((row) => (
+                <tr key={row.bookingId} className="border-b border-[#f4f4f5] last:border-0">
+                  <td className="py-2 pr-3 font-medium text-[#073b83]">{row.reference}</td>
+                  <td className="py-2 pr-3 tabular-nums">{formatFinanceMinor(row.customerPaidMinor, row.currency)}</td>
+                  <td className="py-2 pr-3 tabular-nums">{formatFinanceMinor(row.supplierEarningsMinor, row.currency)}</td>
+                  <td className="py-2 pr-3 tabular-nums">{formatFinanceMinor(row.commissionMinor, row.currency)}</td>
+                  <td className="py-2 pr-3 tabular-nums">{row.feePending ? 'Pending' : formatFinanceMinor(row.processingFeeMinor, row.currency)}</td>
+                  <td className="py-2 tabular-nums">{formatFinanceMinor(row.earningsAfterFeesMinor, row.currency)}</td>
+                </tr>
+              ))}
+              {(model?.bookingBreakdowns ?? []).filter((row) => row.currency === currency).length === 0 ? (
+                <tr><td className="py-3 text-[#71717a]" colSpan={6}>No paid bookings in this period.</td></tr>
+              ) : null}
+            </tbody>
+          </table>
         </div>
-      ) : null}
+      </section>
 
-      {currencies.map((code) => {
-        const b = data!.byCurrency[code];
-        return (
-          <section
-            key={code}
-            className="tv-card p-4 sm:p-5"
-          >
-            <p className="text-[11px] uppercase tracking-[0.18em] text-ink-faint mb-2">
-              {currencies.length > 1 ? `${code} · ` : ''}
-              {b.availableBalance < 0 ? 'Negative balance' : 'Net platform balance'}
-            </p>
-            <p
-              className={`font-display text-4xl sm:text-5xl tabular-nums tracking-tight ${
-                b.availableBalance < 0 ? 'text-red-800' : 'text-ink'
-              }`}
-            >
-              {formatMoney(b.availableBalance, code)}
-            </p>
-            <p className="mt-1 text-xs text-ink-faint">
-              Collected + ledger adjustments − paid out to suppliers. Same formula as a partner's Money page.
-            </p>
+      <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Supplier balances</h2>
+          <label className="relative block w-full sm:w-64">
+            <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#a1a1aa]" />
+            <input className="tv-input w-full pl-9 text-sm" value={supplierQuery} onChange={(e) => setSupplierQuery(e.target.value)} placeholder="Search suppliers" aria-label="Search suppliers" />
+          </label>
+        </div>
+        {overview ? (
+          <dl className="mt-3 grid gap-2 sm:grid-cols-5">
+            {[
+              ['Awaiting clearance', overview.awaitingClearanceMinor],
+              ['Eligible for payout', overview.eligibleMinor],
+              ['Scheduled payouts', overview.scheduledMinor],
+              ['Completed payouts', overview.completedPayoutsMinor],
+              ['Outstanding debts', overview.supplierDebtMinor],
+            ].map(([label, value]) => (
+              <div key={String(label)}>
+                <dt className="text-[12px] text-[#71717a]">{label}</dt>
+                <dd className="mt-0.5 text-sm font-semibold tabular-nums">{typeof value === 'number' || value == null ? formatFinanceMinor(value as number | null, currency) : value}</dd>
+              </div>
+            ))}
+          </dl>
+        ) : null}
+        <div className="mt-3 overflow-x-auto">
+          <table className="min-w-full text-left text-[13px]">
+            <thead className="border-b border-[#e5e7eb] text-[12px] text-[#52525b]">
+              <tr>
+                <th className="py-2 pr-3 font-medium">Supplier</th>
+                <th className="py-2 pr-3 font-medium">Awaiting</th>
+                <th className="py-2 pr-3 font-medium">Eligible</th>
+                <th className="py-2 pr-3 font-medium">Scheduled</th>
+                <th className="py-2 pr-3 font-medium">Completed</th>
+                <th className="py-2 font-medium">Debt</th>
+              </tr>
+            </thead>
+            <tbody>
+              {suppliers.map((row) => (
+                <tr key={`${row.supplierId}-${row.currency}`} className="border-b border-[#f4f4f5] last:border-0">
+                  <td className="py-2 pr-3">{row.supplierName}</td>
+                  <td className="py-2 pr-3 tabular-nums">{formatFinanceMinor(row.awaitingClearanceMinor, row.currency)}</td>
+                  <td className="py-2 pr-3 tabular-nums">{formatFinanceMinor(row.eligibleMinor, row.currency)}</td>
+                  <td className="py-2 pr-3 tabular-nums">{formatFinanceMinor(row.scheduledMinor, row.currency)}</td>
+                  <td className="py-2 pr-3 tabular-nums">{formatFinanceMinor(row.completedMinor, row.currency)}</td>
+                  <td className="py-2 tabular-nums">{formatFinanceMinor(row.debtMinor, row.currency)}</td>
+                </tr>
+              ))}
+              {suppliers.length === 0 ? <tr><td className="py-3 text-[#71717a]" colSpan={6}>No supplier balances in this period.</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-            <dl className="mt-6 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 border-t border-black/[0.06] pt-5">
-              <div>
-                <dt className="text-[11px] uppercase tracking-[0.14em] text-ink-faint">Collected</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{formatMoney(b.collected, code)}</dd>
-                <p className="mt-0.5 text-xs text-ink-faint">
-                  {b.collectedCount} paid booking{b.collectedCount === 1 ? '' : 's'}
-                </p>
-              </div>
-              <div>
-                <dt className="text-[11px] uppercase tracking-[0.14em] text-ink-faint">Ledger adjustments</dt>
-                <dd
-                  className={`mt-1 text-lg font-semibold tabular-nums ${
-                    b.ledgerAdjustments < 0 ? 'text-red-800' : 'text-ink'
-                  }`}
-                >
-                  {formatMoney(b.ledgerAdjustments, code)}
-                </dd>
-                <p className="mt-0.5 text-xs text-ink-faint">Fees, offsets — ledger only</p>
-              </div>
-              <div>
-                <dt className="text-[11px] uppercase tracking-[0.14em] text-ink-faint">Paid out to suppliers</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums text-ink">{formatMoney(b.paidOut, code)}</dd>
-                <p className="mt-0.5 text-xs text-ink-faint">Recorded payout periods, status Paid</p>
-              </div>
-              <div>
-                <dt className="text-[11px] uppercase tracking-[0.14em] text-ink-faint">Pending payout</dt>
-                <dd className="mt-1 text-lg font-semibold tabular-nums text-amber-900">
-                  {formatMoney(b.pendingPayout, code)}
-                </dd>
-                <p className="mt-0.5 text-xs text-ink-faint">Payout periods not yet marked Paid</p>
-              </div>
-            </dl>
+      <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+        <div className="flex items-center justify-between gap-2">
+          <h2 className="text-sm font-semibold">Transactions</h2>
+          {metric !== 'all' ? <button type="button" className="text-[13px] font-medium text-[#073b83]" onClick={() => setMetric('all')}>Show all</button> : null}
+        </div>
+        <div className="mt-2 overflow-x-auto">
+          <table className="min-w-full text-left text-[13px]">
+            <thead className="border-b border-[#e5e7eb] text-[12px] text-[#52525b]">
+              <tr>
+                <th className="py-2 pr-3 font-medium">Date</th>
+                <th className="py-2 pr-3 font-medium">Type</th>
+                <th className="py-2 pr-3 font-medium">Reference</th>
+                <th className="py-2 pr-3 font-medium">Supplier</th>
+                <th className="py-2 font-medium">Amount</th>
+              </tr>
+            </thead>
+            <tbody>
+              {transactions.map((row) => (
+                <tr key={row.id} className="border-b border-[#f4f4f5] last:border-0">
+                  <td className="py-2 pr-3 whitespace-nowrap">{row.at ? row.at.slice(0, 10) : '—'}</td>
+                  <td className="py-2 pr-3">{row.label}</td>
+                  <td className="py-2 pr-3 font-medium text-[#073b83]">{row.reference}</td>
+                  <td className="py-2 pr-3">{row.supplierName}</td>
+                  <td className="py-2 tabular-nums">{formatFinanceMinor(row.minor, row.currency)}</td>
+                </tr>
+              ))}
+              {transactions.length === 0 ? <tr><td className="py-3 text-[#71717a]" colSpan={5}>No transactions in this period.</td></tr> : null}
+            </tbody>
+          </table>
+        </div>
+      </section>
 
-            {b.refundDueCount > 0 ? (
-              <div className="mt-6">
-                <NoticeCallout title="Refund due" tone="warn">
-                  {b.refundDueCount} cancelled booking{b.refundDueCount === 1 ? '' : 's'} still show Refund due (
-                  <span className="tabular-nums font-semibold">{formatMoney(b.refundDue, code)}</span>). That money
-                  is not in Collected above. {REFUND_DUE_MANUAL_COPY}
-                </NoticeCallout>
-              </div>
-            ) : null}
-          </section>
-        );
-      })}
+      <section className="rounded-lg border border-[#e5e7eb] bg-white">
+        <button type="button" className="flex w-full items-center justify-between px-3 py-2.5 text-left text-sm font-semibold" onClick={() => setAdvanced((open) => !open)} aria-expanded={advanced}>
+          Reconciliation and payout records
+          <span className="text-[12px] font-medium text-[#71717a]">{advanced ? 'Hide' : 'Show'}</span>
+        </button>
+        {advanced ? (
+          <div className="border-t border-[#e5e7eb] px-3 py-3">
+            <p className="text-[13px] text-[#52525b]">Recording a payout does not send money. It records a transfer that already happened.</p>
+            <RecordPayoutForm onRecorded={() => void load()} />
+            <div className="mt-4">
+              <AdminStripeDiscrepancySection />
+            </div>
+          </div>
+        ) : null}
+      </section>
     </div>
   );
 }
