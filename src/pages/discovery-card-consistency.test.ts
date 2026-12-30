@@ -33,6 +33,12 @@ describe('Consumer discovery card consistency', () => {
     expect(src).toContain('partySize');
   });
 
+  it('PublicListingBrowseCard labels start from pickupFact, not a denormalized place string', () => {
+    const src = readFileSync(resolve(__dirname, '../components/PublicListingBrowseCard.tsx'), 'utf8');
+    expect(src).toContain('pickupFact(tour)');
+    expect(src).not.toContain("bookingOpts.some((o) => (o.pickupPlace ?? '').trim().length > 0)");
+  });
+
   it('wishlist heart is a white outlined/filled icon without a circular chip', () => {
     const src = readFileSync(resolve(__dirname, '../components/PublicListingBrowseCard.tsx'), 'utf8');
     expect(src).toContain('h-[22px] w-[22px]');

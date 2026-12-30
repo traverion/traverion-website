@@ -11,6 +11,7 @@ import { listingHasUpcomingBookableSeason } from '../lib/booking-quote';
 import { listingIsFamily } from '../lib/inventory';
 import { formatMoney, normalizeCurrency } from '../lib/money';
 import { isListingVisibleToTravelers } from '../lib/product-workflows';
+import { pickupFact } from '../lib/tour-quick-facts';
 import { ListingCardRating } from './ListingCardRating';
 
 export type PublicListingBrowseCardProps = {
@@ -114,16 +115,7 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
   const locationLine =
     [tour.city, tour.country].filter(Boolean).join(', ') || tour.destination || 'Various locations';
   const bookingOpts = isStay ? [] : materializedBookingOptions(extras.bookingOptions);
-  const pickupIncluded =
-    !isStay &&
-    (tour.experienceStartStyle === 'operator_pickup' ||
-      bookingOpts.some((o) => (o.pickupPlace ?? '').trim().length > 0));
-  const pickupOrMeet = !isStay && !pickupIncluded && tour.experienceStartStyle === 'either_available';
-  const meetingOnly =
-    !isStay &&
-    !pickupIncluded &&
-    !pickupOrMeet &&
-    tour.experienceStartStyle === 'fixed_meeting_place';
+  const startFact = isStay ? null : pickupFact(tour);
   const privateOnly =
     !isStay && bookingOpts.length > 0 && bookingOpts.every((o) => Boolean(o.isPrivate));
   const propertyType = stay?.propertyType?.trim() || '';
@@ -138,7 +130,7 @@ export const PublicListingBrowseCard = memo(function PublicListingBrowseCard({
     ? []
     : [
         formatTourDurationDisplay(tour.duration || '') || null,
-        pickupIncluded ? 'Pickup included' : pickupOrMeet ? 'Pickup or meet' : meetingOnly ? 'Meeting point' : null,
+        startFact,
         privateOnly ? 'Private' : null,
       ].filter(Boolean);
   const metaLine = tourBits.join(' · ');

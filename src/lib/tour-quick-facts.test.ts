@@ -99,6 +99,31 @@ describe('tourQuickFacts', () => {
     );
     expect(pickupOnly.find((f) => f.label === 'Start')?.value).toBe('Pickup included');
 
+    const meetingOnly = tourQuickFacts(
+      tour({
+        experienceStartStyle: 'fixed_meeting_place',
+        meetingPoint: 'Ratakatu 3, Rovaniemi',
+        listingExtras: {
+          bookingOptions: [
+            {
+              id: 'meet',
+              name: 'Standard winter walk',
+              priceUsd: 49,
+              duration: '2 hours',
+              fulfillment: 'meeting_point',
+              pickupPlace: 'Ratakatu 3, Rovaniemi',
+              optionInfo: 'Meeting point',
+              minPersons: 1,
+              maxPersons: 8,
+              maxSpotsPerSlot: 8,
+              schedules: [],
+            },
+          ],
+        },
+      })
+    );
+    expect(meetingOnly.find((f) => f.label === 'Start')?.value).toBe('Meeting point');
+
     const mixed = tourQuickFacts(
       tour({
         experienceStartStyle: undefined,
