@@ -240,7 +240,7 @@ export default function PartnerSidebar({
       }`}
       aria-label="Partner navigation"
     >
-      <div className={`shrink-0 ${collapsed ? 'px-1.5 pt-3 pb-2' : 'px-3 pt-3 pb-2.5'}`}>
+      <div className={`shrink-0 ${collapsed ? 'px-1.5 pt-2 pb-1' : 'px-2.5 pt-2 pb-1.5'}`}>
         <button
           type="button"
           onClick={onHome}
@@ -249,22 +249,22 @@ export default function PartnerSidebar({
           }`}
           aria-label="Partner home"
         >
-          <img src={BRAND_LOGO_SRC} alt="" className="h-5 w-5 shrink-0 object-contain" />
+          <img src={BRAND_LOGO_SRC} alt="" className="h-[18px] w-[18px] shrink-0 object-contain" />
           {!collapsed ? (
             <span className="min-w-0 text-left">
               <span className="block font-sans text-[11px] font-bold tracking-[0.16em] text-[color:var(--partner-ink,#0c1118)]">
                 TRAVERION
               </span>
-              <span className="mt-px block text-[11px] font-semibold text-[color:var(--partner-ink-muted,#5a6472)]">
+              <span className="block text-[10px] font-semibold leading-tight text-[color:var(--partner-ink-muted,#5a6472)]">
                 Partner
               </span>
             </span>
           ) : null}
         </button>
         {!collapsed ? (
-          <div className="mt-3.5 min-w-0 border-t border-[color:var(--partner-border,#e4e7ec)] px-1.5 pt-3.5">
+          <div className="mt-2 min-w-0 border-t border-[color:var(--partner-border,#e4e7ec)] px-1.5 pt-2">
             {businessLabel ? (
-              <p className="partner-workspace-name truncate leading-snug">{businessLabel}</p>
+              <p className="partner-workspace-name truncate">{businessLabel}</p>
             ) : null}
             <p className="partner-workspace-kicker">Workspace</p>
           </div>
@@ -272,9 +272,9 @@ export default function PartnerSidebar({
       </div>
 
       <nav
-        className={`partner-sidebar__scroll partner-nav-list min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-3 ${
-          collapsed ? 'px-1.5' : 'px-2.5'
-        } ${collapsed ? 'pt-1' : 'pt-2'}`}
+        className={`partner-sidebar__scroll partner-nav-list min-h-0 flex-1 overflow-y-auto overflow-x-hidden pb-2 ${
+          collapsed ? 'px-1.5' : 'px-2'
+        } ${collapsed ? 'pt-0.5' : 'pt-1'}`}
       >
         {primary.map((entry) => {
           // Create listing lives on Listings / Home — keep action slots inert if present.
@@ -287,7 +287,7 @@ export default function PartnerSidebar({
             return (
               <p
                 key={entry.id}
-                className="partner-nav-section-label px-2.5 pb-1.5 pt-3.5 text-[10.5px] font-semibold uppercase tracking-[0.11em] first:pt-1"
+                className="partner-nav-section-label px-2 pb-1 pt-2 text-[10px] font-semibold uppercase tracking-[0.11em] first:pt-0.5"
               >
                 {entry.label}
               </p>
@@ -355,7 +355,7 @@ export default function PartnerSidebar({
                 />
                 <span className="partner-nav-item__label">{entry.label}</span>
                 <ChevronDown
-                  className={`h-4 w-4 shrink-0 text-slate-400 transition-transform duration-200 motion-reduce:transition-none ${
+                  className={`h-[18px] w-[18px] shrink-0 text-slate-400 transition-transform duration-200 motion-reduce:transition-none ${
                     isOpen ? 'rotate-0' : '-rotate-90'
                   }`}
                   aria-hidden
@@ -372,7 +372,7 @@ export default function PartnerSidebar({
         })}
 
         {showFinishSetup && onFinishSetup ? (
-          <div className="px-0.5 pt-3">
+          <div className="px-0.5 pt-2">
             <button
               type="button"
               onClick={onFinishSetup}
@@ -389,7 +389,7 @@ export default function PartnerSidebar({
         ) : null}
         {!showFinishSetup && setupNotice ? (
           <p
-            className={`px-2 pt-3 text-[13px] font-semibold text-slate-600 ${collapsed ? 'text-center' : ''}`}
+            className={`px-2 pt-2 text-[13px] font-semibold text-slate-600 ${collapsed ? 'text-center' : ''}`}
             role="status"
             title={setupNotice}
             data-sidebar-verification="pending"
@@ -400,8 +400,8 @@ export default function PartnerSidebar({
       </nav>
 
       <div
-        className={`partner-nav-list shrink-0 border-t border-slate-100 pt-2.5 pb-1 ${
-          collapsed ? 'px-1.5' : 'px-2.5'
+        className={`partner-nav-list shrink-0 border-t border-slate-100 pt-1.5 pb-0.5 ${
+          collapsed ? 'px-1.5' : 'px-2'
         }`}
       >
         {footer.map((item) => (
@@ -416,18 +416,18 @@ export default function PartnerSidebar({
       </div>
 
       {onToggleCollapsed ? (
-        <div className={`shrink-0 pb-3 pt-1 ${collapsed ? 'px-1.5' : 'px-2.5'}`}>
+        <div className={`shrink-0 pb-2 pt-0.5 ${collapsed ? 'px-1.5' : 'px-2'}`}>
           <button
             type="button"
             onClick={onToggleCollapsed}
-            className="partner-nav-item lux-flat flex w-full items-center justify-center gap-2 text-[13px] font-semibold text-[color:var(--partner-ink-muted,#5a6472)]"
+            className="partner-nav-item lux-flat flex w-full items-center justify-center gap-2 text-[14px] font-semibold text-[color:var(--partner-nav-inactive-ink,#2c3544)]"
             aria-label={collapsed ? 'Expand sidebar' : 'Collapse sidebar'}
           >
             {collapsed ? (
-              <PanelLeft className="h-4 w-4" aria-hidden />
+              <PanelLeft className="partner-icon" aria-hidden />
             ) : (
               <>
-                <PanelLeftClose className="h-4 w-4" aria-hidden />
+                <PanelLeftClose className="partner-icon" aria-hidden />
                 <span>Collapse</span>
               </>
             )}

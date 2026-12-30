@@ -33,6 +33,7 @@ body {
     --partner-accent-hover: #052d65;
     --partner-accent-soft: var(--tv-brand-soft, #e8f0fc);
     --partner-nav-hover: #f0f5fc;
+    --partner-nav-inactive-ink: #2c3544;
     --partner-nav-active-ink: #0b3d88;
     --partner-success: #047857;
     --partner-warning: #b45309;
@@ -1234,22 +1235,23 @@ body {
 
   /* Premium sidebar nav rows — typography, spacing, hover/active. */
   .partner-sidebar .partner-icon {
-    width: 1.0625rem; /* 17px */
-    height: 1.0625rem;
+    width: 18px;
+    height: 18px;
     transition: color 180ms var(--partner-ease, cubic-bezier(0.22, 1, 0.36, 1));
   }
 
   .partner-sidebar .partner-nav-item {
-    min-height: 2.75rem; /* 44px */
-    gap: 0.625rem;
-    padding-inline: 0.875rem;
-    padding-block: 0.5rem;
+    min-height: 40px;
+    gap: 0.5rem;
+    padding-inline: 0.75rem;
+    padding-block: 0;
     border-radius: 0.5rem; /* 8px */
-    font-size: 0.9375rem; /* 15px */
+    font-family: inherit;
+    font-size: 14px;
     font-weight: 600;
     letter-spacing: -0.01em;
-    line-height: 1.25;
-    color: var(--partner-ink-muted, #5a6472);
+    line-height: 1.2;
+    color: var(--partner-nav-inactive-ink, #2c3544);
     transition:
       background-color 180ms var(--partner-ease, cubic-bezier(0.22, 1, 0.36, 1)),
       color 180ms var(--partner-ease, cubic-bezier(0.22, 1, 0.36, 1)),
@@ -1258,16 +1260,16 @@ body {
   }
 
   .partner-sidebar .partner-nav-item.partner-nav-item--collapsed {
-    min-height: 2.75rem;
+    min-height: 40px;
     padding-inline: 0.5rem;
     justify-content: center;
   }
 
   .partner-sidebar .partner-nav-item.partner-nav-item--nested {
-    min-height: 2.625rem;
-    padding-left: 1.75rem;
-    font-size: 0.90625rem;
-    font-weight: 550;
+    min-height: 40px;
+    padding-left: 1.625rem;
+    font-size: 14px;
+    font-weight: 600;
   }
 
   .partner-sidebar .partner-nav-item.partner-nav-item--disabled {
@@ -1310,7 +1312,7 @@ body {
     left: 0;
     top: 50%;
     width: 3px;
-    height: 1.35rem;
+    height: 1.15rem;
     border-radius: 999px;
     background: var(--partner-nav-active-ink, #0b3d88);
     transform: translateY(-50%);
@@ -1338,28 +1340,29 @@ body {
   .partner-sidebar .partner-nav-list {
     display: flex;
     flex-direction: column;
-    gap: 0.4rem; /* ~6.5px */
+    gap: 4px;
   }
 
   .partner-sidebar .partner-nav-group-children {
     display: flex;
     flex-direction: column;
-    gap: 0.35rem;
-    margin-top: 0.3rem;
-    margin-bottom: 0.15rem;
-    padding-bottom: 0.15rem;
+    gap: 4px;
+    margin-top: 4px;
+    margin-bottom: 0;
+    padding-bottom: 0;
   }
 
   .partner-sidebar .partner-workspace-name {
-    font-size: 0.875rem; /* 14px */
+    font-size: 13px;
     font-weight: 700;
     letter-spacing: -0.015em;
+    line-height: 1.25;
     color: var(--partner-ink, #0c1118);
   }
 
   .partner-sidebar .partner-workspace-kicker {
-    margin-top: 0.15rem;
-    font-size: 0.6875rem;
+    margin-top: 1px;
+    font-size: 10px;
     font-weight: 600;
     letter-spacing: 0.08em;
     text-transform: uppercase;
