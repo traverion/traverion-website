@@ -8238,6 +8238,63 @@ details:not([open]) > :not(summary) {
     0 0 0 3px rgba(7, 59, 131, 0.1);
 }
 
+.tv-reviews-card--unread {
+  box-shadow: 0 0 0 1px rgba(7, 59, 131, 0.18);
+}
+
+.tv-reviews-thumb {
+  height: 2.5rem;
+  width: 2.5rem;
+  flex-shrink: 0;
+  border-radius: 8px;
+  object-fit: cover;
+  background: #eef2f6;
+}
+
+.tv-reviews-chip {
+  display: inline-flex;
+  align-items: center;
+  border-radius: 999px;
+  background: rgba(7, 59, 131, 0.08);
+  padding: 0.1rem 0.45rem;
+  font-size: 10.5px;
+  font-weight: 650;
+  color: #073b83;
+}
+
+.tv-reviews-chip--new {
+  background: rgba(7, 59, 131, 0.12);
+}
+
+.tv-reviews-more-filters {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 0.65rem;
+  width: 100%;
+  padding-top: 0.35rem;
+}
+
+.tv-reviews-comments-only {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 12.5px;
+  color: #3f3f46;
+}
+
+.tv-reviews-report {
+  margin-top: 0.75rem;
+  border-top: 1px solid rgba(28, 25, 23, 0.06);
+  padding-top: 0.7rem;
+}
+
+@media (max-width: 720px) {
+  .tv-reviews-more-filters {
+    grid-template-columns: 1fr;
+  }
+}
+
 .tv-reviews-avatar {
   display: inline-flex;
   height: 2.15rem;

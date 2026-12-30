@@ -17,7 +17,9 @@ import { useSupplierAuth } from '../../contexts/SupplierAuthContext';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useSupplierRole } from '../../hooks/useSupplierRole';
 import { usePartnerInboxUnreadCount } from '../../hooks/usePartnerInboxUnreadCount';
+import { usePartnerReviewsUnreadCount } from '../../hooks/usePartnerReviewsUnreadCount';
 import PartnerInboxUnreadBadge from './PartnerInboxUnreadBadge';
+import PartnerReviewsUnreadBadge from './PartnerReviewsUnreadBadge';
 import PartnerAnnouncementBell from './PartnerAnnouncementBell';
 import { canManageBookings } from '../../lib/supplierTeamRoles';
 import { supabase } from '../../lib/supabase';
@@ -295,6 +297,7 @@ export default function SupplierLayout() {
   // Phase 1755: Create listing CTA is editor-only (matches listings write RLS).
   const { role, roleStatus } = useSupplierRole();
   const unreadInboxCount = usePartnerInboxUnreadCount(user?.id, Boolean(user?.id && isSupabase));
+  const unreadReviewsCount = usePartnerReviewsUnreadCount(user?.id, Boolean(user?.id && isSupabase));
   const canCreateListings =
     (roleStatus === 'ready' || roleStatus === 'error') && canManageBookings(role);
   const [partnerProfileGate, setPartnerProfileGate] = useState<PartnerProfileGate | null>(null);
@@ -1216,6 +1219,7 @@ export default function SupplierLayout() {
             onFinishSetup={openSavedSetup}
             collapsed={sidebarCollapsed}
             unreadInboxCount={unreadInboxCount}
+            unreadReviewsCount={unreadReviewsCount}
             onToggleCollapsed={() =>
               setSidebarCollapsed((v) => {
                 const next = !v;
@@ -1374,7 +1378,9 @@ export default function SupplierLayout() {
                         aria-label={
                           item.id === 'inbox' && unreadInboxCount > 0
                             ? `Inbox, ${unreadInboxCount} unread conversation${unreadInboxCount === 1 ? '' : 's'}`
-                            : undefined
+                            : item.id === 'reviews' && unreadReviewsCount > 0
+                              ? `Reviews, ${unreadReviewsCount} unread review${unreadReviewsCount === 1 ? '' : 's'}`
+                              : undefined
                         }
                         className={`partner-nav-item lux-flat w-full flex items-center gap-3 text-left rounded-md px-2 py-3 text-[15px] ${
                           active ? 'bg-finland/[0.07] text-finland font-medium' : 'text-slate-700'
@@ -1383,6 +1389,7 @@ export default function SupplierLayout() {
                         <item.icon className={`w-4 h-4 shrink-0 ${active ? 'text-finland' : 'text-slate-400'}`} strokeWidth={1.7} aria-hidden />
                         {item.label}
                         {item.id === 'inbox' ? <PartnerInboxUnreadBadge count={unreadInboxCount} /> : null}
+                        {item.id === 'reviews' ? <PartnerReviewsUnreadBadge count={unreadReviewsCount} /> : null}
                       </button>
                       );
                     })}
@@ -1653,8 +1660,12 @@ export default function SupplierLayout() {
             aria-expanded={mobileAccountOpen}
             aria-haspopup="dialog"
             aria-label={
-              unreadInboxCount > 0
-                ? `More, ${unreadInboxCount} unread inbox conversation${unreadInboxCount === 1 ? '' : 's'}`
+              unreadInboxCount > 0 || unreadReviewsCount > 0
+                ? `More${unreadInboxCount > 0 ? `, ${unreadInboxCount} unread inbox conversation${unreadInboxCount === 1 ? '' : 's'}` : ''}${
+                    unreadReviewsCount > 0
+                      ? `, ${unreadReviewsCount} unread review${unreadReviewsCount === 1 ? '' : 's'}`
+                      : ''
+                  }`
                 : 'More'
             }
             aria-current={
@@ -1668,7 +1679,7 @@ export default function SupplierLayout() {
                 : 'text-slate-400'
             }`}
           >
-            <PartnerInboxUnreadBadge count={unreadInboxCount} compact />
+            <PartnerInboxUnreadBadge count={unreadInboxCount + unreadReviewsCount} compact />
             <UserCircle2
               className="w-[18px] h-[18px]"
               strokeWidth={

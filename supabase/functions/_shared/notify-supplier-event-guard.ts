@@ -161,6 +161,8 @@ export type ReviewRowForSupplierEvent =
       guest_name?: string | null;
       comment?: string | null;
       is_anonymous?: boolean | null;
+      hidden_at?: string | null;
+      created_at?: string | null;
     }
   | null
   | undefined;
@@ -180,6 +182,8 @@ export type SupplierEventFieldOverrides = {
   messagePreview?: string;
   /** new_review: public chose anonymous — supplier still gets booking guest name. */
   reviewPostedAnonymously?: boolean;
+  reviewCreatedAt?: string;
+  publicGuestName?: string;
 };
 
 export type SupplierEventResolution =
@@ -260,6 +264,9 @@ export function resolveSupplierEventContext(params: {
     if (String(listingRow.supplier_id ?? '') !== String(params.supplierId)) {
       return { ok: false, error: 'Listing does not belong to the given supplier', status: 403 };
     }
+    if (reviewRow.hidden_at) {
+      return { ok: false, error: 'Review is not published', status: 409 };
+    }
     const comment = typeof reviewRow.comment === 'string' ? reviewRow.comment.trim() : '';
     const isAnonymous = Boolean(reviewRow.is_anonymous);
     const bookingGuest =
@@ -288,6 +295,15 @@ export function resolveSupplierEventContext(params: {
         reviewTitle:
           typeof reviewRow.title === 'string' && reviewRow.title.trim() ? reviewRow.title.trim() : undefined,
         messagePreview: comment ? comment.slice(0, 280) : undefined,
+        reviewCreatedAt:
+          typeof reviewRow.created_at === 'string' && reviewRow.created_at.trim()
+            ? reviewRow.created_at.trim()
+            : undefined,
+        publicGuestName: isAnonymous
+          ? 'Anonymous traveler'
+          : publicGuest && publicGuest.toLowerCase() !== 'anonymous traveler'
+            ? publicGuest
+            : 'Guest',
       },
     };
   }

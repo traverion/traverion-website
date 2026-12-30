@@ -309,6 +309,7 @@ describe('resolveSupplierEventContext: new_review (Phase 579 content-forgery fix
         guestName: 'Real Guest',
         reviewRating: 5,
         reviewTitle: 'Loved it',
+        publicGuestName: 'Real Guest',
       },
     });
   });
@@ -339,8 +340,23 @@ describe('resolveSupplierEventContext: new_review (Phase 579 content-forgery fix
         reviewRating: 5,
         reviewTitle: 'Loved it',
         messagePreview: 'Great tour',
+        publicGuestName: 'Anonymous traveler',
       },
     });
+  });
+
+  it('does not notify when the review is hidden', () => {
+    const result = resolveSupplierEventContext({
+      eventType: 'new_review',
+      supplierId: REAL_SUPPLIER,
+      bookingId: undefined,
+      listingId: REAL_LISTING,
+      reviewId: REAL_REVIEW,
+      listingRow,
+      bookingRow: undefined,
+      reviewRow: { ...reviewRow, hidden_at: '2026-12-01T00:00:00Z' },
+    });
+    expect(result).toEqual({ ok: false, error: 'Review is not published', status: 409 });
   });
 
   it('rejects new_review missing reviewId or listingId (400)', () => {

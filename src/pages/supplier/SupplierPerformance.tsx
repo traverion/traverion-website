@@ -21,7 +21,7 @@ import ErrorState from '../../components/ErrorState';
 import PartnerSelect from '../../components/supplier/PartnerSelect';
 import { TraverionDateRangeField } from '../../components/calendar/TraverionDateRangeField';
 import { formatIncomeMoney } from '../../lib/money';
-import { navigateSupplierUrl } from '../../lib/supplierPortalNavigation';
+import { navigateSupplierUrl, openSupplierReviews } from '../../lib/supplierPortalNavigation';
 import { PARTNER_APP_BASE, PARTNER_CREATE_PATH } from '../../lib/partnerPortalPaths';
 import { AnalyticsBarChart, AnalyticsLineChart } from '../../components/supplier/analytics/AnalyticsCharts';
 import AnalyticsListingTable from '../../components/supplier/analytics/AnalyticsListingTable';
@@ -1029,6 +1029,15 @@ export default function SupplierPerformance() {
                     label="Completion rate"
                     value={paidBookings ? formatRate(completed / paidBookings) : '—'}
                   />
+                </div>
+                <div className="mt-3">
+                  <button
+                    type="button"
+                    className="text-[13px] font-semibold text-[#073b83]"
+                    onClick={() => openSupplierReviews()}
+                  >
+                    View all reviews
+                  </button>
                 </div>
                 <div className="tv-analytics-panel">
                   <h2 className="tv-analytics-panel__title">Rating distribution</h2>

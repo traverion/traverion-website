@@ -19,6 +19,7 @@ describe('New-review supplier notify (create only)', () => {
     );
     expect(edge).toContain('supplier_activity_notifications');
     expect(edge).toContain('/partner/reviews?highlight=');
-    expect(edge).toContain('New ${stars}-star review received');
+    expect(edge).toContain('You received a new review on Traverion');
+    expect(edge).toContain('View and reply to review');
   });
 });

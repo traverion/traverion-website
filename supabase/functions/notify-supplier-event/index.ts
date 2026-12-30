@@ -88,6 +88,9 @@ type Payload = {
   reviewTitle?: string;
   /** new_review: traveler chose public anonymity (supplier still sees booking guest name). */
   reviewPostedAnonymously?: boolean;
+  reviewCreatedAt?: string;
+  publicGuestName?: string;
+  supplierGreetingName?: string;
   /** new_review: the real reviews row this notification is about (Phase 579 ownership/content check). */
   reviewId?: string;
   /** Base site URL (no trailing slash), e.g. https://www.traverion.com — used in supplier_welcome body */
@@ -244,11 +247,7 @@ function eventSubject(payload: Payload): string {
     return ref ? `Partial refund · ${ref}` : `Partial refund recorded · ${listing}`;
   }
   if (payload.eventType === 'new_review') {
-    const stars =
-      typeof payload.reviewRating === 'number' && payload.reviewRating >= 1 && payload.reviewRating <= 5
-        ? payload.reviewRating
-        : null;
-    return stars != null ? `New ${stars}-star review received · ${listing}` : `New review · ${listing}`;
+    return 'You received a new review on Traverion';
   }
   return `New review · ${listing}`;
 }
@@ -451,6 +450,22 @@ function eventBody(payload: Payload): string {
   }
   if (payload.optionLabel) lines.push(`Option: ${payload.optionLabel}`);
   if (payload.startTimeLabel) lines.push(`Start time: ${payload.startTimeLabel}`);
+  if (payload.eventType === 'new_review') {
+    const greeting = (payload.supplierGreetingName ?? '').trim();
+    lines.push(greeting ? `Hello ${greeting},` : 'Hello,');
+    lines.push(`Listing: ${payload.listingTitle ?? 'Your listing'}`);
+    if (typeof payload.reviewRating === 'number' && payload.reviewRating > 0) {
+      const stars = Math.min(5, Math.max(1, Math.round(payload.reviewRating)));
+      lines.push(`Star rating: ${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}`);
+      lines.push(`Numerical rating: ${stars} / 5`);
+    }
+    lines.push(`Traveler: ${payload.publicGuestName ?? 'Guest'}`);
+    if (payload.reviewCreatedAt) lines.push(`Review date: ${payload.reviewCreatedAt}`);
+    if (payload.messagePreview) lines.push(`Review text: ${payload.messagePreview}`);
+    lines.push('');
+    lines.push('View and reply to review in the Partner Portal.');
+    return lines.join('\n');
+  }
   if (payload.guestName) lines.push(`Customer: ${payload.guestName}`);
   // new_review: never include guest email — privacy (booking party name is enough).
   if (payload.guestEmail && payload.eventType !== 'new_review') {
@@ -636,17 +651,11 @@ function eventHtml(payload: Payload): string {
       ? 'The booking is already cancelled (Refund due). Stripe recorded a partial refund and reduced the remaining charge. The booking stays cancelled.'
       : 'Stripe recorded a partial refund. The booking stays paid for the remaining amount.';
   } else if (payload.eventType === 'new_review') {
-    const stars =
-      typeof payload.reviewRating === 'number' && payload.reviewRating >= 1 && payload.reviewRating <= 5
-        ? payload.reviewRating
-        : null;
-    headline = stars != null ? `New ${stars}-star review received` : 'New review received';
-    // Keep in sync with SUPPLIER_NEW_REVIEW_NOTIFY_SUB in booking-confirmation-copy.ts
-    sub = payload.messagePreview?.trim()
-      ? 'A traveler left a review. Open Reviews to read it and reply.'
-      : stars != null
-        ? `Customer left a ${stars}-star rating. Open Reviews in the partner portal.`
-        : 'A traveler left a review. Open Reviews to read it.';
+    headline = 'You received a new review';
+    const greeting = (payload.supplierGreetingName ?? '').trim();
+    sub = greeting
+      ? `Hello ${greeting}, a traveler published a review on Traverion.`
+      : 'Hello, a traveler published a review on Traverion.';
   } else if (payload.eventType === 'guest_message') {
     if (payload.fieldDiffs?.length) {
       headline = 'Guest updated their booking details';
@@ -730,8 +739,32 @@ function eventHtml(payload: Payload): string {
       )
     );
   }
-  if (payload.eventType !== 'pickup_location_updated' && payload.publicReference) {
+  if (
+    payload.eventType !== 'pickup_location_updated' &&
+    payload.eventType !== 'new_review' &&
+    payload.publicReference
+  ) {
     rows.push(emailDetailRow('Booking reference', payload.publicReference));
+  }
+  if (payload.eventType === 'new_review') {
+    rows.push(emailDetailRow('Listing', payload.listingTitle ?? 'Your listing'));
+    if (typeof payload.reviewRating === 'number' && payload.reviewRating > 0) {
+      const stars = Math.min(5, Math.max(1, Math.round(payload.reviewRating)));
+      rows.push(emailDetailRow('Star rating', `${'★'.repeat(stars)}${'☆'.repeat(5 - stars)}`));
+      rows.push(emailDetailRow('Numerical rating', `${stars} / 5`));
+    }
+    rows.push(emailDetailRow('Traveler', payload.publicGuestName ?? 'Guest'));
+    if (payload.reviewCreatedAt) {
+      const d = new Date(payload.reviewCreatedAt);
+      if (!Number.isNaN(d.getTime())) {
+        rows.push(
+          emailDetailRow(
+            'Review date',
+            d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' })
+          )
+        );
+      }
+    }
   }
   // Option is shown under the product image for new_booking.
   if (payload.optionLabel && payload.eventType !== 'new_booking' && payload.eventType !== 'pickup_location_updated') {
@@ -740,11 +773,8 @@ function eventHtml(payload: Payload): string {
   if (payload.eventType !== 'pickup_location_updated' && payload.startTimeLabel) {
     rows.push(emailDetailRow('Start time', payload.startTimeLabel));
   }
-  if (payload.eventType !== 'pickup_location_updated' && payload.guestName) {
+  if (payload.eventType !== 'pickup_location_updated' && payload.eventType !== 'new_review' && payload.guestName) {
     rows.push(emailDetailRow('Customer', payload.guestName));
-  }
-  if (payload.eventType === 'new_review' && payload.reviewPostedAnonymously) {
-    rows.push(emailDetailRow('Public display', 'Anonymous traveler'));
   }
   if (payload.guestEmail && payload.eventType !== 'new_review' && payload.eventType !== 'pickup_location_updated') {
     rows.push(emailDetailRow('Customer email', payload.guestEmail));
@@ -774,7 +804,7 @@ function eventHtml(payload: Payload): string {
     const remLabel = payload.cancelledRefundDue ? 'Refund due remaining' : 'Collected remaining';
     rows.push(emailDetailRow(remLabel, `${cur} ${payload.amountPaidRemaining.toFixed(2)}`));
   }
-  if (typeof payload.reviewRating === 'number' && payload.reviewRating > 0) {
+  if (payload.eventType !== 'new_review' && typeof payload.reviewRating === 'number' && payload.reviewRating > 0) {
     rows.push(emailDetailRow('Rating', `${payload.reviewRating} / 5`));
   }
   if (payload.reviewTitle) {
@@ -783,13 +813,11 @@ function eventHtml(payload: Payload): string {
   if (payload.messagePreview) {
     const previewLabel =
       payload.eventType === 'new_review'
-        ? 'Comment'
+        ? 'Review text'
         : payload.eventType === 'guest_message' && !(payload.fieldDiffs?.length)
           ? 'Message'
           : 'Latest note';
     rows.push(emailDetailRow(previewLabel, payload.messagePreview));
-  } else if (payload.eventType === 'new_review' && typeof payload.reviewRating === 'number') {
-    rows.push(emailDetailRow('Comment', `Customer left a ${payload.reviewRating}-star rating.`));
   }
   if (payload.changeSummary) {
     rows.push(emailDetailRow('Changes', payload.changeSummary));
@@ -823,7 +851,7 @@ function eventHtml(payload: Payload): string {
     payload.eventType === 'guest_message' && !(payload.fieldDiffs?.length)
       ? 'View message'
       : payload.eventType === 'new_review'
-        ? 'View review'
+        ? 'View and reply to review'
         : payload.eventType === 'pickup_location_updated'
           ? 'View booking'
           : 'View booking';
@@ -1197,6 +1225,8 @@ const handler = async (req: Request): Promise<Response> => {
           guest_name?: string | null;
           comment?: string | null;
           is_anonymous?: boolean | null;
+          hidden_at?: string | null;
+          created_at?: string | null;
         }
       | null = null;
 
@@ -1227,7 +1257,7 @@ const handler = async (req: Request): Promise<Response> => {
         if (reviewId) {
           const { data } = await admin
             .from('reviews')
-            .select('id, listing_id, booking_id, rating, title, guest_name, comment, is_anonymous')
+            .select('id, listing_id, booking_id, rating, title, guest_name, comment, is_anonymous, hidden_at, created_at')
             .eq('id', reviewId)
             .maybeSingle();
           reviewRow = data;
@@ -1287,6 +1317,15 @@ const handler = async (req: Request): Promise<Response> => {
     }
 
     const effectivePayload: Payload = { ...payload, ...resolved.overrides };
+    if (effectivePayload.eventType === 'new_review') {
+      const { data: profile } = await admin
+        .from('supplier_profiles')
+        .select('display_name')
+        .eq('id', payload.supplierId)
+        .maybeSingle();
+      const greeting = typeof profile?.display_name === 'string' ? profile.display_name.trim() : '';
+      if (greeting) effectivePayload.supplierGreetingName = greeting;
+    }
     if (
       bookingRow &&
       effectivePayload.eventType === 'guest_message' &&

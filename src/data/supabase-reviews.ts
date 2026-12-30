@@ -38,7 +38,55 @@ export type SupplierReviewDisplay = ReviewDisplay &
   SupplierReviewParty & {
     listing_title?: string;
     listing_family?: InventoryFamily;
+    listing_image?: string | null;
+    booking_guests?: number | null;
+    hidden_at?: string | null;
+    unread?: boolean;
+    reported_by_me?: boolean;
   };
+
+export type SupplierReviewsOverview = {
+  count: number;
+  avg: number | null;
+  awaiting: number;
+  written: number;
+  repliedWritten: number;
+  unread: number;
+  dist: [number, number, number, number, number];
+};
+
+export type SupplierReviewsWorkspace = {
+  overview: SupplierReviewsOverview;
+  filteredCount: number;
+  limit: number;
+  offset: number;
+  rows: SupplierReviewDisplay[];
+  replies: Record<string, ReviewReplyRow>;
+  listings: { id: string; title: string; image: string | null }[];
+  options: string[];
+};
+
+export type SupplierReviewsQuery = {
+  listingId?: string;
+  optionLabel?: string;
+  rating?: number | '';
+  reply?: 'all' | 'unreplied' | 'replied';
+  commentsOnly?: boolean;
+  from?: string;
+  to?: string;
+  search?: string;
+  sort?: 'newest' | 'oldest' | 'highest' | 'lowest';
+  limit?: number;
+  offset?: number;
+  highlightId?: string;
+};
+
+export const REVIEW_REPLY_MAX_CHARS = 2000;
+export const SUPPLIER_REVIEW_REPORT_MIN_CHARS = 20;
+
+export function sanitizeReviewReplyText(text: string): string {
+  return text.replace(/<[^>]*>/g, '').replace(/\s+\n/g, '\n').trim().slice(0, REVIEW_REPLY_MAX_CHARS);
+}
 
 function optionLabelFromPurchaseSnapshot(snapshot: unknown): string | null {
   if (!snapshot || typeof snapshot !== 'object') return null;
@@ -408,12 +456,233 @@ export async function submitReviewReply(
 ): Promise<{ success: boolean; error?: string }> {
   if (!supabase) return { success: false, error: 'Supabase not configured' };
   const ownerSupplierId = await resolveSupplierId(supplierId);
+  const clean = sanitizeReviewReplyText(replyText);
+  if (!clean) return { success: false, error: 'Write a public response before publishing.' };
   const { error } = await supabase.from('review_replies').upsert(
-    { review_id: reviewId, supplier_id: ownerSupplierId, reply_text: replyText },
+    { review_id: reviewId, supplier_id: ownerSupplierId, reply_text: clean },
     { onConflict: 'review_id' }
   );
   if (error) return { success: false, error: error.message };
   return { success: true };
+}
+
+export async function deleteReviewReply(
+  reviewId: string,
+  supplierId: string
+): Promise<{ success: boolean; error?: string }> {
+  if (!supabase) return { success: false, error: 'Supabase not configured' };
+  const ownerSupplierId = await resolveSupplierId(supplierId);
+  const { error } = await supabase.rpc('supplier_delete_review_reply', {
+    p_supplier_id: ownerSupplierId,
+    p_review_id: reviewId,
+  });
+  if (error) return { success: false, error: error.message };
+  return { success: true };
+}
+
+export type SupplierReviewReportReason =
+  | 'offensive'
+  | 'spam'
+  | 'personal_info'
+  | 'unrelated'
+  | 'fraudulent'
+  | 'other';
+
+export async function supplierReportReview(params: {
+  supplierId: string;
+  reviewId: string;
+  reason: SupplierReviewReportReason;
+  details: string;
+}): Promise<{ success: boolean; reportId?: string; error?: string }> {
+  if (!supabase) return { success: false, error: 'Supabase not configured' };
+  const details = params.details.trim();
+  if (details.length < SUPPLIER_REVIEW_REPORT_MIN_CHARS) {
+    return { success: false, error: `Add at least ${SUPPLIER_REVIEW_REPORT_MIN_CHARS} characters explaining the report.` };
+  }
+  const ownerSupplierId = await resolveSupplierId(params.supplierId);
+  const { data, error } = await supabase.rpc('supplier_report_review', {
+    p_supplier_id: ownerSupplierId,
+    p_review_id: params.reviewId,
+    p_reason: params.reason,
+    p_details: details.slice(0, 2000),
+  });
+  if (error) {
+    const msg = error.message || 'Could not submit report';
+    if (/not_authorized|42501/i.test(msg)) {
+      return { success: false, error: 'You can only report reviews for your own listings.' };
+    }
+    if (/details_required/i.test(msg)) {
+      return { success: false, error: `Add at least ${SUPPLIER_REVIEW_REPORT_MIN_CHARS} characters explaining the report.` };
+    }
+    return { success: false, error: msg };
+  }
+  return { success: true, reportId: typeof data === 'string' ? data : undefined };
+}
+
+function asNumber(value: unknown, fallback = 0): number {
+  const n = Number(value);
+  return Number.isFinite(n) ? n : fallback;
+}
+
+function mapWorkspaceRow(raw: Record<string, unknown>): {
+  review: SupplierReviewDisplay;
+  reply: ReviewReplyRow | null;
+} {
+  const listingId = String(raw.listing_id ?? '');
+  const extras = raw.listing_extras;
+  const family = inventoryFamilyFromListing({
+    listingExtras: extras ? parseListingExtras(extras) : undefined,
+  });
+  const review: SupplierReviewDisplay = {
+    id: String(raw.id ?? ''),
+    listing_id: listingId,
+    user_id: raw.user_id ? String(raw.user_id) : undefined,
+    booking_id: raw.booking_id ? String(raw.booking_id) : null,
+    guest_name: String(raw.guest_name ?? ''),
+    is_anonymous: Boolean(raw.is_anonymous),
+    rating: asNumber(raw.rating),
+    title: typeof raw.title === 'string' ? raw.title : null,
+    comment: typeof raw.comment === 'string' ? raw.comment : '',
+    images: Array.isArray(raw.images) ? (raw.images as string[]) : [],
+    created_at: String(raw.created_at ?? ''),
+    verified: Boolean(raw.booking_id),
+    booking_guest_name: typeof raw.booking_guest_name === 'string' ? raw.booking_guest_name : null,
+    booking_reference: typeof raw.booking_reference === 'string' ? raw.booking_reference : null,
+    booking_date: typeof raw.booking_date === 'string' ? raw.booking_date : null,
+    option_label: typeof raw.option_label === 'string' ? raw.option_label : null,
+    listing_title: typeof raw.listing_title === 'string' ? raw.listing_title : undefined,
+    listing_family:
+      raw.listing_family === 'stay' ? 'stay' : family === 'stay' ? 'stay' : 'tour',
+    listing_image: typeof raw.listing_image === 'string' ? raw.listing_image : null,
+    booking_guests: raw.booking_guests == null ? null : asNumber(raw.booking_guests, 0) || null,
+    hidden_at: typeof raw.hidden_at === 'string' ? raw.hidden_at : null,
+    unread: Boolean(raw.unread),
+    reported_by_me: Boolean(raw.reported_by_me),
+  };
+  const replyText = typeof raw.reply_text === 'string' ? raw.reply_text : '';
+  const reply: ReviewReplyRow | null = raw.reply_id
+    ? {
+        id: String(raw.reply_id),
+        review_id: review.id,
+        supplier_id: '',
+        reply_text: replyText,
+        created_at: String(raw.reply_created_at ?? ''),
+      }
+    : null;
+  return { review, reply };
+}
+
+export async function fetchSupplierReviewsWorkspace(
+  supplierId: string,
+  query: SupplierReviewsQuery = {}
+): Promise<SupplierReviewsWorkspace> {
+  if (!supabase) {
+    return {
+      overview: { count: 0, avg: null, awaiting: 0, written: 0, repliedWritten: 0, unread: 0, dist: [0, 0, 0, 0, 0] },
+      filteredCount: 0,
+      limit: query.limit ?? 20,
+      offset: query.offset ?? 0,
+      rows: [],
+      replies: {},
+      listings: [],
+      options: [],
+    };
+  }
+  const ownerSupplierId = await resolveSupplierId(supplierId);
+  const rating = query.rating === '' || query.rating == null ? null : query.rating;
+  const { data, error } = await supabase.rpc('supplier_list_reviews', {
+    p_supplier_id: ownerSupplierId,
+    p_listing_id: query.listingId || null,
+    p_option_label: query.optionLabel || null,
+    p_rating: rating,
+    p_reply: query.reply ?? 'all',
+    p_comments_only: Boolean(query.commentsOnly),
+    p_from: query.from || null,
+    p_to: query.to || null,
+    p_search: query.search || null,
+    p_sort: query.sort ?? 'newest',
+    p_limit: query.limit ?? 20,
+    p_offset: query.offset ?? 0,
+    p_highlight_id: query.highlightId || null,
+  });
+  if (error) throw new Error(error.message);
+  const payload = (data ?? {}) as Record<string, unknown>;
+  const overviewRaw = (payload.overview ?? {}) as Record<string, unknown>;
+  const distRaw = Array.isArray(overviewRaw.dist) ? overviewRaw.dist : [0, 0, 0, 0, 0];
+  const rowsRaw = Array.isArray(payload.rows) ? payload.rows : [];
+  const replies: Record<string, ReviewReplyRow> = {};
+  const rows: SupplierReviewDisplay[] = [];
+  for (const item of rowsRaw) {
+    if (!item || typeof item !== 'object') continue;
+    const mapped = mapWorkspaceRow(item as Record<string, unknown>);
+    rows.push(mapped.review);
+    if (mapped.reply) replies[mapped.review.id] = mapped.reply;
+  }
+  const listings = Array.isArray(payload.listings)
+    ? payload.listings
+        .filter((l): l is Record<string, unknown> => Boolean(l) && typeof l === 'object')
+        .map((l) => ({
+          id: String(l.id ?? ''),
+          title: String(l.title ?? 'Listing'),
+          image: typeof l.image === 'string' ? l.image : null,
+        }))
+    : [];
+  const options = Array.isArray(payload.options)
+    ? payload.options.map((o) => String(o)).filter(Boolean)
+    : [];
+  return {
+    overview: {
+      count: asNumber(overviewRaw.count),
+      avg: overviewRaw.avg == null ? null : asNumber(overviewRaw.avg),
+      awaiting: asNumber(overviewRaw.awaiting),
+      written: asNumber(overviewRaw.written),
+      repliedWritten: asNumber(overviewRaw.replied_written),
+      unread: asNumber(overviewRaw.unread),
+      dist: [
+        asNumber(distRaw[0]),
+        asNumber(distRaw[1]),
+        asNumber(distRaw[2]),
+        asNumber(distRaw[3]),
+        asNumber(distRaw[4]),
+      ],
+    },
+    filteredCount: asNumber(payload.filtered_count),
+    limit: asNumber(payload.limit, 20),
+    offset: asNumber(payload.offset),
+    rows,
+    replies,
+    listings,
+    options,
+  };
+}
+
+export async function fetchSupplierUnreadReviewCount(supplierId: string): Promise<number> {
+  if (!supabase) return 0;
+  const ownerSupplierId = await resolveSupplierId(supplierId);
+  const { data, error } = await supabase.rpc('supplier_unread_review_count', {
+    p_supplier_id: ownerSupplierId,
+  });
+  if (error) throw new Error(error.message);
+  return asNumber(data);
+}
+
+export async function markSupplierReviewRead(supplierId: string, reviewId: string): Promise<void> {
+  if (!supabase) return;
+  const ownerSupplierId = await resolveSupplierId(supplierId);
+  const { error } = await supabase.rpc('supplier_mark_review_read', {
+    p_supplier_id: ownerSupplierId,
+    p_review_id: reviewId,
+  });
+  if (error) throw new Error(error.message);
+}
+
+export async function markAllSupplierReviewsRead(supplierId: string): Promise<void> {
+  if (!supabase) return;
+  const ownerSupplierId = await resolveSupplierId(supplierId);
+  const { error } = await supabase.rpc('supplier_mark_all_reviews_read', {
+    p_supplier_id: ownerSupplierId,
+  });
+  if (error) throw new Error(error.message);
 }
 
 export type ContentReportReason =

@@ -266,7 +266,7 @@ export function ListingReviewsModal({ open, onClose, reviews, replies, listingTi
                 </div>
                 {replies[r.id]?.reply_text ? (
                   <div className="tv-public-review-reply">
-                    <p className="tv-public-review-reply__label">Response from the operator</p>
+                    <p className="tv-public-review-reply__label">Response from the experience provider</p>
                     <p className="mt-1 text-[15px] leading-[1.6] text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
                       {replies[r.id]!.reply_text}
                     </p>

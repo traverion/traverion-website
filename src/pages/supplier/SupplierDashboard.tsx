@@ -19,7 +19,7 @@ import {
   fetchCancellationRequestsForBookings,
   fetchLatestBookingMessages,
 } from '../../data/supabase-booking-ops';
-import { countUnrepliedWrittenReviewsForSupplier } from '../../data/supabase-reviews';
+import { countUnrepliedWrittenReviewsForSupplier, fetchSupplierUnreadReviewCount } from '../../data/supabase-reviews';
 import {
   bookingNeedsPickupCopy,
   bookingIsRental,
@@ -220,6 +220,7 @@ export default function SupplierDashboard() {
   const [unreadMessageCount, setUnreadMessageCount] = useState<number | null>(0);
   const [firstUnreadBookingId, setFirstUnreadBookingId] = useState<string | null>(null);
   const [unrepliedReviewCount, setUnrepliedReviewCount] = useState<number | null>(0);
+  const [unreadReviewCount, setUnreadReviewCount] = useState<number | null>(0);
   const [dashboardLoading, setDashboardLoading] = useState(true);
   const [dashboardError, setDashboardError] = useState<string | null>(null);
   const [cancelRequestsError, setCancelRequestsError] = useState<string | null>(null);
@@ -247,6 +248,7 @@ export default function SupplierDashboard() {
       setUnreadMessageCount(0);
       setFirstUnreadBookingId(null);
       setUnrepliedReviewCount(0);
+      setUnreadReviewCount(0);
       setDashboardError(null);
       setCancelRequestsError(null);
       setDashboardLoading(false);
@@ -279,6 +281,7 @@ export default function SupplierDashboard() {
       }),
       fetchSupplierProfile(uid),
       countUnrepliedWrittenReviewsForSupplier(uid),
+      fetchSupplierUnreadReviewCount(uid),
     ]);
     if (gen !== dashboardLoadGenRef.current) return;
     const failures: string[] = [];
@@ -354,6 +357,12 @@ export default function SupplierDashboard() {
       noteFailure('review_replies');
       setUnrepliedReviewCount(null);
     }
+    if (settled[4].status === 'fulfilled') {
+      setUnreadReviewCount(settled[4].value);
+    } else {
+      noteFailure('review_unread');
+      setUnreadReviewCount(null);
+    }
 
     // Schedule and bookings are ready. Unread counts must not hold the first paint.
     if (gen === dashboardLoadGenRef.current) setDashboardLoading(false);
@@ -409,6 +418,7 @@ export default function SupplierDashboard() {
       setUnreadMessageCount(0);
       setFirstUnreadBookingId(null);
       setUnrepliedReviewCount(0);
+      setUnreadReviewCount(0);
       setDashboardError(null);
       setCancelRequestsError(null);
     };
@@ -568,7 +578,8 @@ export default function SupplierDashboard() {
     openCancelCount +
     refundDueCount +
     (unreadMessageCount ?? 0) +
-    (unrepliedReviewCount ?? 0);
+    (unrepliedReviewCount ?? 0) +
+    (unreadReviewCount ?? 0);
 
   const todayEmptyCopy = partnerTodayEmptyScheduleCopy(attentionCount);
 
@@ -1386,6 +1397,18 @@ export default function SupplierDashboard() {
                 onClick={() =>
                   openSupplierInbox(firstUnreadBookingId ?? undefined, { unreadOnly: true })
                 }
+              />
+            )}
+            {(unreadReviewCount ?? 0) > 0 && (
+              <AttentionItem
+                tone="info"
+                title={
+                  unreadReviewCount === 1
+                    ? 'New review received'
+                    : `${unreadReviewCount} new reviews received`
+                }
+                detail="Open Reviews to read the latest guest feedback"
+                onClick={() => openSupplierReviews()}
               />
             )}
             {(unrepliedReviewCount ?? 0) > 0 && (

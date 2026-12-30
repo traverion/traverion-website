@@ -2,7 +2,7 @@
  * Partner information architecture — single source for sidebar / More sheet labels.
  *
  * Flat workspace nav (unified Bookings):
- *   Home · Calendar · Bookings · Listings · Inbox · Income · Analytics · Support · Settings
+ *   Home · Calendar · Bookings · Listings · Inbox · Reviews · Income · Analytics · Support · Settings
  *
  * Category-specific booking desks remain as deep-link routes only.
  */
@@ -171,6 +171,7 @@ export const PARTNER_SIDEBAR_PRIMARY: PartnerSidebarEntry[] = [
   { kind: 'item', id: 'bookings', label: 'Bookings', icon: Calendar },
   { kind: 'item', id: 'listings', label: 'Listings', icon: MapPin },
   { kind: 'item', id: 'inbox', label: 'Inbox', icon: MessageSquare },
+  { kind: 'item', id: 'reviews', label: 'Reviews', icon: Star },
   { kind: 'item', id: 'earnings', label: 'Income & Payouts', icon: Wallet },
   { kind: 'item', id: 'performance', label: 'Analytics', icon: TrendingUp },
 ];
@@ -297,7 +298,10 @@ export const PARTNER_MORE_GROUPS: PartnerNavGroup[] = [
   {
     id: 'operate',
     label: 'Overview',
-    items: [{ id: 'inbox', label: 'Inbox', icon: MessageSquare }],
+    items: [
+      { id: 'inbox', label: 'Inbox', icon: MessageSquare },
+      { id: 'reviews', label: 'Reviews', icon: Star },
+    ],
   },
   {
     id: 'business',
@@ -305,7 +309,6 @@ export const PARTNER_MORE_GROUPS: PartnerNavGroup[] = [
     items: [
       { id: 'earnings', label: 'Income & Payouts', icon: Wallet },
       { id: 'performance', label: 'Analytics', icon: TrendingUp },
-      { id: 'reviews', label: 'Reviews', icon: Star },
       PARTNER_NAV_OFFERS,
     ],
   },

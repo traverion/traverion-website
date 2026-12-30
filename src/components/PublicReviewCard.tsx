@@ -22,8 +22,9 @@ function formatReviewDate(iso: string): string {
 export default function PublicReviewCard({
   review,
   reply,
-  replyFromLabel = 'operator',
+  replyFromLabel: _replyFromLabel = 'operator',
 }: Props) {
+  void _replyFromLabel;
   const replyText = (reply?.reply_text ?? '').trim();
   const title = (review.title ?? '').trim();
 
@@ -56,7 +57,7 @@ export default function PublicReviewCard({
       {replyText ? (
         <div className="tv-public-review-reply">
           <p className="tv-public-review-reply__label">
-            Response from the {replyFromLabel}
+            Response from the experience provider
           </p>
           <p className="mt-1 text-sm leading-relaxed text-ink break-words [overflow-wrap:anywhere] whitespace-pre-wrap">
             {replyText}

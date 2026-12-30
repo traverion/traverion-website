@@ -25,6 +25,7 @@ describe('partnerNav IA', () => {
       'bookings',
       'listings',
       'inbox',
+      'reviews',
       'earnings',
       'performance',
     ]);
@@ -54,6 +55,7 @@ describe('partnerNav IA', () => {
       'bookings',
       'listings',
       'inbox',
+      'reviews',
       'earnings',
       'performance',
     ]);

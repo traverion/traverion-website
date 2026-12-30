@@ -17,6 +17,7 @@ import {
 import { BRAND_LOGO_SRC } from '../../lib/brandAssets';
 import { prefetchPartnerSection } from '../../lib/partner-section-prefetch';
 import PartnerInboxUnreadBadge from './PartnerInboxUnreadBadge';
+import PartnerReviewsUnreadBadge from './PartnerReviewsUnreadBadge';
 
 type PartnerSidebarProps = {
   primary: PartnerSidebarEntry[];
@@ -37,6 +38,8 @@ type PartnerSidebarProps = {
   onToggleCollapsed?: () => void;
   /** Unread Inbox conversations. Hidden when zero. */
   unreadInboxCount?: number;
+  /** Unread published reviews. Hidden when zero. */
+  unreadReviewsCount?: number;
 };
 
 function NavButton({
@@ -48,6 +51,7 @@ function NavButton({
   disabled,
   badge,
   countBadge = 0,
+  countKind = 'inbox',
 }: {
   item: Pick<PartnerNavItem, 'label' | 'icon'> & { id: string };
   active: boolean;
@@ -57,10 +61,12 @@ function NavButton({
   disabled?: boolean;
   badge?: string;
   countBadge?: number;
+  countKind?: 'inbox' | 'reviews';
 }) {
+  const unreadNoun = countKind === 'reviews' ? 'review' : 'conversation';
   const unreadLabel =
     countBadge > 0
-      ? `${item.label}, ${countBadge} unread conversation${countBadge === 1 ? '' : 's'}`
+      ? `${item.label}, ${countBadge} unread ${unreadNoun}${countBadge === 1 ? '' : 's'}`
       : item.label;
   return (
     <button
@@ -109,7 +115,11 @@ function NavButton({
       {collapsed ? (
         <>
           <span className="sr-only">{unreadLabel}</span>
-          <PartnerInboxUnreadBadge count={countBadge} compact />
+          {countKind === 'reviews' ? (
+            <PartnerReviewsUnreadBadge count={countBadge} compact />
+          ) : (
+            <PartnerInboxUnreadBadge count={countBadge} compact />
+          )}
         </>
       ) : (
         <>
@@ -119,7 +129,11 @@ function NavButton({
               {badge}
             </span>
           ) : null}
-          <PartnerInboxUnreadBadge count={countBadge} />
+          {countKind === 'reviews' ? (
+            <PartnerReviewsUnreadBadge count={countBadge} />
+          ) : (
+            <PartnerInboxUnreadBadge count={countBadge} />
+          )}
         </>
       )}
     </button>
@@ -189,6 +203,7 @@ export default function PartnerSidebar({
   collapsed,
   onToggleCollapsed,
   unreadInboxCount = 0,
+  unreadReviewsCount = 0,
 }: PartnerSidebarProps) {
   // onCreate / canCreate remain on the props type for SupplierLayout compatibility;
   // Create listing is offered from Listings and Home instead of the sidebar.
@@ -286,7 +301,14 @@ export default function PartnerSidebar({
                   item={entry}
                   active={activeSection === entry.id}
                   collapsed={collapsed}
-                  countBadge={entry.id === 'inbox' ? unreadInboxCount : 0}
+                  countBadge={
+                    entry.id === 'inbox'
+                      ? unreadInboxCount
+                      : entry.id === 'reviews'
+                        ? unreadReviewsCount
+                        : 0
+                  }
+                  countKind={entry.id === 'reviews' ? 'reviews' : 'inbox'}
                   onClick={() => onNavigate(entry.id)}
                 />
               </div>
