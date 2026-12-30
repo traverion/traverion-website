@@ -19,6 +19,7 @@ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import Stripe from 'https://esm.sh/stripe@16.12.0?target=deno';
 import { resolveStripeMoneySecretFromEnv } from '../_shared/resolve-stripe-money-secret.ts';
+import { partnerSiteOrigin } from '../_shared/site-origins.ts';
 import { isStripeTestPublishableKey, isStripeLivePublishableKey } from '../_shared/stripe-payment-mode.ts';
 import { mirrorConnectAccount, connectCanReceiveTransfers } from '../_shared/connect-account-mirror.ts';
 import {
@@ -213,7 +214,7 @@ function parseStoredAcceptance(value: Body['stored_acceptance']): StoredAcceptan
 
 const SUPPLIER_TERMS_VERSION = '2026-04-06';
 
-const PARTNER_PORTAL_ORIGIN = 'https://partner.traverion.com';
+const PARTNER_PORTAL_ORIGIN = partnerSiteOrigin();
 
 /** Connect Account Link returns must land on the partner portal, never the marketing site alone. */
 function allowlistedOrigin(raw: string | undefined, publicSite: string, extras: string[]): string {

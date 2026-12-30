@@ -17,6 +17,11 @@ import {
 } from './supabase-availability';
 import { tourPublicAvailabilityRemaining } from '../lib/tour-check-availability';
 import { listingTourCapacityFromOptions, capacitySpotsFromBookingOptions } from '../lib/availability-ops';
+import { evaluateDepartureBookingWindow } from '../lib/last-minute-booking';
+import {
+  normalizeBookingCutoffHours,
+  resolveDepartureTimezone,
+} from '../lib/tour-departure-cutoff';
 import type { BookingRow } from './supabase-bookings';
 import type { PurchaseSnapshot } from '../lib/purchase-snapshot';
 
@@ -97,6 +102,12 @@ export async function listTourRescheduleDepartures(params: {
   }
 
   const fallbackCap = listingTourCapacityFromOptions(capacitySpotsFromBookingOptions([option]));
+  const timeZone = resolveDepartureTimezone(
+    extras.departureTimezone ?? (booking.purchase_snapshot as PurchaseSnapshot | null | undefined)?.departureTimezone
+  );
+  const cutoffHours = normalizeBookingCutoffHours(
+    option.bookingCutoffHoursBeforeStart ?? extras.bookingCutoffHoursBeforeStart ?? 0
+  );
   const out: RescheduleDepartureOption[] = [];
   const seen = new Set<string>();
 
@@ -116,6 +127,13 @@ export async function listTourRescheduleDepartures(params: {
       const key = `${day}|${startTimeHm}`;
       if (seen.has(key)) continue;
       seen.add(key);
+      const window = evaluateDepartureBookingWindow({
+        bookingDate: day,
+        startTimeHm,
+        cutoffHoursBeforeStart: cutoffHours,
+        timeZone,
+      });
+      if (!window.ok) continue;
 
       const slotCap =
         typeof option.maxSpotsPerSlot === 'number' && option.maxSpotsPerSlot >= 1

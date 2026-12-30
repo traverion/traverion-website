@@ -2,8 +2,8 @@
  * Stripe processing-fee attribution.
  * The fee lives in the settlement currency of the balance transaction.
  * The customer charge currency is stored separately.
- * Commission is reduced by the fee only when those currencies match.
- * No exchange rate is invented, and mixed currencies are never summed.
+ * When currencies differ, the fee is converted back to the charge currency
+ * only with the recorded Stripe exchange rate. No rate is invented.
  */
 
 export type StripeFeeDetail = {
@@ -59,6 +59,12 @@ export function recordStripeProcessingFee(input: StripeFeeCaptureInput): Recorde
   }
   const currenciesAligned = chargeCurrency === feeCurrency;
   const refundFeeReturnedMinor = Math.max(0, Math.round(Number(input.refundFeeReturnedMinor ?? 0)));
+  const feeInChargeCurrency = convertFeeMinor({
+    feeMinor: input.feeMinor,
+    feeCurrency,
+    targetCurrency: chargeCurrency,
+    exchangeRate: input.exchangeRate ?? null,
+  });
   return {
     chargeCurrency,
     feeCurrency,
@@ -72,8 +78,9 @@ export function recordStripeProcessingFee(input: StripeFeeCaptureInput): Recorde
     feeDetails: input.feeDetails ?? [],
     refundFeeReturnedMinor,
     currenciesAligned,
-    platformRevenueAfterFeeMinor: currenciesAligned ? input.commissionMinor - input.feeMinor : null,
-    conversionRequired: !currenciesAligned,
+    platformRevenueAfterFeeMinor:
+      feeInChargeCurrency == null ? null : input.commissionMinor - feeInChargeCurrency,
+    conversionRequired: !currenciesAligned && feeInChargeCurrency == null,
   };
 }
 

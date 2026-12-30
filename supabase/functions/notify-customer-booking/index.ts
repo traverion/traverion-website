@@ -1471,6 +1471,7 @@ const handler = async (req: Request): Promise<Response> => {
           entityId: body.bookingId,
           status: 'failed',
           errorMessage: sent.error,
+          payload: { from: fromEmail, to: [to], subject, text, html },
         });
       }
       return json(
@@ -1489,6 +1490,7 @@ const handler = async (req: Request): Promise<Response> => {
         entityId: body.bookingId ?? undefined,
         providerMessageId: sent.id,
         status: 'sent',
+        payload: { from: fromEmail, to: [to], subject, text, html },
       });
     }
 

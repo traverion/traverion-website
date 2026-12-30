@@ -25,7 +25,11 @@ export const EMAIL_THEME = {
 } as const;
 
 const FONT = 'Arial,Helvetica,sans-serif';
-const LOGO = 'https://www.traverion.com/traverionlogotransparent.png?v=5';
+
+function emailLogoUrl(siteUrl?: string): string {
+  const site = (siteUrl ?? 'https://www.traverion.com').replace(/\/$/, '');
+  return `${site}/traverionlogotransparent.png?v=5`;
+}
 
 export function emailDetailRow(label: string, value: string): string {
   if (!value.trim()) return '';
@@ -220,7 +224,7 @@ export function transactionalEmailDocument(params: {
   <table role="presentation" cellspacing="0" cellpadding="0">
   <tr>
     <td style="background:${EMAIL_THEME.logoPlate};border-radius:8px;padding:6px 8px;vertical-align:middle;">
-      <img src="${LOGO}" width="36" height="36" alt="" style="display:block;width:36px;height:36px;border:0;"/>
+      <img src="${emailLogoUrl(site)}" width="36" height="36" alt="" style="display:block;width:36px;height:36px;border:0;"/>
     </td>
     <td style="padding-left:12px;vertical-align:middle;font-family:${FONT};font-size:18px;font-weight:700;letter-spacing:0.04em;color:${EMAIL_THEME.text};">TRAVERION</td>
   </tr>

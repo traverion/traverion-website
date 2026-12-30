@@ -1,5 +1,6 @@
 import { fromMinorUnits, toMinorUnits } from './commercial-money';
 import { bookingPaymentWasCollected, isPaidPaymentStatus, normalizePaymentStatus } from './payment-states';
+import { convertFeeMinor } from './stripe-processing-fee';
 
 export type FinanceDatePreset = 'today' | 'last_7' | 'last_30' | 'this_month' | 'this_year' | 'custom';
 
@@ -49,6 +50,7 @@ export type FinanceFeeRow = {
   platform_revenue_after_fee_minor?: number | null;
   conversion_required?: boolean | null;
   refund_fee_returned_minor?: number | null;
+  exchange_rate?: number | null;
   recorded_at?: string | null;
 };
 
@@ -172,6 +174,24 @@ export type FinanceBookingBreakdown = {
   earningsAfterFeesMinor: number | null;
   feePending: boolean;
 };
+
+function recordedFeeInChargeCurrency(
+  fee: FinanceFeeRow,
+  booking?: FinanceBookingRow
+): { currency: string; minor: number } | null {
+  const raw = Number(fee.stripe_fee_minor) - Math.max(0, Number(fee.refund_fee_returned_minor) || 0);
+  if (!Number.isFinite(raw)) return null;
+  const chargeCurrency = currencyCode(fee.charge_currency || booking?.currency || fee.currency);
+  const feeCurrency = currencyCode(fee.fee_currency || fee.currency);
+  const converted = convertFeeMinor({
+    feeMinor: raw,
+    feeCurrency,
+    targetCurrency: chargeCurrency,
+    exchangeRate: fee.exchange_rate ?? null,
+  });
+  if (converted == null) return null;
+  return { currency: chargeCurrency, minor: converted };
+}
 
 function currencyCode(raw: string | null | undefined): string {
   return (raw ?? '').trim().toUpperCase() || 'EUR';
@@ -379,27 +399,31 @@ export function buildFinanceDashboard(input: {
       const booking = bookingById.get(fee.booking_id);
       const at = fee.recorded_at || booking?.created_at;
       if (!inFinanceRange(at, input.range) && !paidBookingIdsInRange.has(fee.booking_id)) continue;
-      const feeCurrency = currencyCode(fee.fee_currency || fee.currency);
-      const row = bucket(feeCurrency);
-      const feeMinor = Number(fee.stripe_fee_minor) - Math.max(0, Number(fee.refund_fee_returned_minor) || 0);
-      if (!Number.isFinite(feeMinor)) {
+      const converted = recordedFeeInChargeCurrency(fee, booking);
+      const chargeCurrency = currencyCode(fee.charge_currency || booking?.currency || fee.currency);
+      const row = bucket(chargeCurrency);
+      if (!converted) {
         row.processingFeesIncomplete = true;
         row.processingFeesMinor = null;
-      } else {
-        row.processingFeesMinor = (row.processingFeesMinor ?? 0) + feeMinor;
+      } else if (row.processingFeesMinor != null) {
+        row.processingFeesMinor += converted.minor;
       }
-      if (fee.conversion_required) row.processingFeesIncomplete = true;
-      transactions.push({
-        id: `fee:${fee.booking_id}`,
-        at: at ?? null,
-        currency: feeCurrency,
-        kind: 'processing_fee',
-        label: 'Stripe processing fee',
-        reference: booking?.public_reference?.trim() || fee.booking_id.slice(0, 8),
-        supplierName: booking?.supplier_name?.trim() || 'Supplier',
-        minor: Math.max(0, feeMinor),
-        bookingId: fee.booking_id,
-      });
+      if (fee.conversion_required && fee.platform_revenue_after_fee_minor == null) {
+        row.processingFeesIncomplete = true;
+      }
+      if (converted) {
+        transactions.push({
+          id: `fee:${fee.booking_id}`,
+          at: at ?? null,
+          currency: converted.currency,
+          kind: 'processing_fee',
+          label: 'Stripe processing fee',
+          reference: booking?.public_reference?.trim() || fee.booking_id.slice(0, 8),
+          supplierName: booking?.supplier_name?.trim() || 'Supplier',
+          minor: Math.max(0, converted.minor),
+          bookingId: fee.booking_id,
+        });
+      }
     }
   }
 
@@ -565,7 +589,7 @@ export function buildFinanceDashboard(input: {
     if (!bookingPaymentWasCollected(booking.payment_status) && !isPaidPaymentStatus(booking.payment_status)) continue;
     const snapshot = snapshotByBooking.get(booking.id);
     const fee = feeByBooking.get(booking.id);
-    const feeMinor = fee ? Number(fee.stripe_fee_minor) - Math.max(0, Number(fee.refund_fee_returned_minor) || 0) : null;
+    const converted = fee ? recordedFeeInChargeCurrency(fee, booking) : null;
     const commissionMinor = snapshot ? Number(snapshot.remaining_commission_minor) : null;
     const feePending = feesAvailable && !fee && isPaidPaymentStatus(booking.payment_status);
     bookingBreakdowns.push({
@@ -576,12 +600,14 @@ export function buildFinanceDashboard(input: {
       customerPaidMinor: paymentMinor(booking),
       supplierEarningsMinor: snapshot ? Number(snapshot.remaining_supplier_minor) : null,
       commissionMinor,
-      processingFeeMinor: fee && Number.isFinite(feeMinor) ? feeMinor : null,
+      processingFeeMinor: converted ? converted.minor : null,
       otherPlatformFeesMinor: ledgerAvailable ? 0 : null,
       earningsAfterFeesMinor:
-        commissionMinor != null && feeMinor != null && Number.isFinite(feeMinor) && !fee?.conversion_required
-          ? commissionMinor - feeMinor
-          : null,
+        fee?.platform_revenue_after_fee_minor != null
+          ? Number(fee.platform_revenue_after_fee_minor)
+          : commissionMinor != null && converted != null
+            ? commissionMinor - converted.minor
+            : null,
       feePending,
     });
   }

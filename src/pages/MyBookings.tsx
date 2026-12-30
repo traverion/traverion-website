@@ -1662,7 +1662,8 @@ export default function MyBookings({ onNavigate, onTourSelect }: MyBookingsProps
                       onDone={() => void load()}
                     />
                   ) : null}
-                  {tripDetailTab === 'overview' && tripView === 'upcoming' ? (
+                  {tripDetailTab === 'overview' &&
+                  (tripView === 'upcoming' || tripView === 'cancelled') ? (
                     <SupplierCancelResolutionPanel
                       booking={b}
                       listingExtras={ops?.listing_extras}

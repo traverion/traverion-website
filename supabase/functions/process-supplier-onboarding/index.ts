@@ -17,6 +17,7 @@ import {
   verificationEmailIdempotencyKey,
 } from '../_shared/supplier-onboarding-job.ts';
 import { stripeRecipientVerificationComplete } from '../_shared/stripe-recipient-verification.ts';
+import { partnerSiteOrigin } from '../_shared/site-origins.ts';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -213,7 +214,7 @@ serve(async (req) => {
       if (email) {
         const message = verificationConfirmationEmail(
           String(profile?.display_name ?? ''),
-          Deno.env.get('PARTNER_PORTAL_URL') ?? 'https://partner.traverion.com/partner'
+          `${partnerSiteOrigin()}/partner`
         );
         const queued = await enqueueTransactionalEmail(admin, {
           idempotencyKey: verificationEmailIdempotencyKey(supplierId),

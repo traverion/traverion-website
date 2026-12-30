@@ -247,4 +247,111 @@ describe('Admin finance dashboard', () => {
     expect(model.overviewByCurrency.USD.commissionRevenueMinor).toBeNull();
     expect(model.missingSnapshotBookingIds).toEqual(['missing']);
   });
+
+  it('converts a USD stay fee with the recorded Stripe rate before subtracting from USD commission', () => {
+    const model = buildFinanceDashboard({
+      range,
+      bookings: [
+        {
+          id: 'stay',
+          public_reference: 'TV-EJZ8UWLZ',
+          supplier_id: 's1',
+          status: 'confirmed',
+          payment_status: 'paid',
+          amount_paid: 140,
+          original_amount_paid: 140,
+          refunded_amount: 0,
+          currency: 'USD',
+          created_at: '2026-12-28T10:00:00Z',
+        },
+      ],
+      snapshots: [
+        {
+          booking_id: 'stay',
+          supplier_id: 's1',
+          currency: 'USD',
+          gross_minor: 14000,
+          commission_minor: 2100,
+          supplier_minor: 11900,
+          remaining_gross_minor: 14000,
+          remaining_commission_minor: 2100,
+          remaining_supplier_minor: 11900,
+        },
+      ],
+      fees: [
+        {
+          booking_id: 'stay',
+          charge_currency: 'usd',
+          fee_currency: 'eur',
+          stripe_fee_minor: 703,
+          commission_minor: 2100,
+          platform_revenue_after_fee_minor: 1353,
+          conversion_required: false,
+          exchange_rate: 0.940943,
+          refund_fee_returned_minor: 0,
+        },
+      ],
+      earningItems: [],
+      payoutPeriods: [],
+      ledger: [],
+      suppliers: [],
+    });
+    expect(model.overviewByCurrency.USD.processingFeesMinor).toBe(747);
+    expect(model.overviewByCurrency.USD.earningsAfterFeesMinor).toBe(1353);
+    expect(model.overviewByCurrency.EUR.processingFeesMinor).toBe(0);
+    expect(model.overviewByCurrency.EUR.commissionRevenueMinor).toBe(0);
+    expect(model.bookingBreakdowns[0]?.processingFeeMinor).toBe(747);
+    expect(model.bookingBreakdowns[0]?.earningsAfterFeesMinor).toBe(1353);
+  });
+
+  it('leaves mixed-currency fees incomplete when the recorded exchange rate is missing', () => {
+    const model = buildFinanceDashboard({
+      range,
+      bookings: [
+        {
+          id: 'stay',
+          public_reference: 'TV-USD',
+          status: 'confirmed',
+          payment_status: 'paid',
+          amount_paid: 140,
+          original_amount_paid: 140,
+          refunded_amount: 0,
+          currency: 'USD',
+          created_at: '2026-12-28T10:00:00Z',
+        },
+      ],
+      snapshots: [
+        {
+          booking_id: 'stay',
+          supplier_id: 's1',
+          currency: 'USD',
+          gross_minor: 14000,
+          commission_minor: 2100,
+          supplier_minor: 11900,
+          remaining_gross_minor: 14000,
+          remaining_commission_minor: 2100,
+          remaining_supplier_minor: 11900,
+        },
+      ],
+      fees: [
+        {
+          booking_id: 'stay',
+          charge_currency: 'usd',
+          fee_currency: 'eur',
+          stripe_fee_minor: 703,
+          conversion_required: true,
+          platform_revenue_after_fee_minor: null,
+          exchange_rate: null,
+        },
+      ],
+      earningItems: [],
+      payoutPeriods: [],
+      ledger: [],
+      suppliers: [],
+    });
+    expect(model.overviewByCurrency.USD.processingFeesIncomplete).toBe(true);
+    expect(model.overviewByCurrency.USD.earningsAfterFeesMinor).toBeNull();
+    expect(model.bookingBreakdowns[0]?.processingFeeMinor).toBeNull();
+    expect(model.bookingBreakdowns[0]?.earningsAfterFeesMinor).toBeNull();
+  });
 });

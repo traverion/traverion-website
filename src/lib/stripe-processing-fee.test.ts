@@ -22,7 +22,7 @@ describe('Stripe processing fee currency attribution', () => {
     expect(row.conversionRequired).toBe(false);
   });
 
-  it('does not subtract a EUR settlement fee from a USD commission', () => {
+  it('converts a EUR settlement fee with the recorded Stripe rate before subtracting from USD commission', () => {
     const row = recordStripeProcessingFee({
       chargeCurrency: 'usd',
       chargeAmountMinor: 10000,
@@ -40,9 +40,21 @@ describe('Stripe processing fee currency attribution', () => {
     expect(row.chargeCurrency).toBe('usd');
     expect(row.feeCurrency).toBe('eur');
     expect(row.stripeFeeMinor).toBe(506);
+    expect(row.platformRevenueAfterFeeMinor).toBe(1300 - 542);
+    expect(row.conversionRequired).toBe(false);
+    expect(row.exchangeRate).toBe(0.934385);
+  });
+
+  it('leaves platform revenue unset when currencies differ and no exchange rate is recorded', () => {
+    const row = recordStripeProcessingFee({
+      chargeCurrency: 'usd',
+      chargeAmountMinor: 10000,
+      commissionMinor: 1300,
+      feeMinor: 506,
+      feeCurrency: 'eur',
+    });
     expect(row.platformRevenueAfterFeeMinor).toBeNull();
     expect(row.conversionRequired).toBe(true);
-    expect(row.exchangeRate).toBe(0.934385);
   });
 
   it('records a non-returned processing fee after a full refund', () => {
@@ -57,6 +69,7 @@ describe('Stripe processing fee currency attribution', () => {
     expect(row.refundFeeReturnedMinor).toBe(0);
     expect(row.stripeFeeMinor).toBe(506);
     expect(row.platformRevenueAfterFeeMinor).toBeNull();
+    expect(row.conversionRequired).toBe(true);
   });
 
   it('records a same-currency fee after a partial refund without changing supplier terms', () => {

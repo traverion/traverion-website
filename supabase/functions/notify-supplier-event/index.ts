@@ -33,6 +33,7 @@ import { isAuthorizedServiceRoleRequest } from '../_shared/notify-customer-booki
 import { guestPhoneFromBookingNotes } from '../_shared/booking-notes.ts';
 import { authUserVerifiedEmail } from '../_shared/auth-verified-email.ts';
 import { notifyUnpaidCheckoutFromPaymentStatus } from '../_shared/notify-unpaid-checkout.ts';
+import { partnerSiteOrigin, travelerSiteOrigin } from '../_shared/site-origins.ts';
 import { travelerOwnsCheckoutBooking } from '../_shared/booking-traveler-ownership.ts';
 import { resolveSupplierEmailIdempotencyKey } from '../_shared/transactional-idempotency-key.ts';
 import {
@@ -180,7 +181,11 @@ function json(body: unknown, status = 200): Response {
 // an env override here would just be a dangling, never-set reference).
 function siteBase(payload: Payload): string {
   void payload;
-  return 'https://partner.traverion.com';
+  return partnerSiteOrigin();
+}
+
+function travelerSiteBase(): string {
+  return travelerSiteOrigin();
 }
 
 function eventSubject(payload: Payload): string {
@@ -508,7 +513,7 @@ function eventHtml(payload: Payload): string {
       bodyHtml: '',
       ctaUrl: portal,
       ctaLabel: 'Open supplier portal',
-      siteUrl: 'https://www.traverion.com',
+      siteUrl: travelerSiteBase(),
     });
   }
 
@@ -519,7 +524,7 @@ function eventHtml(payload: Payload): string {
       bodyHtml: '',
       ctaUrl: `${base}/partner/onboarding`,
       ctaLabel: 'View verification',
-      siteUrl: 'https://www.traverion.com',
+      siteUrl: travelerSiteBase(),
     });
   }
   if (payload.eventType === 'verification_complete') {
@@ -529,7 +534,7 @@ function eventHtml(payload: Payload): string {
       bodyHtml: '',
       ctaUrl: `${base}/partner/onboarding`,
       ctaLabel: 'View verification',
-      siteUrl: 'https://www.traverion.com',
+      siteUrl: travelerSiteBase(),
     });
   }
   if (payload.eventType === 'verification_action_required') {
@@ -539,7 +544,7 @@ function eventHtml(payload: Payload): string {
       bodyHtml: '',
       ctaUrl: `${base}/partner/onboarding`,
       ctaLabel: 'Review details',
-      siteUrl: 'https://www.traverion.com',
+      siteUrl: travelerSiteBase(),
     });
   }
 
@@ -551,7 +556,7 @@ function eventHtml(payload: Payload): string {
       bodyHtml: '',
       ctaUrl: settingsUrl,
       ctaLabel: 'Open Settings',
-      siteUrl: 'https://www.traverion.com',
+      siteUrl: travelerSiteBase(),
     });
   }
 
@@ -567,7 +572,7 @@ function eventHtml(payload: Payload): string {
       ],
       message: payload.messagePreview ?? '',
       ctaUrl: bookingsUrl,
-      siteUrl: 'https://www.traverion.com',
+      siteUrl: travelerSiteBase(),
     });
   }
 
@@ -833,7 +838,7 @@ function eventHtml(payload: Payload): string {
     ctaUrl: bookingsUrl,
     ctaLabel,
     preheader: headline,
-    siteUrl: 'https://www.traverion.com',
+    siteUrl: travelerSiteBase(),
     statusChip: payload.eventType === 'new_booking' && payload.bookingPaymentStatus === 'paid' ? 'Paid' : undefined,
   });
 }
@@ -1696,6 +1701,7 @@ const handler = async (req: Request): Promise<Response> => {
         entityId: payload.bookingId ?? payload.supplierId,
         status: 'failed',
         errorMessage: sent.error,
+        payload: { from: fromEmail, to: recipientList, subject, text: textBody, html: htmlBody },
       });
       return json({ success: false, error: 'Email could not be sent. Delivery is not available right now.' }, 500);
     }
@@ -1709,6 +1715,7 @@ const handler = async (req: Request): Promise<Response> => {
       entityId: payload.bookingId ?? payload.supplierId,
       providerMessageId: sent.id,
       status: 'sent',
+      payload: { from: fromEmail, to: recipientList, subject, text: textBody, html: htmlBody },
     });
 
     const now = new Date().toISOString();

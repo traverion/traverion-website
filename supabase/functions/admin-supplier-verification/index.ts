@@ -28,6 +28,7 @@ import {
   verificationEmailIdempotencyKey,
   verificationFinalizePlan,
 } from '../_shared/supplier-onboarding-job.ts';
+import { partnerSiteOrigin, travelerSiteOrigin } from '../_shared/site-origins.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -35,7 +36,7 @@ const cors = {
 };
 
 const SIGNED_URL_TTL = 3600;
-const PARTNER_PORTAL = 'https://partner.traverion.com';
+const PARTNER_PORTAL = partnerSiteOrigin();
 
 async function attachBookingProcessingFee(
   admin: ReturnType<typeof createClient>,
@@ -50,7 +51,7 @@ async function attachBookingProcessingFee(
   const { data: fee, error } = await admin
     .from('booking_stripe_processing_fees')
     .select(
-      'booking_id, currency, charge_currency, fee_currency, stripe_fee_minor, commission_minor, platform_revenue_after_fee_minor, conversion_required, refund_fee_returned_minor, recorded_at'
+      'booking_id, currency, charge_currency, fee_currency, stripe_fee_minor, commission_minor, platform_revenue_after_fee_minor, conversion_required, refund_fee_returned_minor, exchange_rate, recorded_at'
     )
     .eq('booking_id', bookingId)
     .maybeSingle();
@@ -113,7 +114,7 @@ function verificationDecisionHtml(opts: {
 </td></tr>
 </table>
 <p style="font-size:12px;color:#9ca3af;margin-top:16px;">You are receiving this because you manage a supplier account on Traverion.</p>
-<p style="font-size:12px;color:#9ca3af;"><a href="https://www.traverion.com" style="color:#003580;">traverion.com</a></p>
+<p style="font-size:12px;color:#9ca3af;"><a href="${travelerSiteOrigin()}" style="color:#003580;">traverion.com</a></p>
 </td></tr></table></body></html>`;
 }
 
@@ -415,7 +416,7 @@ async function queueVerifiedConfirmation(
   if (!email) return { sent: false, skipped: true, reason: 'missing_email' };
   const message = verificationConfirmationEmail(
     displayName,
-    Deno.env.get('PARTNER_PORTAL_URL') ?? 'https://partner.traverion.com/partner'
+    `${partnerSiteOrigin()}/partner`
   );
   const queued = await enqueueTransactionalEmail(admin, {
     idempotencyKey: verificationEmailIdempotencyKey(supplierId),
@@ -1986,7 +1987,7 @@ serve(async (req) => {
     const { data, error } = await admin
       .from('booking_stripe_processing_fees')
       .select(
-        'booking_id, currency, charge_currency, fee_currency, stripe_fee_minor, commission_minor, platform_revenue_after_fee_minor, conversion_required, refund_fee_returned_minor, recorded_at'
+        'booking_id, currency, charge_currency, fee_currency, stripe_fee_minor, commission_minor, platform_revenue_after_fee_minor, conversion_required, refund_fee_returned_minor, exchange_rate, recorded_at'
       )
       .order('recorded_at', { ascending: false })
       .limit(5000);

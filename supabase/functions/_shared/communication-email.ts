@@ -1,5 +1,6 @@
 /** Branded HTML + plain-text templates for communication notifications. */
 import { escapeHtml, transactionalEmailDocument } from './transactional-html.ts';
+import { travelerSiteOrigin } from './site-origins.ts';
 
 export const COMM_FROM_DEFAULT = 'Traverion <no-reply@traverion.com>';
 export const COMM_INTERNAL_TO_DEFAULT = 'info@traverion.com';
@@ -71,7 +72,7 @@ export function communicationConfirmHtml(params: {
     bodyHtml: `<p style="margin:0 0 12px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#1a1f26;">Your reference number is <strong style="color:#0b3d6e;">${escapeHtml(params.reference)}</strong>.</p>
 ${params.detailsHtml}
 <p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#5c6570;">If you need to provide additional information, you can reply to this email.</p>`,
-    ctaUrl: 'https://www.traverion.com',
+    ctaUrl: travelerSiteOrigin(),
     ctaLabel: 'Visit Traverion',
     footerNote: params.footerNote ?? 'The Traverion Team · info@traverion.com',
   });

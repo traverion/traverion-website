@@ -61,6 +61,7 @@ describe('Phase 3: supplier cancel → customer refund or reschedule', () => {
     expect(panel).toContain('Contact Traverion Support');
     expect(panel).toContain('your full refund will begin automatically');
     expect(trips).toContain('SupplierCancelResolutionPanel');
+    expect(trips).toContain("tripView === 'cancelled'");
   });
 
   it('reschedule preserves payment and blocks Stay path', () => {
@@ -70,5 +71,16 @@ describe('Phase 3: supplier cancel → customer refund or reschedule', () => {
     expect(mig).toContain('rescheduled_from_booking_id');
     expect(mig).toContain('rescheduled_to_booking_id');
     expect(panel).toContain('Stay rescheduling is not offered');
+  });
+
+  it('reschedule rejects a departure that has already started', () => {
+    const past = readFileSync(
+      resolve(root, 'supabase/migrations/349_reschedule_reject_past_departure.sql'),
+      'utf8'
+    );
+    const list = readFileSync(resolve(root, 'src/data/supplier-cancel-resolution.ts'), 'utf8');
+    expect(past).toContain('This departure has already started. Choose a later date or time.');
+    expect(past).toContain('v_new_start <= now()');
+    expect(list).toContain('evaluateDepartureBookingWindow');
   });
 });

@@ -29,6 +29,7 @@ if (who.status !== 0 || /not authorized/i.test(identity)) {
 const env = loadCertEnv();
 const anon = env.CERT_SUPABASE_ANON_KEY || '';
 const publishable = env.VITE_STRIPE_PUBLISHABLE_KEY || env.CERT_STRIPE_PUBLISHABLE_KEY || '';
+const mapsKey = (env.VITE_GOOGLE_MAPS_API_KEY || process.env.VITE_GOOGLE_MAPS_API_KEY || '').trim();
 if (!anon || !publishable.startsWith('pk_test_')) {
   console.error('Staging anon key or pk_test publishable key is missing from the local cert env. Nothing was deployed.');
   process.exit(1);
@@ -63,6 +64,7 @@ for (const surface of SURFACES) {
     VITE_PARTNER_PORTAL_URL: 'https://partner.staging.traverion.com',
     VITE_ADMIN_PORTAL_URL: 'https://admin.staging.traverion.com',
   };
+  if (mapsKey) pairs.VITE_GOOGLE_MAPS_API_KEY = mapsKey;
   for (const [key, value] of Object.entries(pairs)) {
     const set = spawnSync('vercel', ['env', 'add', key, 'production', '--force'], {
       input: value,
@@ -78,6 +80,7 @@ for (const surface of SURFACES) {
     VITE_SUPABASE_URL: 'https://gedktutbpfwnstcbffsc.supabase.co',
     VITE_SUPABASE_ANON_KEY: anon,
     VITE_STRIPE_PUBLISHABLE_KEY: publishable,
+    ...(mapsKey ? { VITE_GOOGLE_MAPS_API_KEY: mapsKey } : {}),
   });
   console.log(`deployed ${surface.name} for ${surface.host}`);
 }

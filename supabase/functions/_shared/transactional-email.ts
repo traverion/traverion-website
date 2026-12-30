@@ -81,6 +81,7 @@ export async function recordTransactionalSend(
     providerMessageId?: string | null;
     status: 'sent' | 'skipped' | 'failed';
     errorMessage?: string | null;
+    payload?: QueuedEmailPayload | null;
   }
 ): Promise<void> {
   const { error } = await admin.from('transactional_email_log').upsert(
@@ -94,6 +95,7 @@ export async function recordTransactionalSend(
       provider_message_id: params.providerMessageId ?? null,
       status: params.status,
       error_message: params.errorMessage ?? null,
+      payload: params.payload ?? null,
     },
     { onConflict: 'idempotency_key' }
   );

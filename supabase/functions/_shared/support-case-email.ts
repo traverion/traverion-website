@@ -1,6 +1,7 @@
 /** Traveler, admin, and supplier support-case email copy. Never include hold details. */
 
 import { escapeHtml, transactionalEmailDocument } from './transactional-html.ts';
+import { partnerSiteOrigin, travelerSiteOrigin } from './site-origins.ts';
 
 export const SUPPORT_CASE_REASON_LABELS: Record<string, string> = {
   operator_no_show: 'Operator did not arrive',
@@ -67,7 +68,7 @@ export function travelerSupportConfirmHtml(params: {
 <p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Booking reference: <strong>${escapeHtml(params.bookingRef)}</strong></p>
 <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#AEB8C8;">You don't need to take any further action at this stage.</p>
 <p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Kind regards,<br/>Traverion Support</p>`,
-    ctaUrl: 'https://www.traverion.com/bookings',
+    ctaUrl: `${travelerSiteOrigin()}/bookings`,
     ctaLabel: 'Open My bookings',
     footerNote: 'Traverion Support · info@traverion.com',
   });
@@ -178,7 +179,7 @@ export function supplierSupportRequestHtml(params: {
 <p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Booking reference: <strong>${escapeHtml(params.bookingRef)}</strong></p>
 <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;white-space:pre-wrap;">${escapeHtml(params.request)}</p>
 <p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#AEB8C8;">Please reply in Partner Bookings. Do not contact the traveler about this case unless Traverion Support asks you to.</p>`,
-    ctaUrl: 'https://partner.traverion.com/partner/bookings',
+    ctaUrl: `${partnerSiteOrigin()}/partner/bookings`,
     ctaLabel: 'Open Partner Bookings',
     footerNote: 'Traverion Support · info@traverion.com',
   });
@@ -270,7 +271,7 @@ ${
     : ''
 }
 <p style="margin:16px 0 0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Kind regards,<br/>Traverion Support</p>`,
-    ctaUrl: 'https://www.traverion.com/bookings',
+    ctaUrl: `${travelerSiteOrigin()}/bookings`,
     ctaLabel: 'Open My bookings',
     footerNote: 'Traverion Support · info@traverion.com',
   });
@@ -312,7 +313,7 @@ export function supplierSupportResolvedHtml(params: {
 <p style="margin:0 0 8px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Booking reference: <strong>${escapeHtml(params.bookingRef)}</strong></p>
 <p style="margin:0 0 16px;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#FFFFFF;">Outcome: <strong>${escapeHtml(params.outcome)}</strong></p>
 <p style="margin:0;font-family:Arial,Helvetica,sans-serif;font-size:14px;line-height:1.5;color:#AEB8C8;">Traveler statements remain confidential. No further response is needed unless Traverion Support contacts you.</p>`,
-    ctaUrl: 'https://partner.traverion.com/partner/bookings',
+    ctaUrl: `${partnerSiteOrigin()}/partner/bookings`,
     ctaLabel: 'Open Partner Bookings',
     footerNote: 'Traverion Support · info@traverion.com',
   });
