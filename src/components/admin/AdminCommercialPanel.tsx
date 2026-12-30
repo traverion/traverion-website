@@ -505,6 +505,8 @@ export default function AdminCommercialPanel() {
                       {readiness.additionalInformationRequired ? <li>Additional Stripe information is required.</li> : null}
                       {readiness.restricted ? <li>The connected account is restricted.</li> : null}
                       {readiness.accountClosed ? <li>The connected account is closed.</li> : null}
+                      {selected.archived_at ? <li>This supplier profile is archived.</li> : null}
+                      {selected.suspended_at ? <li>This supplier profile is suspended.</li> : null}
                     </ul>
                     {readiness.reasons.length > 0 ? <p className="mt-1 text-[#52525b]">{readiness.reasons.join(' ')}</p> : null}
                     {readiness.partnerAction ? <p className="mt-1 text-[#073b83]">{readiness.partnerAction}</p> : null}

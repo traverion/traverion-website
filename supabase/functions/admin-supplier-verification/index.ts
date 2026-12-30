@@ -2094,7 +2094,7 @@ serve(async (req) => {
   if (body.action === 'commercial_directory') {
     const { data, error } = await admin
       .from('supplier_profiles')
-      .select('id, display_name, company_legal_name, company_registration_number, verification_status, payout_verification_status, payout_iban_last4, payout_threshold_min, stripe_connected_account_id, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_closed_at, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode')
+      .select('id, display_name, company_legal_name, company_registration_number, verification_status, payout_verification_status, payout_iban_last4, payout_threshold_min, stripe_connected_account_id, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_closed_at, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, archived_at, suspended_at')
       .order('created_at', { ascending: false })
       .limit(500);
     if (error) return json({ error: error.message }, 500);

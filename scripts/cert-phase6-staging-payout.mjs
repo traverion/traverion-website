@@ -223,8 +223,8 @@ try {
     throw new Error('staging money gates were not closed at start');
   }
   if (Number(gates.payout_hold_hours) !== 48) throw new Error(`hold hours ${gates.payout_hold_hours}`);
-  const migrations = await psql(`select string_agg(version, ',' order by version) from supabase_migrations.schema_migrations where version in ('353','354','355')`);
-  if (migrations !== '353,354,355') throw new Error(`migrations ${migrations}`);
+  const migrations = await psql(`select string_agg(version, ',' order by version) from supabase_migrations.schema_migrations where version in ('353','354','355','356')`);
+  if (migrations !== '353,354,355,356') throw new Error(`migrations ${migrations}`);
   step('staging_identity', { db: identity, gates, migrations });
 
   const unauth = await fetch(`${target.supabaseUrl}/functions/v1/execute-supplier-transfer-reversals`, {

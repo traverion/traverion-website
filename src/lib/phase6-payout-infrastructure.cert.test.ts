@@ -13,6 +13,7 @@ const root = resolve(__dirname, '../..');
 const mig = readFileSync(resolve(root, 'supabase/migrations/353_phase6_payout_infrastructure.sql'), 'utf8');
 const mig354 = readFileSync(resolve(root, 'supabase/migrations/354_phase6_transfers_must_be_active.sql'), 'utf8');
 const mig355 = readFileSync(resolve(root, 'supabase/migrations/355_phase6_refund_reversal_queue.sql'), 'utf8');
+const mig356 = readFileSync(resolve(root, 'supabase/migrations/356_phase6_payable_identity_hardening.sql'), 'utf8');
 const config = readFileSync(resolve(root, 'supabase/config.toml'), 'utf8');
 const reversal = readFileSync(resolve(root, 'supabase/functions/execute-supplier-transfer-reversals/index.ts'), 'utf8');
 const transfers = readFileSync(resolve(root, 'supabase/functions/execute-supplier-transfers/index.ts'), 'utf8');
@@ -39,6 +40,11 @@ describe('Phase 6 payout infrastructure', () => {
     expect(mig).toContain('connect_account_closed');
     expect(mig354).toContain("coalesce(v_profile.stripe_transfers_status, '') <> 'active'");
     expect(mig354).toContain("coalesce(s.stripe_transfers_status, '') = 'active'");
+    expect(mig356).toContain('supplier_archived');
+    expect(mig356).toContain('supplier_suspended');
+    expect(mig356).toContain('connect_application_deauthorized');
+    expect(mig356).toContain('supplier_payable_connect_account(s.id)');
+    expect(transfers).toContain('connected_account_mismatch');
   });
 
   it('does not treat a Stripe reversal as recovered money', () => {

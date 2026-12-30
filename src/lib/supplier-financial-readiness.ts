@@ -14,6 +14,8 @@ export type SupplierFinancialReadinessInput = {
   connect_account_livemode?: boolean | null;
   stripe_transfers_status?: string | null;
   stripe_connected_account_id?: string | null;
+  archived_at?: string | null;
+  suspended_at?: string | null;
 };
 
 export type SupplierFinancialReadiness = {
@@ -47,6 +49,9 @@ export function classifySupplierFinancialReadiness(
     ['verified', 'pending'].includes(String(input.payout_verification_status ?? '').toLowerCase());
   const accountClosed =
     input.connect_disabled_reason === 'account_closed' || Boolean(input.connect_account_closed_at);
+  const archived = Boolean(input.archived_at);
+  const suspended = Boolean(input.suspended_at);
+  const deauthorized = input.connect_disabled_reason === 'application_deauthorized';
   const restricted = ['restricted', 'rejected'].includes(
     String(input.connect_onboarding_status ?? '').toLowerCase()
   );
@@ -58,6 +63,9 @@ export function classifySupplierFinancialReadiness(
     input.connect_payouts_enabled === true &&
     !accountClosed &&
     !restricted &&
+    !archived &&
+    !suspended &&
+    !deauthorized &&
     !additionalInformationRequired &&
     input.stripe_transfers_status === 'active' &&
     input.connect_account_livemode !== false;
@@ -65,7 +73,10 @@ export function classifySupplierFinancialReadiness(
   const reasons: string[] = [];
   if (!traverionApplicationApproved) reasons.push('Traverion application is not approved.');
   if (!input.stripe_connected_account_id) reasons.push('Stripe payout account is not connected.');
+  if (archived) reasons.push('This supplier profile is archived.');
+  if (suspended) reasons.push('This supplier profile is suspended.');
   if (accountClosed) reasons.push('The connected payout account is closed.');
+  if (deauthorized) reasons.push('The Stripe application was disconnected from this account.');
   if (restricted) reasons.push('Stripe has restricted this payout account.');
   if (!stripeOnboardingComplete) reasons.push('Stripe onboarding is not complete.');
   if (additionalInformationRequired) reasons.push('Stripe still needs additional information.');
@@ -79,9 +90,15 @@ export function classifySupplierFinancialReadiness(
   const financiallyReady = traverionApplicationApproved && transfersEnabled && payoutsEnabled;
   let partnerHeadline = 'Payout account not ready';
   let partnerAction: string | null = 'Complete Stripe payout onboarding to receive earnings.';
-  if (accountClosed) {
+  if (archived || suspended) {
+    partnerHeadline = archived ? 'Supplier profile archived' : 'Supplier profile suspended';
+    partnerAction = 'Contact Traverion support. This profile cannot receive payouts.';
+  } else if (accountClosed) {
     partnerHeadline = 'Payout account closed';
     partnerAction = 'Contact Traverion support. A closed account cannot receive transfers.';
+  } else if (deauthorized) {
+    partnerHeadline = 'Stripe account disconnected';
+    partnerAction = 'Reconnect Stripe payout onboarding before earnings can be transferred.';
   } else if (restricted || additionalInformationRequired) {
     partnerHeadline = 'Additional information required';
     partnerAction = 'Open payout settings and complete the remaining Stripe requirements.';

@@ -20,6 +20,8 @@ export type CommercialSupplierRow = {
   connect_requirements_past_due?: unknown;
   stripe_transfers_status?: string | null;
   stripe_connected_account_id?: string | null;
+  archived_at?: string | null;
+  suspended_at?: string | null;
   payout_iban_last4?: string | null;
   has_connect_account?: boolean;
   plan_code: string | null;

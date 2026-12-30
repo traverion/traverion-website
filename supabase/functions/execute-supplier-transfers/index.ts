@@ -338,6 +338,30 @@ serve(async (req) => {
     const destination = (reserved as { destination: string }).destination;
 
     try {
+      if (!destination || destination !== row.stripe_connected_account_id) {
+        throw Object.assign(new Error('Transfer destination does not match the supplier payable account'), {
+          code: 'connected_account_mismatch',
+        });
+      }
+      const { data: profile } = await admin
+        .from('supplier_profiles')
+        .select('stripe_connected_account_id, connect_account_livemode, archived_at, suspended_at, connect_disabled_reason')
+        .eq('id', row.supplier_id)
+        .maybeSingle();
+      const expectedLivemode = stripeMoney.mode === 'live';
+      if (
+        !profile ||
+        profile.stripe_connected_account_id !== destination ||
+        profile.archived_at ||
+        profile.suspended_at ||
+        profile.connect_disabled_reason === 'account_closed' ||
+        profile.connect_disabled_reason === 'application_deauthorized' ||
+        profile.connect_account_livemode !== expectedLivemode
+      ) {
+        throw Object.assign(new Error('Supplier payable identity changed before transfer'), {
+          code: 'connected_account_not_payable',
+        });
+      }
       const destinationAccount = await stripe.accounts.retrieve(destination);
       const disabled = destinationAccount.requirements?.disabled_reason ?? '';
       const due = destinationAccount.requirements?.currently_due ?? [];
@@ -356,11 +380,15 @@ serve(async (req) => {
     } catch (accountErr) {
       failed += 1;
       const msg = accountErr instanceof Error ? accountErr.message : 'connected_account_not_payable';
+      const reasonCode =
+        accountErr && typeof accountErr === 'object' && 'code' in accountErr && typeof accountErr.code === 'string'
+          ? accountErr.code
+          : 'connected_account_not_payable';
       await admin
         .from('supplier_transfer_attempts')
         .update({
           status: 'transfer_failed',
-          error_code: 'connected_account_not_payable',
+          error_code: reasonCode,
           error_message: msg.slice(0, 500),
           updated_at: new Date().toISOString(),
         })
@@ -369,7 +397,7 @@ serve(async (req) => {
         supplier_id: row.supplier_id,
         payout_period_id: row.payout_period_id,
         transfer_attempt_id: attemptId,
-        reason_code: 'connected_account_not_payable',
+        reason_code: reasonCode,
         detail: msg.slice(0, 500),
       });
       results.push({

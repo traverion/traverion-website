@@ -23,6 +23,22 @@ describe('supplier financial readiness', () => {
     expect(approvedOnly.reasons.join(' ')).toMatch(/Stripe/);
   });
 
+  it('blocks archived and suspended supplier profiles', () => {
+    const archived = classifySupplierFinancialReadiness({
+      verification_status: 'verified',
+      stripe_connected_account_id: 'acct_test',
+      connect_onboarding_status: 'complete',
+      connect_payouts_enabled: true,
+      connect_details_submitted: true,
+      payout_iban_last4: '1234',
+      connect_account_livemode: true,
+      stripe_transfers_status: 'active',
+      archived_at: '2026-01-01T00:00:00.000Z',
+    });
+    expect(archived.financiallyReady).toBe(false);
+    expect(archived.reasons.join(' ')).toMatch(/archived/);
+  });
+
   it('blocks closed and restricted accounts', () => {
     expect(
       classifySupplierFinancialReadiness({

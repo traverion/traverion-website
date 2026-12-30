@@ -1,7 +1,7 @@
 {
   "ok": true,
   "project": "gedktutbpfwnstcbffsc",
-  "runId": "131a2913",
+  "runId": "696b0c33",
   "livemode": false,
   "simulated": [
     "Eligibility used a controlled fixture that backdated completion by 49 hours. The 48-hour hold rule itself was verified on the live completion timestamp first.",
@@ -16,28 +16,28 @@
       "reasons": []
     },
     "insufficientFunds": {
-      "availableMinor": 187937,
+      "availableMinor": 184537,
       "note": "First execution attempt is expected to skip when available funds do not cover configured reserves."
     },
     "transfer": {
-      "transfer": "tr_1UsVc…",
+      "transfer": "tr_1UsVr…",
       "amount": 3400,
       "destination": "acct_1Us…",
       "connectedAvailable": 0,
       "attempt": "transfer_completed",
       "bank": {
-        "id": "po_1UsVc…",
+        "id": "po_1UsVr…",
         "status": "paid"
       },
       "period": {
         "status": "paid",
-        "paid_at": "2026-12-30T22:45:36.3+00:00",
+        "paid_at": "2026-12-30T23:00:56.671+00:00",
         "lifecycle": "bank_payout_paid"
       },
       "dryRunCount": 1
     },
     "recovery": {
-      "refund": "re_3UsVc…",
+      "refund": "re_3UsVq…",
       "obligationBefore": {
         "status": "outstanding",
         "exposure": 0,
@@ -84,7 +84,7 @@
         "payout_pilot_prepare_enabled": 0,
         "stripe_connect_transfers_enabled": 0
       },
-      "migrations": "353,354,355"
+      "migrations": "353,354,355,356"
     },
     {
       "name": "jobs_auth_and_kill_switch",
@@ -164,18 +164,18 @@
     {
       "name": "traverion_test_transfer",
       "ok": true,
-      "transfer": "tr_1UsVc…",
+      "transfer": "tr_1UsVr…",
       "amount": 3400,
       "destination": "acct_1Us…",
       "connectedAvailable": 0,
       "attempt": "transfer_completed",
       "bank": {
-        "id": "po_1UsVc…",
+        "id": "po_1UsVr…",
         "status": "paid"
       },
       "period": {
         "status": "paid",
-        "paid_at": "2026-12-30T22:45:36.3+00:00",
+        "paid_at": "2026-12-30T23:00:56.671+00:00",
         "lifecycle": "bank_payout_paid"
       },
       "dryRunCount": 1
@@ -183,7 +183,7 @@
     {
       "name": "refund_after_payout_recovery",
       "ok": true,
-      "refund": "re_3UsVc…",
+      "refund": "re_3UsVq…",
       "obligationBefore": {
         "status": "outstanding",
         "exposure": 0,
