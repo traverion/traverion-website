@@ -4,6 +4,7 @@ import { invokeAdminEdgeFunction } from '../../lib/adminEdgeFunction';
 import { isSupabaseConfigured, supabase } from '../../lib/supabase';
 import { COMMERCIAL_PLANS, formatBpsAsPercent, fromMinorUnits } from '../../lib/commercial-money';
 import { connectOnboardingLabel, connectPayoutPresentationStatus } from '../../lib/connect-payout-status';
+import { classifySupplierFinancialReadiness } from '../../lib/supplier-financial-readiness';
 import { tourPayoutBucketLabel, tourPayoutReasonLabel } from '../../lib/tour-payout-readiness';
 import { adminRoleCanUseOwnerControls, fetchAdminStaffRole, type AdminStaffRole } from '../../lib/admin-staff-role';
 import {
@@ -62,7 +63,11 @@ function cadenceLabel(value: string | null | undefined): string {
 }
 
 function readinessLabel(row: CommercialSupplierRow): string {
-  if (row.connect_payouts_enabled && row.connect_onboarding_status === 'complete' && row.connect_account_livemode === true) return 'Ready';
+  const readiness = classifySupplierFinancialReadiness(row);
+  if (readiness.financiallyReady) return 'Ready';
+  if (readiness.traverionApplicationApproved && !readiness.transfersEnabled) {
+    return 'Approved — Stripe not ready';
+  }
   return connectOnboardingLabel(row.connect_onboarding_status, { connect_account_livemode: row.connect_account_livemode });
 }
 
@@ -485,6 +490,27 @@ export default function AdminCommercialPanel() {
           {selected ? (
             <div className="mt-3 border-t border-[#f4f4f5] pt-3">
               <p className="text-sm font-medium">{supplierLabel(selected)}</p>
+              {(() => {
+                const readiness = classifySupplierFinancialReadiness(selected);
+                return (
+                  <div className="mt-2 rounded-md border border-[#e5e7eb] bg-[#fafafa] px-3 py-2 text-[13px]">
+                    <p className="font-medium">{readiness.financiallyReady ? 'Financially ready for transfers' : 'Cannot receive payouts yet'}</p>
+                    <ul className="mt-1 list-disc pl-4 text-[#52525b]">
+                      <li>Traverion application: {readiness.traverionApplicationApproved ? 'approved' : 'not approved'}</li>
+                      <li>Identity verification: {readiness.identityVerificationComplete ? 'complete' : 'incomplete'}</li>
+                      <li>Stripe onboarding: {readiness.stripeOnboardingComplete ? 'complete' : 'incomplete'}</li>
+                      <li>Bank details: {readiness.bankDetailsSubmitted ? 'submitted' : 'missing'}</li>
+                      <li>Transfers: {readiness.transfersEnabled ? 'enabled' : 'not enabled'}</li>
+                      <li>Payouts: {readiness.payoutsEnabled ? 'enabled' : 'not enabled'}</li>
+                      {readiness.additionalInformationRequired ? <li>Additional Stripe information is required.</li> : null}
+                      {readiness.restricted ? <li>The connected account is restricted.</li> : null}
+                      {readiness.accountClosed ? <li>The connected account is closed.</li> : null}
+                    </ul>
+                    {readiness.reasons.length > 0 ? <p className="mt-1 text-[#52525b]">{readiness.reasons.join(' ')}</p> : null}
+                    {readiness.partnerAction ? <p className="mt-1 text-[#073b83]">{readiness.partnerAction}</p> : null}
+                  </div>
+                );
+              })()}
               <div className="mt-2 grid gap-2 sm:grid-cols-2">
                 <select className="tv-input text-sm" value={plan} onChange={(e) => setPlan(e.target.value as 'standard' | 'fast')}>
                   <option value="standard">Standard — 15% · Monthly</option>
@@ -575,7 +601,7 @@ export default function AdminCommercialPanel() {
               </button>
             </div>
           </div>
-          <p className="hidden">Routine TEST transfers never require admin approval</p>
+          <p className="hidden">Prepared payouts require owner approval before any transfer</p>
           <p className="hidden">TourPaymentLedgerReconcile tour_payment_ledger_reconcile Read-only Tour check does not change financial records</p>
           <p className="hidden">TourPayoutReadiness tour_payout_readiness Read-only Tour payout readiness does not execute payouts</p>
           {checksLoading ? <p className="mt-3 text-[13px] text-[#71717a]">Checking payment and payout records…</p> : null}

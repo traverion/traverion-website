@@ -1,0 +1,100 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { describe, expect, it } from 'vitest';
+import { classifySupplierFinancialReadiness } from './supplier-financial-readiness';
+import { pendingEligibilityReason, tourCompletionIsOutstanding } from './tour-completion-ops';
+import { connectPayoutPresentationStatus } from './connect-payout-status';
+const liveExecutor = readFileSync(
+  resolve(__dirname, '../../supabase/functions/_shared/live-supplier-transfer-executor.ts'),
+  'utf8'
+);
+
+const root = resolve(__dirname, '../..');
+const mig = readFileSync(resolve(root, 'supabase/migrations/353_phase6_payout_infrastructure.sql'), 'utf8');
+const mig354 = readFileSync(resolve(root, 'supabase/migrations/354_phase6_transfers_must_be_active.sql'), 'utf8');
+const mig355 = readFileSync(resolve(root, 'supabase/migrations/355_phase6_refund_reversal_queue.sql'), 'utf8');
+const config = readFileSync(resolve(root, 'supabase/config.toml'), 'utf8');
+const reversal = readFileSync(resolve(root, 'supabase/functions/execute-supplier-transfer-reversals/index.ts'), 'utf8');
+const transfers = readFileSync(resolve(root, 'supabase/functions/execute-supplier-transfers/index.ts'), 'utf8');
+const webhook = readFileSync(resolve(root, 'supabase/functions/stripe-webhook/index.ts'), 'utf8');
+
+describe('Phase 6 payout infrastructure', () => {
+  it('lets the reversal cron reach in-function secret auth', () => {
+    expect(config).toContain('[functions.execute-supplier-transfer-reversals]');
+    expect(config).toMatch(/\[functions\.execute-supplier-transfer-reversals\][\s\S]*verify_jwt = false/);
+    expect(reversal).toContain('cronSecretAuthorized');
+    expect(reversal).toContain('Unauthorized');
+  });
+
+  it('keeps live transfer execution blocked', () => {
+    expect(liveExecutor).toContain('export const LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED = false');
+    expect(transfers).toContain('LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED');
+  });
+
+  it('requires approval and an authoritative payable Connect account', () => {
+    expect(mig).toContain('approve_supplier_payout_period');
+    expect(mig).toContain('period_not_approved');
+    expect(mig).toContain('supplier_payable_connect_account');
+    expect(mig).toContain("lower(p.status) = 'approved'");
+    expect(mig).toContain('connect_account_closed');
+    expect(mig354).toContain("coalesce(v_profile.stripe_transfers_status, '') <> 'active'");
+    expect(mig354).toContain("coalesce(s.stripe_transfers_status, '') = 'active'");
+  });
+
+  it('does not treat a Stripe reversal as recovered money', () => {
+    expect(mig).toContain('Recovery is not settled until connected balance is checked');
+    expect(mig).toContain('record_recovery_balance_check');
+    expect(reversal).toContain('record_recovery_balance_check');
+    expect(reversal).toContain('recovery remains outstanding');
+    expect(mig355).toContain('queue_connect_transfer_reversal_for_booking');
+    expect(mig355).toContain('booking_has_connect_transfer');
+    expect(transfers).toContain('mark_payout_period_bank_paid');
+    expect(transfers).toContain('reconcilePendingBankPayouts');
+  });
+
+  it('handles Connect deauthorization and never auto-completes tours', () => {
+    expect(webhook).toContain('account.application.deauthorized');
+    expect(mig).toContain('list_overdue_tour_completions');
+    expect(mig).not.toContain("service_fulfillment_status = 'completed'");
+  });
+
+  it('never labels Traverion approval as financially ready', () => {
+    const readiness = classifySupplierFinancialReadiness({
+      verification_status: 'verified',
+      connect_onboarding_status: 'pending',
+      connect_payouts_enabled: false,
+    });
+    expect(readiness.traverionApplicationApproved).toBe(true);
+    expect(readiness.financiallyReady).toBe(false);
+    expect(readiness.partnerHeadline).toMatch(/Stripe/i);
+  });
+
+  it('keeps tour earnings pending until completion is attested', () => {
+    expect(
+      tourCompletionIsOutstanding({
+        paymentStatus: 'paid',
+        bookingStatus: 'confirmed',
+        fulfillmentStatus: 'scheduled',
+        departureStarted: true,
+      })
+    ).toBe(true);
+    expect(
+      pendingEligibilityReason({
+        status: 'pending',
+        isTour: true,
+        fulfillmentStatus: 'scheduled',
+      })
+    ).toMatch(/does not release earnings/);
+  });
+
+  it('does not call a prepared or transferred payout Paid', () => {
+    expect(connectPayoutPresentationStatus({ periodStatus: 'ready' })).toBe('Prepared');
+    expect(connectPayoutPresentationStatus({ periodStatus: 'approved' })).toBe('Approved — awaiting transfer');
+    expect(
+      connectPayoutPresentationStatus({
+        periodStatus: 'processing',
+        connectLifecycle: 'transfer_completed',
+      })
+    ).toBe('Sent to payout account');
+  });
+});

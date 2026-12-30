@@ -39,7 +39,7 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           BOOKING_REMINDER_CRON_SECRET: ${{ secrets.BOOKING_REMINDER_CRON_SECRET }}
           FUNCTION_URL: https://xcopqllkulxfkpunetbc.supabase.co/functions/v1/execute-supplier-transfer-reversals
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run || 'true' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run || 'false' }}
         run: |
           set -euo pipefail
           SECRET="${STRIPE_CONNECT_TRANSFERS_CRON_SECRET:-${EARNINGS_REFRESH_CRON_SECRET:-${CRON_SECRET:-${BOOKING_REMINDER_CRON_SECRET:-}}}}"
@@ -48,16 +48,46 @@ jobs:
             exit 1
           fi
           BODY="$(jq -nc --argjson dry "$([ "${DRY_RUN}" = "true" ] && echo true || echo false)" '{dry_run:$dry,limit:25}')"
-          HTTP_CODE="$(curl -sS -o /tmp/execute-reversals.json -w '%{http_code}' \
-            --connect-timeout 15 --max-time 180 \
-            -X POST "${FUNCTION_URL}" \
-            -H "Authorization: Bearer ${SECRET}" \
-            -H "Content-Type: application/json" \
-            -d "${BODY}")"
-          echo "HTTP ${HTTP_CODE}"
-          cat /tmp/execute-reversals.json || true
-          echo
-          case "${HTTP_CODE}" in
-            2??|503) echo "Reversal worker responded (503 = kill switch off — expected until authorized)." ;;
-            *) echo "::error::unexpected HTTP ${HTTP_CODE}"; exit 1 ;;
-          esac
+          ATTEMPT=1
+          MAX_ATTEMPTS=3
+          HTTP_CODE="000"
+          while [ "${ATTEMPT}" -le "${MAX_ATTEMPTS}" ]; do
+            set +e
+            HTTP_CODE="$(curl -sS -o /tmp/execute-reversals.json -w '%{http_code}' \
+              --connect-timeout 15 --max-time 180 \
+              -X POST "${FUNCTION_URL}" \
+              -H "Authorization: Bearer ${SECRET}" \
+              -H "Content-Type: application/json" \
+              -d "${BODY}")"
+            CURL_EC=$?
+            set -e
+            echo "Attempt ${ATTEMPT}/${MAX_ATTEMPTS} HTTP ${HTTP_CODE} curl_ec=${CURL_EC}"
+            cat /tmp/execute-reversals.json || true
+            echo
+            case "${HTTP_CODE}" in
+              2??)
+                echo "Reversal worker responded."
+                exit 0
+                ;;
+              503)
+                echo "Reversal worker kill switch off — expected until authorized."
+                exit 0
+                ;;
+              401|403)
+                echo "::error::execute-supplier-transfer-reversals unauthorized (HTTP ${HTTP_CODE})"
+                exit 1
+                ;;
+              000|521|502|504)
+                ;;
+              *)
+                echo "::error::unexpected HTTP ${HTTP_CODE}"
+                exit 1
+                ;;
+            esac
+            if [ "${ATTEMPT}" -eq "${MAX_ATTEMPTS}" ]; then
+              echo "::error::execute-supplier-transfer-reversals exhausted retries (last HTTP ${HTTP_CODE})"
+              exit 1
+            fi
+            sleep $((ATTEMPT * 20))
+            ATTEMPT=$((ATTEMPT + 1))
+          done

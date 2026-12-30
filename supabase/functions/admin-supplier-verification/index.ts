@@ -201,6 +201,14 @@ type Body = {
     | 'traveler_checkout_allowlist_add'
     | 'traveler_checkout_allowlist_remove'
     | 'payout_periods_list'
+    | 'approve_payout_period'
+    | 'payout_ops_overview'
+    | 'payout_period_detail'
+    | 'commercial_directory'
+    | 'overdue_tour_completions_list'
+    | 'financial_job_runs_list'
+    | 'recovery_obligations_list'
+    | 'supplier_financial_readiness'
     | 'prepare_due_payouts'
     | 'pilot_payout_preview'
     | 'pilot_payout_prepare'
@@ -288,6 +296,7 @@ type Body = {
   checkoutUserId?: string;
   checkoutNote?: string;
   payoutPeriodId?: string;
+  note?: string;
   /** P8.3 pilot isolation */
   pilotLabel?: string;
   pilotConfirmBookingRef?: string;
@@ -484,7 +493,7 @@ serve(async (req) => {
   }
 
   const listSel =
-    'id, display_name, company_legal_name, business_type, address_country, verification_status, verification_submitted_at, business_approved_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, created_at, updated_at';
+    'id, display_name, company_legal_name, business_type, address_country, verification_status, verification_submitted_at, business_approved_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_closed_at, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, created_at, updated_at';
 
   const detailSel =
     'id, display_name, contact_phone, company_legal_name, business_type, company_registration_number, managing_directors, business_address, address_street, address_country, address_city, address_postal_code, tax_id, vat_id, payout_iban, payout_bic, payout_method, payout_paypal_email, payout_iban_last4, verification_status, verification_submitted_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, identity_document_path, company_registration_document_path, business_logo_url, insurance_policy_number, insurance_coverage, insurance_start, insurance_end, insurance_provider, created_at, updated_at';
@@ -2001,12 +2010,148 @@ serve(async (req) => {
     const { data, error } = await admin
       .from('supplier_payout_periods')
       .select(
-        'id, supplier_id, currency, cadence, period_key, period_start, period_end, scheduled_for, status, amount_minor, item_count, created_at, paid_at, paid_via, note, connect_lifecycle'
+        'id, supplier_id, currency, cadence, period_key, period_start, period_end, scheduled_for, status, amount_minor, item_count, created_at, paid_at, paid_via, note, connect_lifecycle, approved_at, approved_by, approval_note'
       )
       .order('scheduled_for', { ascending: false })
+      .limit(200);
+    if (error) return json({ error: error.message }, 500);
+    return json({ items: data ?? [] });
+  }
+
+  if (body.action === 'approve_payout_period') {
+    const periodId = typeof body.payoutPeriodId === 'string' ? body.payoutPeriodId.trim() : '';
+    if (!periodId) return json({ error: 'payoutPeriodId required' }, 400);
+    const { data, error } = await admin.rpc('approve_supplier_payout_period', {
+      p_payout_period_id: periodId,
+      p_actor_id: adminUserId,
+      p_note: typeof body.note === 'string' ? body.note : 'Owner approved prepared payout. No money moved.',
+    });
+    if (error) return json({ error: error.message }, 500);
+    const result = data as { ok?: boolean; error?: string } | null;
+    if (!result?.ok) return json({ error: result?.error ?? 'approve_failed', result }, 400);
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'approve_payout_period', periodId, { executes_transfer: false });
+    return json(result);
+  }
+
+  if (body.action === 'payout_ops_overview') {
+    const [periods, jobs, overdue, recoveries, exceptions] = await Promise.all([
+      admin.from('supplier_payout_periods').select('id, supplier_id, currency, status, amount_minor, period_key, scheduled_for, paid_at, connect_lifecycle, approved_at').order('scheduled_for', { ascending: false }).limit(200),
+      admin.from('financial_job_runs').select('id, job_name, ok, http_status, live_money, dry_run, error_message, started_at, finished_at, result').order('started_at', { ascending: false }).limit(40),
+      admin.rpc('list_overdue_tour_completions', { p_now: new Date().toISOString() }),
+      admin.from('supplier_recovery_obligations').select('id, supplier_id, booking_id, currency, original_minor, recovered_minor, outstanding_minor, status, connected_available_minor, platform_exposure_minor, last_balance_checked_at, note, created_at').order('created_at', { ascending: false }).limit(100),
+      admin.from('supplier_payout_exceptions').select('id, supplier_id, payout_period_id, reason_code, detail, status, created_at').eq('status', 'open').order('created_at', { ascending: false }).limit(100),
+    ]);
+    return json({
+      periods: periods.data ?? [],
+      jobs: jobs.error ? null : jobs.data ?? [],
+      overdue: overdue.error ? null : overdue.data ?? [],
+      recoveries: recoveries.error ? null : recoveries.data ?? [],
+      exceptions: exceptions.data ?? [],
+      jobsUnavailable: Boolean(jobs.error),
+      overdueUnavailable: Boolean(overdue.error),
+      recoveriesUnavailable: Boolean(recoveries.error),
+    });
+  }
+
+  if (body.action === 'payout_period_detail') {
+    const periodId = typeof body.payoutPeriodId === 'string' ? body.payoutPeriodId.trim() : '';
+    if (!periodId) return json({ error: 'payoutPeriodId required' }, 400);
+    const { data: period, error: periodErr } = await admin
+      .from('supplier_payout_periods')
+      .select('id, supplier_id, currency, cadence, period_key, period_start, period_end, scheduled_for, status, amount_minor, item_count, created_at, paid_at, paid_via, note, connect_lifecycle, approved_at, approved_by, approval_note')
+      .eq('id', periodId)
+      .maybeSingle();
+    if (periodErr) return json({ error: periodErr.message }, 500);
+    if (!period) return json({ error: 'period_not_found' }, 404);
+    const [items, attempts, banks, exceptions, preflight, identity] = await Promise.all([
+      admin.from('supplier_payout_period_items').select('id, earning_item_id, booking_id, amount_minor, created_at').eq('period_id', periodId),
+      admin.from('supplier_transfer_attempts').select('id, attempt_number, status, stripe_transfer_id, error_code, error_message, transferred_at, created_at, idempotency_key').eq('payout_period_id', periodId).order('attempt_number', { ascending: true }),
+      admin.from('supplier_bank_payout_attempts').select('id, status, stripe_payout_id, amount_minor, currency, arrival_date, failure_message, created_at').eq('payout_period_id', periodId).order('created_at', { ascending: true }),
+      admin.from('supplier_payout_exceptions').select('id, reason_code, detail, status, created_at').eq('payout_period_id', periodId).order('created_at', { ascending: false }),
+      admin.rpc('supplier_connect_transfer_preflight', { p_supplier_id: period.supplier_id, p_payout_period_id: periodId }),
+      admin.rpc('supplier_payable_connect_account', { p_supplier_id: period.supplier_id }),
+    ]);
+    const bookingIds = (items.data ?? []).map((row) => row.booking_id).filter(Boolean);
+    const snapshots = bookingIds.length
+      ? await admin.from('booking_commercial_snapshots').select('booking_id, gross_minor, commission_minor, supplier_minor, commission_bps, currency').in('booking_id', bookingIds)
+      : { data: [], error: null };
+    const bookings = bookingIds.length
+      ? await admin.from('bookings').select('id, public_reference, booking_date, payment_status, status, service_fulfillment_status').in('id', bookingIds)
+      : { data: [], error: null };
+    return json({
+      period,
+      items: items.data ?? [],
+      bookings: bookings.data ?? [],
+      snapshots: snapshots.data ?? [],
+      transfer_attempts: attempts.data ?? [],
+      bank_payouts: banks.data ?? [],
+      exceptions: exceptions.data ?? [],
+      preflight: preflight.data ?? { ok: false, error: preflight.error?.message ?? 'preflight_unavailable' },
+      identity: identity.data ?? { ok: false, error: identity.error?.message ?? 'identity_unavailable' },
+    });
+  }
+
+  if (body.action === 'commercial_directory') {
+    const { data, error } = await admin
+      .from('supplier_profiles')
+      .select('id, display_name, company_legal_name, company_registration_number, verification_status, payout_verification_status, payout_iban_last4, payout_threshold_min, stripe_connected_account_id, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_closed_at, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode')
+      .order('created_at', { ascending: false })
+      .limit(500);
+    if (error) return json({ error: error.message }, 500);
+    const ids = (data ?? []).map((row) => row.id);
+    const { data: terms } = ids.length
+      ? await admin.from('supplier_commercial_terms').select('supplier_id, plan_code, commission_bps, payout_cadence, status').in('supplier_id', ids).eq('status', 'active')
+      : { data: [] };
+    const termsById = new Map((terms ?? []).map((row) => [row.supplier_id, row]));
+    return json({
+      items: (data ?? []).map((row) => {
+        const term = termsById.get(row.id);
+        return {
+          ...row,
+          business_id: row.company_registration_number,
+          has_connect_account: Boolean(row.stripe_connected_account_id),
+          plan_code: term?.plan_code ?? null,
+          commission_bps: term?.commission_bps ?? null,
+          payout_cadence: term?.payout_cadence ?? null,
+          outstanding_minor: null,
+          currency: 'EUR',
+        };
+      }),
+    });
+  }
+
+  if (body.action === 'overdue_tour_completions_list') {
+    const { data, error } = await admin.rpc('list_overdue_tour_completions', { p_now: new Date().toISOString() });
+    if (error) return json({ error: error.message }, 500);
+    return json({ items: data ?? [] });
+  }
+
+  if (body.action === 'financial_job_runs_list') {
+    const { data, error } = await admin
+      .from('financial_job_runs')
+      .select('id, job_name, triggered_by, ok, http_status, live_money, dry_run, error_message, started_at, finished_at, result')
+      .order('started_at', { ascending: false })
+      .limit(50);
+    if (error) return json({ error: error.message }, 500);
+    return json({ items: data ?? [] });
+  }
+
+  if (body.action === 'recovery_obligations_list') {
+    const { data, error } = await admin
+      .from('supplier_recovery_obligations')
+      .select('id, supplier_id, booking_id, currency, original_minor, recovered_minor, outstanding_minor, status, connected_available_minor, platform_exposure_minor, last_balance_checked_at, note, created_at')
+      .order('created_at', { ascending: false })
       .limit(100);
     if (error) return json({ error: error.message }, 500);
     return json({ items: data ?? [] });
+  }
+
+  if (body.action === 'supplier_financial_readiness') {
+    const supplierId = typeof body.supplierId === 'string' ? body.supplierId.trim() : '';
+    if (!supplierId) return json({ error: 'supplierId required' }, 400);
+    const { data, error } = await admin.rpc('supplier_financial_readiness', { p_supplier_id: supplierId });
+    if (error) return json({ error: error.message }, 500);
+    return json(data ?? { ok: false });
   }
 
   if (body.action === 'payout_exceptions_list') {

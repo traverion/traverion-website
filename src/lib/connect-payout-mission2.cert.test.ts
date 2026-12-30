@@ -124,11 +124,11 @@ describe('Mission 2: Connect onboarding + TEST transfer engine', () => {
     expect(webhook).toContain('transfer.created');
   });
 
-  it('8. admin exception dashboard + automated scheduling without approval gate', () => {
+  it('8. admin exception dashboard + owner approval before transfer', () => {
     expect(adminEdge).toContain("action === 'payout_exceptions_list'");
     expect(adminEdge).toContain("action === 'payout_exception_resolve'");
     expect(adminUi).toContain('Payout exceptions');
-    expect(adminUi).toContain('Routine TEST transfers never require admin approval');
+    expect(adminUi).toContain('Prepared payouts require owner approval before any transfer');
     expect(cron).toContain('execute-supplier-transfers');
     expect(cron).toContain('STRIPE_CONNECT_TRANSFERS_ENABLED');
     expect(cron).toContain('dry_run');

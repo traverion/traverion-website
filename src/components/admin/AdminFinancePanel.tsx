@@ -15,6 +15,7 @@ import {
 } from '../../lib/admin-finance-dashboard';
 import AdminStripeTestNotice from './AdminStripeTestNotice';
 import AdminStripeDiscrepancySection from './AdminStripeDiscrepancySection';
+import AdminPayoutWorkspace from './AdminPayoutWorkspace';
 import BookingFinancesPanel from './BookingFinancesPanel';
 import NoticeCallout from '../NoticeCallout';
 import { adminRoleCanUseOwnerControls, fetchAdminAccess } from '../../lib/admin-staff-role';
@@ -423,6 +424,8 @@ export default function AdminFinancePanel() {
           </table>
         </div>
       </section>
+
+      {canInvestigate || owner || permissions.includes('payouts') ? <AdminPayoutWorkspace owner={owner} /> : null}
 
       {canInvestigate ? <BookingFinancesPanel suppliers={[]} /> : null}
 

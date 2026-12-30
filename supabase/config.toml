@@ -102,6 +102,10 @@ verify_jwt = false
 # Cron secret auth (Mission 2 TEST SCAT transfers — live money blocked).
 verify_jwt = false
 
+[functions.execute-supplier-transfer-reversals]
+# Cron secret auth. Gateway JWT verification rejects the cron bearer as Invalid JWT.
+verify_jwt = false
+
 [functions.gyg-booking-ingestion]
 # Ingestion stays unapproved. The function returns 503 before any provider call.
 verify_jwt = false

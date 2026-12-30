@@ -29,6 +29,7 @@ import { customerFacingCancellationReason } from '../../lib/cancellation-policy'
 import { buildCancellationCandidate, type CancellationBatchRow, type CancellationCandidate, type CancellationFamily } from '../../lib/supplier-cancellation-workflow';
 import SupplierCancellationWorkflow, { type CancellationWorkflowResultRow } from '../../components/supplier/SupplierCancellationWorkflow';
 import { openHostCancelRequestVisible } from '../../lib/host-cancel-request-visibility';
+import { tourCompletionIsOutstanding } from '../../lib/tour-completion-ops';
 import {
   attestTourServiceFulfillment,
   fetchCancellationRequestsForBookings,
@@ -1990,9 +1991,19 @@ export default function SupplierBookings({
                       ? 'Payment not completed'
                       : 'Payment hold expired'
                     : null;
+              const completionOutstanding = tourCompletionIsOutstanding({
+                paymentStatus: booking.payment_status,
+                bookingStatus: booking.status,
+                fulfillmentStatus: booking.service_fulfillment_status,
+                departureStarted: tourDepartureHasStarted(booking),
+              });
               const cardWarning = openCancel
                 ? 'Cancellation requested'
-                : paymentIssue;
+                : paymentIssue
+                  ? paymentIssue
+                  : completionOutstanding
+                    ? 'Mark tour completed'
+                    : null;
               const tourPickupBadge = rowFamily === 'tour' ? pickupGap : false;
               const referenceLabel = bookingReferenceLabel(booking);
               const participantLabel = formatBookingParticipantsLabel(booking);

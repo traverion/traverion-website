@@ -88,6 +88,8 @@ import {
   payoutStatementPdf,
 } from '../../lib/supplier-finance-pdf';
 import IncomeFinancialSettings from '../../components/supplier/IncomeFinancialSettings';
+import { classifySupplierFinancialReadiness } from '../../lib/supplier-financial-readiness';
+import { pendingEligibilityReason } from '../../lib/tour-completion-ops';
 
 function incomeDate(value: string | null | undefined): string {
   if (!value) return '—';
@@ -1089,6 +1091,7 @@ export default function SupplierEarnings() {
   }, [exportMenuOpen]);
 
   const payoutStatus = supplierOperationalIndicators(profile, payoutGatesOpen).payouts;
+  const financialReadiness = classifySupplierFinancialReadiness(profile ?? {});
   const maskedBankAccount = maskedPayoutAccountLabel(profile);
 
   return (
@@ -1249,7 +1252,9 @@ export default function SupplierEarnings() {
                 <span className="partner-status-label">{payoutStatus.headline}</span>
               </p>
               <p className="tv-income-info-strip__hint">
-                {maskedBankAccount || payoutStatus.detail}
+                {financialReadiness.partnerHeadline}
+                {financialReadiness.partnerAction ? ` · ${financialReadiness.partnerAction}` : ''}
+                {maskedBankAccount ? ` · ${maskedBankAccount}` : ''}
                 {maskedBankAccount && profile?.payout_bic ? ` · BIC ${profile.payout_bic}` : ''}
               </p>
             </div>
@@ -1580,7 +1585,7 @@ export default function SupplierEarnings() {
                         <span className="block text-[13px] font-semibold text-[#18181b]">{period.period_key}</span>
                         <span className="mt-0.5 flex flex-wrap items-center gap-2 text-[12px] text-[#71717a]">
                           <span>{incomeDate(period.period_start)} – {incomeDate(period.period_end)}</span>
-                          <span>Due {incomeDate(period.scheduled_for)}</span>
+                          <span>Preparation date {incomeDate(period.scheduled_for)}</span>
                           <span className={payoutStatusClass(period.status, period.paid_at, period.connect_lifecycle)}>
                             {periodPayoutLabel(period.status, period.paid_at, period.connect_lifecycle)}
                           </span>
@@ -1753,7 +1758,14 @@ export default function SupplierEarnings() {
               ) : null}
             </p>
             <p className="mt-2 text-[12px] leading-relaxed text-[#52525b]">
-              {earningStatusExplanation(selectedEarning.status)}
+              {selectedEarning.status === 'pending'
+                ? pendingEligibilityReason({
+                    status: selectedEarning.status,
+                    held: selectedEarning.held,
+                    holdReason: selectedEarning.holdReason,
+                    eligibleAt: null,
+                  })
+                : earningStatusExplanation(selectedEarning.status)}
               {selectedEarning.held
                 ? ' An active financial hold keeps this booking out of automatic payout eligibility until released.'
                 : ''}

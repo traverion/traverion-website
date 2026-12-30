@@ -1,0 +1,224 @@
+{
+  "ok": true,
+  "project": "gedktutbpfwnstcbffsc",
+  "runId": "131a2913",
+  "livemode": false,
+  "simulated": [
+    "Eligibility used a controlled fixture that backdated completion by 49 hours. The 48-hour hold rule itself was verified on the live completion timestamp first.",
+    "Monthly preparation used a controlled settlement timestamp of 2027-01-01 because monthly cadence only prepares on UTC day 1."
+  ],
+  "evidence": {
+    "connect": {
+      "account": "acct_1Us…",
+      "payouts_enabled": true,
+      "charges_enabled": true,
+      "payable": true,
+      "reasons": []
+    },
+    "insufficientFunds": {
+      "availableMinor": 187937,
+      "note": "First execution attempt is expected to skip when available funds do not cover configured reserves."
+    },
+    "transfer": {
+      "transfer": "tr_1UsVc…",
+      "amount": 3400,
+      "destination": "acct_1Us…",
+      "connectedAvailable": 0,
+      "attempt": "transfer_completed",
+      "bank": {
+        "id": "po_1UsVc…",
+        "status": "paid"
+      },
+      "period": {
+        "status": "paid",
+        "paid_at": "2026-12-30T22:45:36.3+00:00",
+        "lifecycle": "bank_payout_paid"
+      },
+      "dryRunCount": 1
+    },
+    "recovery": {
+      "refund": "re_3UsVc…",
+      "obligationBefore": {
+        "status": "outstanding",
+        "exposure": 0,
+        "recovered": 0,
+        "outstanding": 3400
+      },
+      "queuedBeforeJob": 1,
+      "reversalStatus": 200,
+      "reversalError": null,
+      "reversalSummary": {
+        "succeeded": 1,
+        "failed": 0,
+        "queued": 1
+      },
+      "reversalRows": [
+        {
+          "status": "succeeded",
+          "has_stripe": true
+        }
+      ],
+      "obligationAfter": {
+        "status": "reversal_confirmed",
+        "connected": -3400,
+        "recovered": 0,
+        "outstanding": 3400
+      }
+    },
+    "restoredGates": {
+      "payout_execution_enabled": 0,
+      "payout_auto_prepare_enabled": 0,
+      "payout_pilot_prepare_enabled": 0,
+      "stripe_connect_transfers_enabled": 0
+    }
+  },
+  "steps": [
+    {
+      "name": "staging_identity",
+      "ok": true,
+      "db": "postgres",
+      "gates": {
+        "payout_hold_hours": 48,
+        "payout_execution_enabled": 0,
+        "payout_auto_prepare_enabled": 0,
+        "payout_pilot_prepare_enabled": 0,
+        "stripe_connect_transfers_enabled": 0
+      },
+      "migrations": "353,354,355"
+    },
+    {
+      "name": "jobs_auth_and_kill_switch",
+      "ok": true,
+      "overdue": 17
+    },
+    {
+      "name": "supplier_not_ready_from_approval_alone",
+      "ok": true,
+      "reasons": [
+        "connect_account_missing",
+        "connect_not_complete",
+        "connect_payouts_disabled",
+        "stripe_transfers_inactive",
+        "connect_sync_stale"
+      ]
+    },
+    {
+      "name": "stripe_test_onboarding",
+      "ok": true,
+      "account": "acct_1Us…",
+      "payouts_enabled": true,
+      "charges_enabled": true,
+      "payable": true,
+      "reasons": []
+    },
+    {
+      "name": "listings_published",
+      "ok": true
+    },
+    {
+      "name": "payment_snapshot_pending_earning",
+      "ok": true,
+      "snap": {
+        "bps": 1500,
+        "gross": 4000,
+        "currency": "EUR",
+        "supplier": 3400,
+        "commission": 600
+      },
+      "earningStatus": "pending",
+      "amount": 4000
+    },
+    {
+      "name": "completion_and_48h_hold",
+      "ok": true,
+      "holdHours": 48,
+      "earning": "pending",
+      "holdStartsAt": "supplier completion attestation"
+    },
+    {
+      "name": "future_service_blocked",
+      "ok": true,
+      "reasons": "{tour_fulfillment_not_attested,missing_policy_inferred_completion_disabled}"
+    },
+    {
+      "name": "controlled_eligibility",
+      "ok": true,
+      "status": "eligible"
+    },
+    {
+      "name": "prepared_not_executable",
+      "ok": true,
+      "status": "ready",
+      "amount": 3400,
+      "reasons": [
+        "payout_execution_disabled",
+        "period_not_approved"
+      ],
+      "duplicatePrepare": 200
+    },
+    {
+      "name": "owner_approval_recorded",
+      "ok": true,
+      "status": "approved"
+    },
+    {
+      "name": "traverion_test_transfer",
+      "ok": true,
+      "transfer": "tr_1UsVc…",
+      "amount": 3400,
+      "destination": "acct_1Us…",
+      "connectedAvailable": 0,
+      "attempt": "transfer_completed",
+      "bank": {
+        "id": "po_1UsVc…",
+        "status": "paid"
+      },
+      "period": {
+        "status": "paid",
+        "paid_at": "2026-12-30T22:45:36.3+00:00",
+        "lifecycle": "bank_payout_paid"
+      },
+      "dryRunCount": 1
+    },
+    {
+      "name": "refund_after_payout_recovery",
+      "ok": true,
+      "refund": "re_3UsVc…",
+      "obligationBefore": {
+        "status": "outstanding",
+        "exposure": 0,
+        "recovered": 0,
+        "outstanding": 3400
+      },
+      "queuedBeforeJob": 1,
+      "reversalStatus": 200,
+      "reversalError": null,
+      "reversalSummary": {
+        "succeeded": 1,
+        "failed": 0,
+        "queued": 1
+      },
+      "reversalRows": [
+        {
+          "status": "succeeded",
+          "has_stripe": true
+        }
+      ],
+      "obligationAfter": {
+        "status": "reversal_confirmed",
+        "connected": -3400,
+        "recovered": 0,
+        "outstanding": 3400
+      }
+    },
+    {
+      "name": "duplicate_and_concurrent_dry_run",
+      "ok": true,
+      "statuses": [
+        200,
+        200
+      ]
+    }
+  ],
+  "errors": []
+}

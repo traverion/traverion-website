@@ -86,7 +86,8 @@ export function connectPayoutPresentationStatus(input: {
   if (life === 'transfer_pending') return 'Processing transfer';
   if (life === 'failed') return 'Failed or restricted';
   if (life === 'reversed') return 'Reversed';
-  if (input.periodStatus === 'ready') return 'Upcoming payout';
+  if (input.periodStatus === 'approved') return 'Approved — awaiting transfer';
+  if (input.periodStatus === 'ready') return 'Prepared';
   if (input.periodStatus === 'paid' && input.paidAt) return 'Paid (manual record)';
   if (input.periodStatus === 'paid') return 'Recorded (unconfirmed)';
   if (input.periodStatus === 'processing') return 'Processing transfer';

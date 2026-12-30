@@ -151,6 +151,7 @@ export function applyAuthoritativeV2Status(
     connect_onboarding_status: status,
     connect_disabled_reason: closed ? 'account_closed' : noOpenRequirements ? null : mirror.connect_disabled_reason,
     connect_last_synced_at: nowIso,
+    stripe_transfers_status: transfers,
     payout_rail: payoutsEnabled ? 'stripe_connect' : 'manual_iban',
   };
 }

@@ -52,7 +52,7 @@ jobs:
           CRON_SECRET: ${{ secrets.CRON_SECRET }}
           BOOKING_REMINDER_CRON_SECRET: ${{ secrets.BOOKING_REMINDER_CRON_SECRET }}
           FUNCTION_URL: https://xcopqllkulxfkpunetbc.supabase.co/functions/v1/execute-supplier-transfers
-          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run || 'true' }}
+          DRY_RUN: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.dry_run || 'false' }}
           CREATE_BANK: ${{ github.event_name == 'workflow_dispatch' && github.event.inputs.create_bank_payouts || 'false' }}
         run: |
           set -euo pipefail

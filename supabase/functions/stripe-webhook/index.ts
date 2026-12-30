@@ -1240,6 +1240,49 @@ serve(async (req) => {
         });
       }
 
+      if (event.type === 'account.application.deauthorized') {
+        const accountId = String(event.account ?? '').trim();
+        if (!accountId) {
+          await markProcessed('ignored', 'account.application.deauthorized without account');
+          return json({ success: true, ignored: true, eventId: event.id });
+        }
+        const { data: supplier, error: deauthErr } = await admin
+          .from('supplier_profiles')
+          .select('id, stripe_connected_account_id, connect_disabled_reason')
+          .eq('stripe_connected_account_id', accountId)
+          .maybeSingle();
+        if (deauthErr) throw new Error(deauthErr.message);
+        if (!supplier) {
+          await markProcessed('processed', 'unknown_connect_account');
+          return json({ success: true, eventId: event.id, status: 'unknown_connect_account' });
+        }
+        const eventIso = typeof event.created === 'number' && event.created > 0
+          ? new Date(event.created * 1000).toISOString()
+          : new Date().toISOString();
+        await admin
+          .from('supplier_profiles')
+          .update({
+            connect_payouts_enabled: false,
+            connect_onboarding_status: 'restricted',
+            connect_disabled_reason: supplier.connect_disabled_reason === 'account_closed'
+              ? 'account_closed'
+              : 'application_deauthorized',
+            stripe_transfers_status: 'inactive',
+            connect_last_synced_at: eventIso,
+            updated_at: eventIso,
+          })
+          .eq('id', supplier.id)
+          .eq('stripe_connected_account_id', accountId);
+        await admin.from('supplier_payout_reconciliation_events').insert({
+          supplier_id: supplier.id,
+          event_type: 'account.application.deauthorized',
+          severity: 'warn',
+          payload: { account_id: accountId, stripe_event_id: event.id },
+        });
+        await markProcessed('processed', 'connect_application_deauthorized');
+        return json({ success: true, eventId: event.id, supplierId: supplier.id, status: 'connect_application_deauthorized' });
+      }
+
       // Connect verification. v1 account.updated remains the Express snapshot path.
       // Accounts v2 thin events only identify the account; status is retrieved.
       if (event.type === 'account.updated' || isAccountsV2LifecycleEvent(event.type)) {
@@ -1380,6 +1423,7 @@ serve(async (req) => {
           }
           stripeTransfersStatus = payload.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status ?? 'missing';
           mirror = applyAuthoritativeV2Status(mirror, payload);
+          mirror = { ...mirror, stripe_transfers_status: stripeTransfersStatus };
           mirror = mirrorRetainsClosedAccount(supplier?.connect_disabled_reason, mirror);
         }
         if (mirror.connect_account_livemode == null && typeof supplier?.connect_account_livemode === 'boolean') {

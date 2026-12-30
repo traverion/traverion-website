@@ -42,6 +42,7 @@ export type ConnectProfileMirror = {
   connect_debit_negative_balances: boolean;
   connect_onboarding_status: 'not_started' | 'pending' | 'restricted' | 'complete' | 'rejected';
   connect_last_synced_at: string;
+  stripe_transfers_status: string | null;
   payout_rail: 'stripe_connect' | 'manual_iban';
 };
 
@@ -95,6 +96,7 @@ export function mirrorConnectAccount(account: ConnectAccountLike, nowIso = new D
     connect_debit_negative_balances: false,
     connect_onboarding_status: status,
     connect_last_synced_at: nowIso,
+    stripe_transfers_status: typeof transfers === 'string' ? transfers : null,
     payout_rail: payoutsEnabled && status === 'complete' ? 'stripe_connect' : 'manual_iban',
   };
 }

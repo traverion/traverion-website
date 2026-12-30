@@ -13,6 +13,8 @@ import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
 import Stripe from 'https://esm.sh/stripe@16.12.0?target=deno';
 import { resolveStripeMoneySecretFromEnv } from '../_shared/resolve-stripe-money-secret.ts';
+import { cronSecretAuthorized, FINANCIAL_CRON_SECRET_NAMES } from '../_shared/cron-secret-auth.ts';
+import { recordFinancialJobRun } from '../_shared/financial-job-run.ts';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -22,21 +24,6 @@ function json(body: unknown, status = 200): Response {
       'Access-Control-Allow-Origin': '*',
     },
   });
-}
-
-function cronSecretAuthorized(req: Request): boolean {
-  const auth = req.headers.get('authorization')?.trim() ?? '';
-  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
-  if (!bearer) return false;
-  const serviceRole = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim();
-  if (serviceRole && bearer === serviceRole) return true;
-  const candidates = [
-    Deno.env.get('STRIPE_CONNECT_TRANSFERS_CRON_SECRET')?.trim(),
-    Deno.env.get('EARNINGS_REFRESH_CRON_SECRET')?.trim(),
-    Deno.env.get('CRON_SECRET')?.trim(),
-    Deno.env.get('BOOKING_REMINDER_CRON_SECRET')?.trim(),
-  ].filter((s): s is string => Boolean(s && s.length > 0));
-  return candidates.some((s) => s === bearer);
 }
 
 serve(async (req) => {
@@ -49,7 +36,9 @@ serve(async (req) => {
     });
   }
   if (req.method !== 'POST') return json({ success: false, error: 'Method not allowed' }, 405);
-  if (!cronSecretAuthorized(req)) return json({ success: false, error: 'Unauthorized' }, 401);
+  if (!cronSecretAuthorized(req, [...FINANCIAL_CRON_SECRET_NAMES])) {
+    return json({ success: false, error: 'Unauthorized' }, 401);
+  }
 
   const supabaseUrl = Deno.env.get('SUPABASE_URL');
   const serviceRoleKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY');
@@ -159,12 +148,42 @@ serve(async (req) => {
         p_outcome: 'succeeded',
       });
       if (confErr) throw new Error(confErr.message);
+
+      const destination = String(row.stripe_destination_account_id ?? '');
+      let connectedAvailable: number | null = null;
+      let recovered = false;
+      if (destination) {
+        const connectedBalance = await stripe.balance.retrieve({ stripeAccount: destination });
+        const currency = String(row.currency ?? 'eur').toLowerCase();
+        connectedAvailable =
+          connectedBalance.available.find((item) => item.currency === currency)?.amount ??
+          connectedBalance.available[0]?.amount ??
+          0;
+        const obligationId =
+          confirmed && typeof confirmed === 'object' && confirmed !== null && 'obligation' in confirmed
+            ? String((confirmed as { obligation?: { obligation_id?: string } }).obligation?.obligation_id ?? '')
+            : '';
+        if (obligationId) {
+          const balanceCheck = await admin.rpc('record_recovery_balance_check', {
+            p_obligation_id: obligationId,
+            p_connected_available_minor: connectedAvailable,
+            p_reversal_confirmed: true,
+          });
+          recovered = Boolean((balanceCheck.data as { recovered?: boolean } | null)?.recovered);
+        }
+      }
+
       succeeded += 1;
       results.push({
         reversal_attempt_id: reversalId,
         stripe_reversal_id: reversal.id,
         amount_minor: amount,
         confirmed,
+        connected_available_minor: connectedAvailable,
+        recovered,
+        note: recovered
+          ? 'Connected balance recovered after reversal'
+          : 'Reversal confirmed; recovery remains outstanding until the connected balance is non-negative',
       });
     } catch (e) {
       const msg = e instanceof Error ? e.message : String(e);
@@ -202,7 +221,7 @@ serve(async (req) => {
     }
   }
 
-  return json({
+  const payload = {
     success: true,
     live_money: false,
     environment: 'test',
@@ -211,6 +230,15 @@ serve(async (req) => {
     failed,
     unavailable,
     results,
-    note: 'Recovered only when Stripe reversal id confirmed via confirm_connect_transfer_reversal',
+    note: 'A Stripe reversal id confirms the reversal. Recovery is settled only after the connected balance is checked.',
+  };
+  await recordFinancialJobRun(admin, {
+    jobName: 'execute-supplier-transfer-reversals',
+    ok: failed === 0,
+    httpStatus: 200,
+    liveMoney: false,
+    dryRun: false,
+    result: { queued: rows.length, succeeded, failed, unavailable },
   });
+  return json(payload);
 });

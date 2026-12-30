@@ -13,6 +13,14 @@ export type CommercialSupplierRow = {
   connect_onboarding_status?: string | null;
   connect_payouts_enabled?: boolean | null;
   connect_account_livemode?: boolean | null;
+  connect_details_submitted?: boolean | null;
+  connect_disabled_reason?: string | null;
+  connect_account_closed_at?: string | null;
+  connect_requirements_currently_due?: unknown;
+  connect_requirements_past_due?: unknown;
+  stripe_transfers_status?: string | null;
+  stripe_connected_account_id?: string | null;
+  payout_iban_last4?: string | null;
   has_connect_account?: boolean;
   plan_code: string | null;
   commission_bps: number | null;

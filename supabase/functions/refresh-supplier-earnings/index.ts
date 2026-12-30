@@ -12,6 +12,8 @@
  */
 import { serve } from 'https://deno.land/std@0.224.0/http/server.ts';
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2.57.4';
+import { cronSecretAuthorized } from '../_shared/cron-secret-auth.ts';
+import { recordFinancialJobRun } from '../_shared/financial-job-run.ts';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -21,20 +23,6 @@ function json(body: unknown, status = 200): Response {
       'Access-Control-Allow-Origin': '*',
     },
   });
-}
-
-function cronSecretAuthorized(req: Request): boolean {
-  const auth = req.headers.get('authorization')?.trim() ?? '';
-  const bearer = auth.toLowerCase().startsWith('bearer ') ? auth.slice(7).trim() : '';
-  if (!bearer) return false;
-  const serviceRole = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')?.trim();
-  if (serviceRole && bearer === serviceRole) return true;
-  const candidates = [
-    Deno.env.get('EARNINGS_REFRESH_CRON_SECRET')?.trim(),
-    Deno.env.get('CRON_SECRET')?.trim(),
-    Deno.env.get('BOOKING_REMINDER_CRON_SECRET')?.trim(),
-  ].filter((s): s is string => Boolean(s && s.length > 0));
-  return candidates.some((s) => s === bearer);
 }
 
 serve(async (req) => {
@@ -47,7 +35,7 @@ serve(async (req) => {
     });
   }
   if (req.method !== 'POST') return json({ success: false, error: 'Method not allowed' }, 405);
-  if (!cronSecretAuthorized(req)) {
+  if (!cronSecretAuthorized(req, ['EARNINGS_REFRESH_CRON_SECRET', 'CRON_SECRET', 'BOOKING_REMINDER_CRON_SECRET'])) {
     return json({ success: false, error: 'Unauthorized' }, 401);
   }
 
@@ -69,11 +57,20 @@ serve(async (req) => {
 
   const refresh = await admin.rpc('refresh_supplier_earning_eligibility', { p_now: nowIso });
   if (refresh.error) {
+    await recordFinancialJobRun(admin, {
+      jobName: 'refresh-supplier-earnings',
+      ok: false,
+      httpStatus: 500,
+      errorMessage: refresh.error.message,
+    });
     return json(
       { success: false, error: refresh.error.message, stage: 'refresh_supplier_earning_eligibility' },
       500
     );
   }
+
+  const overdue = await admin.rpc('list_overdue_tour_completions', { p_now: nowIso });
+  const overdueCount = Array.isArray(overdue.data) ? overdue.data.length : 0;
 
   let prepare: unknown = null;
   const prepMode = body.prepare_payouts;
@@ -141,12 +138,24 @@ serve(async (req) => {
     prepare = prep.data;
   }
 
-  return json({
+  const payload = {
     success: true,
     refresh: refresh.data,
     prepare,
+    overdue_tour_completions: overdueCount,
     stripe_transfer: false,
     note:
-      'Eligibility by default; scheduled prepare respects payout_auto_prepare_enabled; never bank transfer',
+      'Eligibility by default; scheduled prepare respects payout_auto_prepare_enabled; never bank transfer. Tours stay pending until the supplier marks completion.',
+  };
+  await recordFinancialJobRun(admin, {
+    jobName: wantScheduled ? 'prepare-supplier-payouts' : 'refresh-supplier-earnings',
+    ok: true,
+    httpStatus: 200,
+    liveMoney: false,
+    result: {
+      overdue_tour_completions: overdueCount,
+      prepare_mode: wantScheduled ? 'scheduled' : wantManual ? 'manual' : 'none',
+    },
   });
+  return json(payload);
 });

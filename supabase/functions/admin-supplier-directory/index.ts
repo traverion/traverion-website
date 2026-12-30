@@ -132,7 +132,7 @@ serve(async (req) => {
   const { data: profiles, error } = await admin
     .from('supplier_profiles')
     .select(
-      'id, display_name, company_legal_name, company_registration_number, address_country, address_city, contact_phone, business_logo_url, verification_status, payout_verification_status, payout_rail, archived_at, archive_reason, archive_released_email, suspended_at, stripe_connected_account_id, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_onboarding_status, connect_requirements_currently_due, connect_requirements_past_due, identity_document_path, company_registration_document_path, created_at'
+      'id, display_name, company_legal_name, company_registration_number, address_country, address_city, contact_phone, business_logo_url, verification_status, payout_verification_status, payout_rail, archived_at, archive_reason, archive_released_email, suspended_at, stripe_connected_account_id, stripe_transfers_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_closed_at, connect_onboarding_status, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, identity_document_path, company_registration_document_path, created_at'
     )
     .order('created_at', { ascending: false })
     .limit(500);
