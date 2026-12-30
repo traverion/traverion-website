@@ -48,15 +48,26 @@ type ExceptionRow = {
   detail: string | null;
 };
 
+type ReversalRow = {
+  id: string;
+  payout_period_id: string | null;
+  amount_minor: number;
+  currency?: string | null;
+  status: string;
+  error_message: string | null;
+};
+
 type Overview = {
   periods: PeriodRow[];
   jobs: JobRow[] | null;
   overdue: OverdueRow[] | null;
   recoveries: RecoveryRow[] | null;
   exceptions?: ExceptionRow[] | null;
+  reversals?: ReversalRow[] | null;
   jobsUnavailable?: boolean;
   overdueUnavailable?: boolean;
   recoveriesUnavailable?: boolean;
+  reversalsUnavailable?: boolean;
 };
 
 type PeriodDetail = {
@@ -130,6 +141,10 @@ export default function AdminPayoutWorkspace({ owner }: { owner: boolean }) {
   );
   const currencies = useMemo(
     () => [...new Set((data?.periods ?? []).map((row) => row.currency).filter(Boolean))].sort(),
+    [data]
+  );
+  const currencyByPeriod = useMemo(
+    () => new Map((data?.periods ?? []).map((row) => [row.id, row.currency])),
     [data]
   );
 
@@ -360,6 +375,19 @@ export default function AdminPayoutWorkspace({ owner }: { owner: boolean }) {
             {data && !data.jobsUnavailable && (data.jobs ?? []).length === 0 ? <li className="text-[#71717a]">No recorded runs yet</li> : null}
           </ul>
         </div>
+      </div>
+      <div className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+        <h3 className="text-sm font-semibold">Transfer reversals</h3>
+        {data?.reversalsUnavailable ? <p className="mt-2 text-[13px] text-[#71717a]">Unavailable</p> : null}
+        <ul className="mt-2 space-y-1 text-[13px]">
+          {(data?.reversals ?? []).slice(0, 8).map((row) => (
+            <li key={row.id}>
+              {formatFinanceMinor(row.amount_minor, currencyByPeriod.get(row.payout_period_id ?? '') || 'EUR')} · {row.status}
+              {row.error_message ? ` · ${row.error_message}` : ''}
+            </li>
+          ))}
+          {data && !data.reversalsUnavailable && (data.reversals ?? []).length === 0 ? <li className="text-[#71717a]">None</li> : null}
+        </ul>
       </div>
     </section>
   );

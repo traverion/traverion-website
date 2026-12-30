@@ -14,6 +14,8 @@ const mig = readFileSync(resolve(root, 'supabase/migrations/353_phase6_payout_in
 const mig354 = readFileSync(resolve(root, 'supabase/migrations/354_phase6_transfers_must_be_active.sql'), 'utf8');
 const mig355 = readFileSync(resolve(root, 'supabase/migrations/355_phase6_refund_reversal_queue.sql'), 'utf8');
 const mig356 = readFileSync(resolve(root, 'supabase/migrations/356_phase6_payable_identity_hardening.sql'), 'utf8');
+const mig357 = readFileSync(resolve(root, 'supabase/migrations/357_phase6_recovery_hold_release.sql'), 'utf8');
+const payoutWorkspace = readFileSync(resolve(root, 'src/components/admin/AdminPayoutWorkspace.tsx'), 'utf8');
 const config = readFileSync(resolve(root, 'supabase/config.toml'), 'utf8');
 const reversal = readFileSync(resolve(root, 'supabase/functions/execute-supplier-transfer-reversals/index.ts'), 'utf8');
 const transfers = readFileSync(resolve(root, 'supabase/functions/execute-supplier-transfers/index.ts'), 'utf8');
@@ -56,6 +58,9 @@ describe('Phase 6 payout infrastructure', () => {
     expect(mig355).toContain('booking_has_connect_transfer');
     expect(transfers).toContain('mark_payout_period_bank_paid');
     expect(transfers).toContain('reconcilePendingBankPayouts');
+    expect(mig357).toContain("recovery-balance:%");
+    expect(mig357).toContain('release_recovered_negative_balance_holds');
+    expect(payoutWorkspace).toContain('Transfer reversals');
   });
 
   it('handles Connect deauthorization and never auto-completes tours', () => {

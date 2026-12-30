@@ -2034,12 +2034,13 @@ serve(async (req) => {
   }
 
   if (body.action === 'payout_ops_overview') {
-    const [periods, jobs, overdue, recoveries, exceptions] = await Promise.all([
+    const [periods, jobs, overdue, recoveries, exceptions, reversals] = await Promise.all([
       admin.from('supplier_payout_periods').select('id, supplier_id, currency, status, amount_minor, period_key, scheduled_for, paid_at, connect_lifecycle, approved_at').order('scheduled_for', { ascending: false }).limit(200),
       admin.from('financial_job_runs').select('id, job_name, ok, http_status, live_money, dry_run, error_message, started_at, finished_at, result').order('started_at', { ascending: false }).limit(40),
       admin.rpc('list_overdue_tour_completions', { p_now: new Date().toISOString() }),
       admin.from('supplier_recovery_obligations').select('id, supplier_id, booking_id, currency, original_minor, recovered_minor, outstanding_minor, status, connected_available_minor, platform_exposure_minor, last_balance_checked_at, note, created_at').order('created_at', { ascending: false }).limit(100),
       admin.from('supplier_payout_exceptions').select('id, supplier_id, payout_period_id, reason_code, detail, status, created_at').eq('status', 'open').order('created_at', { ascending: false }).limit(100),
+      admin.from('supplier_transfer_reversal_attempts').select('id, payout_period_id, supplier_id, booking_id, amount_minor, status, error_code, error_message, created_at').order('created_at', { ascending: false }).limit(40),
     ]);
     return json({
       periods: periods.data ?? [],
@@ -2047,9 +2048,11 @@ serve(async (req) => {
       overdue: overdue.error ? null : overdue.data ?? [],
       recoveries: recoveries.error ? null : recoveries.data ?? [],
       exceptions: exceptions.data ?? [],
+      reversals: reversals.error ? null : reversals.data ?? [],
       jobsUnavailable: Boolean(jobs.error),
       overdueUnavailable: Boolean(overdue.error),
       recoveriesUnavailable: Boolean(recoveries.error),
+      reversalsUnavailable: Boolean(reversals.error),
     });
   }
 
