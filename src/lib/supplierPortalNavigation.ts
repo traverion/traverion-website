@@ -193,11 +193,20 @@ export function openSupplierReviews(opts?: {
   listingId?: string;
   family?: 'tour' | 'stay' | 'all';
   rating?: 1 | 2 | 3 | 4 | 5;
+  details?: boolean;
+  compose?: boolean;
+  href?: string;
 }): void {
+  if (opts?.href) {
+    navigateSupplierUrl(opts.href);
+    return;
+  }
   const path = `${PARTNER_APP_BASE}/reviews`;
   const q = new URLSearchParams();
   if (opts?.reply && opts.reply !== 'all') q.set('reply', opts.reply);
   if (opts?.reviewId) q.set('highlight', opts.reviewId);
+  if (opts?.reviewId && opts.details !== false) q.set('details', opts.reviewId);
+  if (opts?.reviewId && opts.compose) q.set('compose', opts.reviewId);
   if (opts?.listingId) q.set('listing', opts.listingId);
   if (opts?.family && opts.family !== 'all') q.set('family', opts.family);
   if (opts?.rating) q.set('rating', String(opts.rating));

@@ -75,6 +75,7 @@ type Props = {
   extraNotices?: ReactNode;
   pickupHistorySlot?: ReactNode;
   privateNotesSlot?: ReactNode;
+  guestReviewSlot?: ReactNode;
 };
 
 function fulfillmentLabel(status: string): string {
@@ -105,6 +106,7 @@ export default function TourOpsBookingDetail({
   extraNotices,
   pickupHistorySlot,
   privateNotesSlot,
+  guestReviewSlot,
 }: Props) {
   const phoneHref = model.guestPhone ? `tel:${model.guestPhone.replace(/[^\d+]/g, '')}` : '';
   const emailHref = model.guestEmail ? `mailto:${model.guestEmail}` : '';
@@ -274,6 +276,8 @@ export default function TourOpsBookingDetail({
               </p>
             </section>
           ) : null}
+
+          {guestReviewSlot}
 
           {privateNotesSlot ? (
             <div className="tour-ops-detail__private-notes">

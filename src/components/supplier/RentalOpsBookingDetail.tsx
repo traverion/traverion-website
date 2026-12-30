@@ -79,6 +79,7 @@ type Props = {
   onRequestCancel?: () => void;
   onOpenFinancialStatement?: () => void;
   privateNotesSlot?: ReactNode;
+  guestReviewSlot?: ReactNode;
 };
 
 function formatActivityAt(at: string | null): string {
@@ -105,6 +106,7 @@ export default function RentalOpsBookingDetail({
   onRequestCancel,
   onOpenFinancialStatement,
   privateNotesSlot,
+  guestReviewSlot,
 }: Props) {
   const phoneHref = model.customerPhone ? `tel:${model.customerPhone.replace(/[^\d+]/g, '')}` : '';
   const showOpsNotices = Boolean(model.unpaidHoldMessage || model.cancelWaitingMessage);
@@ -283,6 +285,7 @@ export default function RentalOpsBookingDetail({
             </section>
           ) : null}
 
+          {guestReviewSlot}
           {privateNotesSlot}
         </div>
 

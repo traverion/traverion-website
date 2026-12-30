@@ -32,9 +32,17 @@ import {
 import { listingHeroImageSrc } from '../../lib/listingPhotoGrid';
 import { notifyPartnerReviewsUnreadChanged } from '../../lib/partner-reviews-unread';
 import {
-  openSupplierBooking,
+  navigateSupplierUrl,
   openSupplierListingEditor,
 } from '../../lib/supplierPortalNavigation';
+import {
+  currentPartnerReviewsHref,
+  partnerBookingHrefFromReview,
+  readPartnerReviewsReturn,
+  readPartnerReviewsScrollTop,
+  rememberPartnerReviewsReturn,
+  restorePartnerReviewsScrollTop,
+} from '../../lib/partner-reviews-return';
 import { reviewHasWrittenFeedback, reviewNeedsSupplierReply } from '../../lib/review-feedback';
 import {
   SUPPLIER_ANONYMOUS_PUBLIC_NOTE,
@@ -123,6 +131,8 @@ export default function SupplierReviews() {
   const [page, setPage] = useState(0);
   const [editingReplyIds, setEditingReplyIds] = useState<Set<string>>(new Set());
   const [detailsOpenIds, setDetailsOpenIds] = useState<Set<string>>(new Set());
+  const restoreScrollRef = useRef<number | null>(null);
+  const pendingBookingScrollRef = useRef<number | null>(null);
   const [distOpen, setDistOpen] = useState(false);
   const [moreFiltersOpen, setMoreFiltersOpen] = useState(false);
   const [reportReviewId, setReportReviewId] = useState<string | null>(null);
@@ -273,6 +283,12 @@ export default function SupplierReviews() {
     setSearchQuery(q);
     const pageRaw = Number(params.get('page') ?? '1');
     setPage(Number.isFinite(pageRaw) && pageRaw > 0 ? Math.floor(pageRaw) - 1 : 0);
+    const detailsId = (params.get('details') ?? '').trim();
+    setDetailsOpenIds(detailsId ? new Set([detailsId]) : new Set());
+    const composeId = (params.get('compose') ?? '').trim();
+    if (composeId) {
+      setEditingReplyIds((prev) => new Set(prev).add(composeId));
+    }
   }, []);
 
   useEffect(() => {
@@ -404,10 +420,30 @@ export default function SupplierReviews() {
   };
 
   useEffect(() => {
-    if (!highlightReviewId || loading) return;
+    if (loading) return;
+    if (restoreScrollRef.current != null) {
+      const detailsId = new URLSearchParams(window.location.search).get('details');
+      if (detailsId && !detailsOpenIds.has(detailsId)) return;
+      const top = restoreScrollRef.current;
+      restoreScrollRef.current = null;
+      const restore = () => restorePartnerReviewsScrollTop(top);
+      requestAnimationFrame(() => {
+        restore();
+        window.setTimeout(restore, 120);
+        window.setTimeout(restore, 280);
+      });
+      return;
+    }
+    if (!highlightReviewId) return;
     const el = document.getElementById(`supplier-review-card-${highlightReviewId}`);
     if (el) el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-  }, [highlightReviewId, loading, reviews]);
+  }, [highlightReviewId, loading, reviews, detailsOpenIds]);
+
+  useEffect(() => {
+    const saved = readPartnerReviewsReturn();
+    if (!saved) return;
+    restoreScrollRef.current = saved.scrollTop;
+  }, []);
 
   const markRead = async (reviewId: string) => {
     if (!user?.id) return;
@@ -485,12 +521,43 @@ export default function SupplierReviews() {
   const toggleDetails = (id: string) => {
     setDetailsOpenIds((prev) => {
       const next = new Set(prev);
-      if (next.has(id)) next.delete(id);
-      else next.add(id);
+      const opening = !next.has(id);
+      if (opening) next.add(id);
+      else next.delete(id);
+      const url = new URL(window.location.href);
+      if (opening) url.searchParams.set('details', id);
+      else if (url.searchParams.get('details') === id) url.searchParams.delete('details');
+      window.history.replaceState({}, '', `${url.pathname}${url.search}`);
       return next;
     });
     const row = reviews.find((r) => r.id === id);
     if (row?.unread) void markRead(id);
+  };
+
+  const bookingFamily = (family: SupplierReviewRow['listing_family']): 'tour' | 'stay' | 'rental' =>
+    family === 'stay' || family === 'rental' ? family : 'tour';
+
+  const bookingHrefForReview = (row: SupplierReviewRow): string | null => {
+    if (!row.booking_id || !row.booking_reference) return null;
+    return partnerBookingHrefFromReview({
+      bookingId: row.booking_id,
+      reviewId: row.id,
+      family: bookingFamily(row.listing_family),
+      reviewsHref: currentPartnerReviewsHref({ detailsId: row.id }),
+    });
+  };
+
+  const openBookingFromReview = (row: SupplierReviewRow) => {
+    const href = bookingHrefForReview(row);
+    if (!href || !row.booking_id) return;
+    rememberPartnerReviewsReturn({
+      bookingId: row.booking_id,
+      reviewId: row.id,
+      reviewsHref: currentPartnerReviewsHref({ detailsId: row.id }),
+      scrollTop: pendingBookingScrollRef.current ?? readPartnerReviewsScrollTop(),
+    });
+    pendingBookingScrollRef.current = null;
+    navigateSupplierUrl(href);
   };
 
   const handleRemoveReply = async () => {
@@ -842,7 +909,9 @@ export default function SupplierReviews() {
                   const detailsOpen = detailsOpenIds.has(r.id);
                   const hasReply = Boolean(replies[r.id]);
                   const canCompose = canReply;
-                  const familyKind = r.listing_family === 'stay' ? 'Stay' : 'Tour';
+                  const familyKind =
+                    r.listing_family === 'stay' ? 'Stay' : r.listing_family === 'rental' ? 'Rental' : 'Tour';
+                  const bookingHref = bookingHrefForReview(r);
                   const guestLabel = supplierReviewCustomerName(r);
                   const thumb = listingHeroImageSrc(r.listing_image);
                   return (
@@ -1064,10 +1133,40 @@ export default function SupplierReviews() {
                               <p className="tv-reviews-details__note">{SUPPLIER_ANONYMOUS_PUBLIC_NOTE}</p>
                             ) : null}
                             <dl className="tv-reviews-details__grid">
-                              {r.booking_reference ? (
+                              {r.booking_reference && bookingHref ? (
                                 <div>
-                                  <dt>Booking</dt>
-                                  <dd className="font-mono">{r.booking_reference}</dd>
+                                  <dt>Booking reference</dt>
+                                  <dd>
+                                    <a
+                                      href={bookingHref}
+                                      className="tv-reviews-booking-link"
+                                      onMouseDown={() => {
+                                        pendingBookingScrollRef.current = readPartnerReviewsScrollTop();
+                                      }}
+                                      onClick={(event) => {
+                                        if (
+                                          event.metaKey ||
+                                          event.ctrlKey ||
+                                          event.shiftKey ||
+                                          event.altKey ||
+                                          event.button !== 0
+                                        ) {
+                                          rememberPartnerReviewsReturn({
+                                            bookingId: r.booking_id!,
+                                            reviewId: r.id,
+                                            reviewsHref: currentPartnerReviewsHref({ detailsId: r.id }),
+                                            scrollTop: pendingBookingScrollRef.current ?? readPartnerReviewsScrollTop(),
+                                          });
+                                          return;
+                                        }
+                                        event.preventDefault();
+                                        openBookingFromReview(r);
+                                      }}
+                                    >
+                                      {r.booking_reference}
+                                      <span aria-hidden> ↗</span>
+                                    </a>
+                                  </dd>
                                 </div>
                               ) : null}
                               {r.booking_date ? (
@@ -1106,18 +1205,35 @@ export default function SupplierReviews() {
                               ) : null}
                             </dl>
                             <div className="tv-reviews-details__actions">
-                              {r.booking_id ? (
-                                <button
-                                  type="button"
-                                  className="text-[12px] font-semibold text-[#073b83]"
-                                  onClick={() =>
-                                    openSupplierBooking(r.booking_id!, {
-                                      isStay: r.listing_family === 'stay',
-                                    })
-                                  }
+                              {bookingHref ? (
+                                <a
+                                  href={bookingHref}
+                                  className="tv-reviews-booking-link"
+                                  onMouseDown={() => {
+                                    pendingBookingScrollRef.current = readPartnerReviewsScrollTop();
+                                  }}
+                                  onClick={(event) => {
+                                    if (
+                                      event.metaKey ||
+                                      event.ctrlKey ||
+                                      event.shiftKey ||
+                                      event.altKey ||
+                                      event.button !== 0
+                                    ) {
+                                      rememberPartnerReviewsReturn({
+                                        bookingId: r.booking_id!,
+                                        reviewId: r.id,
+                                        reviewsHref: currentPartnerReviewsHref({ detailsId: r.id }),
+                                        scrollTop: pendingBookingScrollRef.current ?? readPartnerReviewsScrollTop(),
+                                      });
+                                      return;
+                                    }
+                                    event.preventDefault();
+                                    openBookingFromReview(r);
+                                  }}
                                 >
                                   View booking
-                                </button>
+                                </a>
                               ) : null}
                               {r.listing_id ? (
                                 <button

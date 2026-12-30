@@ -77,6 +77,7 @@ type Props = {
   onOpenStayCalendar?: () => void;
   extraNotices?: ReactNode;
   privateNotesSlot?: ReactNode;
+  guestReviewSlot?: ReactNode;
 };
 
 function formatActivityAt(at: string | null): string {
@@ -107,6 +108,7 @@ export default function StayOpsBookingDetail({
   onOpenStayCalendar,
   extraNotices,
   privateNotesSlot,
+  guestReviewSlot,
 }: Props) {
   const phoneHref = model.guestPhone ? `tel:${model.guestPhone.replace(/[^\d+]/g, '')}` : '';
   const showOpsNotices = Boolean(
@@ -260,6 +262,7 @@ export default function StayOpsBookingDetail({
             </section>
           ) : null}
 
+          {guestReviewSlot}
           {privateNotesSlot}
         </div>
 

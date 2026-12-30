@@ -12,6 +12,7 @@ describe('Inbox ↔ Booking Details navigation', () => {
     expect(bookings).toContain('leaveBookingDetail');
     expect(bookings).toContain('partnerInboxReturnMatches');
     expect(bookings).toContain('Back to Inbox');
+    expect(bookings).toContain('Back to reviews');
     expect(bookings).toContain('tour-ops-detail--skeleton');
     expect(bookings).toContain('takePrefetchedPartnerBookingCommercial');
     expect(bookings).toContain('openSupplierInbox');

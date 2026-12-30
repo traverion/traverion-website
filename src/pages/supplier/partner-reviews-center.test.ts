@@ -20,7 +20,24 @@ describe('Partner Reviews Center', () => {
     expect(src).toContain('Publish response');
     expect(src).toContain('Report review');
     expect(src).toContain('fetchSupplierReviewsWorkspace');
+    expect(src).toContain('Booking reference');
+    expect(src).toContain('tv-reviews-booking-link');
+    expect(src).toContain('partnerBookingHrefFromReview');
     expect(src).not.toContain('Translate');
+  });
+
+  it('opens booking details from the review booking relationship and returns to Reviews', () => {
+    const bookings = readFileSync(resolve(__dirname, 'SupplierBookings.tsx'), 'utf8');
+    const sql = readFileSync(
+      resolve(__dirname, '../../../supabase/migrations/351_review_booking_navigation.sql'),
+      'utf8'
+    );
+    expect(bookings).toContain('Back to reviews');
+    expect(bookings).toContain('BookingGuestReviewSection');
+    expect(bookings).toContain('fetchSupplierReviewForBooking');
+    expect(sql).toContain('supplier_review_for_booking');
+    expect(sql).toContain('b.listing_id = r.listing_id');
+    expect(sql).not.toContain('guest_name =');
   });
 
   it('reuses reviews, replies, and content reports rather than a second review store', () => {

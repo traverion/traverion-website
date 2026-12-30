@@ -552,7 +552,11 @@ function mapWorkspaceRow(raw: Record<string, unknown>): {
     option_label: typeof raw.option_label === 'string' ? raw.option_label : null,
     listing_title: typeof raw.listing_title === 'string' ? raw.listing_title : undefined,
     listing_family:
-      raw.listing_family === 'stay' ? 'stay' : family === 'stay' ? 'stay' : 'tour',
+      raw.listing_family === 'stay' || raw.listing_family === 'rental' || raw.listing_family === 'tour'
+        ? raw.listing_family
+        : family === 'stay' || family === 'rental'
+          ? family
+          : 'tour',
     listing_image: typeof raw.listing_image === 'string' ? raw.listing_image : null,
     booking_guests: raw.booking_guests == null ? null : asNumber(raw.booking_guests, 0) || null,
     hidden_at: typeof raw.hidden_at === 'string' ? raw.hidden_at : null,
@@ -570,6 +574,52 @@ function mapWorkspaceRow(raw: Record<string, unknown>): {
       }
     : null;
   return { review, reply };
+}
+
+export type SupplierBookingReview = {
+  id: string;
+  listing_id: string;
+  booking_id: string;
+  rating: number;
+  title: string | null;
+  comment: string;
+  created_at: string;
+  is_anonymous?: boolean;
+  hidden_at?: string | null;
+  reply_text?: string | null;
+};
+
+export async function fetchSupplierReviewForBooking(
+  supplierId: string,
+  bookingId: string
+): Promise<SupplierBookingReview | null> {
+  if (!supabase) return null;
+  const ownerSupplierId = await resolveSupplierId(supplierId);
+  const { data, error } = await supabase.rpc('supplier_review_for_booking', {
+    p_supplier_id: ownerSupplierId,
+    p_booking_id: bookingId,
+  });
+  if (error) {
+    const msg = error.message || 'Could not load the guest review';
+    if (/not_authorized|42501/i.test(msg)) return null;
+    throw new Error(msg);
+  }
+  if (!data || typeof data !== 'object') return null;
+  const raw = data as Record<string, unknown>;
+  const id = String(raw.id ?? '').trim();
+  if (!id) return null;
+  return {
+    id,
+    listing_id: String(raw.listing_id ?? ''),
+    booking_id: String(raw.booking_id ?? bookingId),
+    rating: asNumber(raw.rating),
+    title: typeof raw.title === 'string' ? raw.title : null,
+    comment: typeof raw.comment === 'string' ? raw.comment : '',
+    created_at: String(raw.created_at ?? ''),
+    is_anonymous: Boolean(raw.is_anonymous),
+    hidden_at: typeof raw.hidden_at === 'string' ? raw.hidden_at : null,
+    reply_text: typeof raw.reply_text === 'string' ? raw.reply_text : null,
+  };
 }
 
 export async function fetchSupplierReviewsWorkspace(

@@ -75,7 +75,16 @@ import { notifySupplierEvent } from '../../data/supabase-supplier-messaging';
 import { supplierPortalPublicBaseUrl } from '../../lib/partnerHost';
 import { useSupplierRole } from '../../hooks/useSupplierRole';
 import { canManageBookings, canManageFinance } from '../../lib/supplierTeamRoles';
-import { navigateSupplierUrl, openSupplierInbox, openSupplierPickup } from '../../lib/supplierPortalNavigation';
+import { navigateSupplierUrl, openSupplierInbox, openSupplierPickup, openSupplierReviews } from '../../lib/supplierPortalNavigation';
+import {
+  clearPartnerReviewsReturn,
+  partnerReviewsHrefForReview,
+  partnerReviewsReturnFromSearch,
+  partnerReviewsReturnMatches,
+  readPartnerReviewsReturn,
+} from '../../lib/partner-reviews-return';
+import { fetchSupplierReviewForBooking, type SupplierBookingReview } from '../../data/supabase-reviews';
+import BookingGuestReviewSection from '../../components/supplier/BookingGuestReviewSection';
 import {
   partnerBookingDeskPath,
   partnerBookingDeskPathPreservingSearch,
@@ -521,6 +530,7 @@ export default function SupplierBookings({
     if (typeof window === 'undefined') return null;
     return readPartnerBookingIdFromLocation(window.location.pathname, window.location.search);
   });
+  const [guestReview, setGuestReview] = useState<SupplierBookingReview | null>(null);
 
   const [cancelFlow, setCancelFlow] = useState<{
     pool: CancellationCandidate[];
@@ -930,8 +940,33 @@ export default function SupplierBookings({
     [inventoryFamily, isUnifiedDesk, bookings, listingMeta]
   );
 
+  const reviewsReturnActive = useCallback((bookingId: string | null) => {
+    if (!bookingId) return false;
+    if (partnerReviewsReturnMatches(bookingId)) return true;
+    return Boolean(partnerReviewsReturnFromSearch(window.location.search).reviewId);
+  }, []);
+
+  const bookingDetailBackLabel = useCallback(
+    (bookingId: string | null, fallback: string) => {
+      if (reviewsReturnActive(bookingId)) return 'Back to reviews';
+      if (partnerInboxReturnMatches(bookingId)) return 'Back to Inbox';
+      return fallback;
+    },
+    [reviewsReturnActive]
+  );
+
   const leaveBookingDetail = useCallback(
     (bookingId: string | null) => {
+      if (bookingId && reviewsReturnActive(bookingId)) {
+        const saved = readPartnerReviewsReturn();
+        const fromSearch = partnerReviewsReturnFromSearch(window.location.search);
+        const href =
+          saved?.reviewsHref ||
+          fromSearch.reviewsHref ||
+          (fromSearch.reviewId ? partnerReviewsHrefForReview(fromSearch.reviewId) : '/partner/reviews');
+        openSupplierReviews({ href });
+        return;
+      }
       if (bookingId && partnerInboxReturnMatches(bookingId)) {
         openSupplierInbox(bookingId, { fromBookingDetail: true });
         return;
@@ -945,7 +980,7 @@ export default function SupplierBookings({
       }
       setSelectedBookingId(null);
     },
-    [inventoryFamily, setSelectedBookingId]
+    [inventoryFamily, reviewsReturnActive, setSelectedBookingId]
   );
 
   const openBookingInbox = useCallback((bookingId: string) => {
@@ -1428,6 +1463,38 @@ export default function SupplierBookings({
       cancelled = true;
     };
   }, [user?.id, highlightBookingId]);
+
+  useEffect(() => {
+    setGuestReview(null);
+    if (!user?.id || !highlightBookingId) return;
+    let cancelled = false;
+    void fetchSupplierReviewForBooking(user.id, highlightBookingId)
+      .then((row) => {
+        if (!cancelled) setGuestReview(row);
+      })
+      .catch(() => {
+        if (!cancelled) setGuestReview(null);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [user?.id, highlightBookingId]);
+
+  const guestReviewSlot =
+    guestReview && highlightBookingId ? (
+      <BookingGuestReviewSection
+        review={guestReview}
+        canReply={canEditBookings}
+        onViewReview={() => {
+          clearPartnerReviewsReturn();
+          openSupplierReviews({ reviewId: guestReview.id, details: true });
+        }}
+        onReplyToReview={() => {
+          clearPartnerReviewsReturn();
+          openSupplierReviews({ reviewId: guestReview.id, details: true, compose: true });
+        }}
+      />
+    ) : null;
 
   const activeBookingFilterCount = [
     filterListingId,
@@ -2295,7 +2362,7 @@ export default function SupplierBookings({
             className="tour-ops-detail__back lux-flat"
             onClick={() => leaveBookingDetail(highlightBookingId)}
           >
-            ← {partnerInboxReturnMatches(highlightBookingId) ? 'Back to Inbox' : 'Back to bookings'}
+            ← {bookingDetailBackLabel(highlightBookingId, 'Back to bookings')}
           </button>
           <h1 className="tour-ops-detail__ref">Booking unavailable</h1>
           <p className="tour-ops-detail__muted mt-2">
@@ -2450,9 +2517,7 @@ export default function SupplierBookings({
                   partnerBookingIsOperatingTrip(booking) || partnerBookingIsUnpaidCheckout(booking)
                 }
                 cancelBlocked={Boolean(openCancel)}
-                backLabel={
-                  partnerInboxReturnMatches(booking.id) ? 'Back to Inbox' : 'Back to bookings'
-                }
+                backLabel={bookingDetailBackLabel(booking.id, 'Back to bookings')}
                 onBack={() => leaveBookingDetail(booking.id)}
                 onCopyReference={() => {
                   void navigator.clipboard.writeText(referenceLabel).then(() => {
@@ -2515,6 +2580,7 @@ export default function SupplierBookings({
                   ) : null
                 }
                 pickupHistorySlot={<BookingPickupHistory bookingId={booking.id} />}
+                guestReviewSlot={guestReviewSlot}
                 privateNotesSlot={
                   user?.id ? (
                     <BookingOpsNotesEditor
@@ -2555,9 +2621,7 @@ export default function SupplierBookings({
             onClick={() => leaveBookingDetail(highlightBookingId)}
           >
             ←{' '}
-            {partnerInboxReturnMatches(highlightBookingId)
-              ? 'Back to Inbox'
-              : 'Back to rental bookings'}
+            {bookingDetailBackLabel(highlightBookingId, 'Back to rental bookings')}
           </button>
           <h1 className="tour-ops-detail__ref">Rental booking unavailable</h1>
           <p className="tour-ops-detail__muted mt-2">
@@ -2716,11 +2780,7 @@ export default function SupplierBookings({
                   partnerBookingIsOperatingTrip(booking) || partnerBookingIsUnpaidCheckout(booking)
                 }
                 cancelBlocked={Boolean(openCancel)}
-                backLabel={
-                  partnerInboxReturnMatches(booking.id)
-                    ? 'Back to Inbox'
-                    : 'Back to rental bookings'
-                }
+                backLabel={bookingDetailBackLabel(booking.id, 'Back to rental bookings')}
                 onBack={() => leaveBookingDetail(booking.id)}
                 onCopyReference={() => {
                   void navigator.clipboard.writeText(referenceLabel).then(() => {
@@ -2736,6 +2796,7 @@ export default function SupplierBookings({
                 onOpenFinancialStatement={() =>
                   navigateSupplierUrl(`${PARTNER_APP_BASE}/money?tab=documents`)
                 }
+                guestReviewSlot={guestReviewSlot}
                 privateNotesSlot={
                   user?.id ? (
                     <BookingOpsNotesEditor
@@ -2775,7 +2836,7 @@ export default function SupplierBookings({
             className="tour-ops-detail__back lux-flat"
             onClick={() => leaveBookingDetail(highlightBookingId)}
           >
-            ← {partnerInboxReturnMatches(highlightBookingId) ? 'Back to Inbox' : 'Back to reservations'}
+            ← {bookingDetailBackLabel(highlightBookingId, 'Back to reservations')}
           </button>
           <h1 className="tour-ops-detail__ref">Reservation unavailable</h1>
           <p className="tour-ops-detail__muted mt-2">
@@ -2979,9 +3040,7 @@ export default function SupplierBookings({
                     />
                   ) : null
                 }
-                backLabel={
-                  partnerInboxReturnMatches(booking.id) ? 'Back to Inbox' : 'Back to reservations'
-                }
+                backLabel={bookingDetailBackLabel(booking.id, 'Back to reservations')}
                 onBack={() => leaveBookingDetail(booking.id)}
                 onCopyReference={() => {
                   void navigator.clipboard.writeText(referenceLabel).then(() => {
@@ -3012,6 +3071,7 @@ export default function SupplierBookings({
                     </div>
                   ) : null
                 }
+                guestReviewSlot={guestReviewSlot}
                 privateNotesSlot={
                   user?.id ? (
                     <BookingOpsNotesEditor
