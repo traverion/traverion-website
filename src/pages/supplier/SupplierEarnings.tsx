@@ -454,6 +454,8 @@ export default function SupplierEarnings() {
           check_out: row.check_out,
           nights: row.nights,
           refund_choice: row.refund_choice,
+          service_fulfillment_status: row.service_fulfillment_status,
+          listing_inventory_family: row.listing_inventory_family,
         })) as BookingRow[];
         setHistoryBookings(bookings);
         setPaidBookings(bookings.filter(isCollectedBooking));
@@ -486,7 +488,7 @@ export default function SupplierEarnings() {
               amount_minor: Number(row.item_amount_minor) || 0,
               status: row.item_status as SupplierEarningItemRow['status'],
               experience_at: row.item_experience_at,
-              eligible_at: null,
+              eligible_at: row.item_eligible_at,
               payout_period_id: null,
               sold_at: row.item_sold_at,
               service_completed_at: row.item_service_completed_at,
@@ -1511,6 +1513,19 @@ export default function SupplierEarnings() {
                       </td>
                       <td className="px-3 py-2.5">
                         <span className={earningStatusClass(row.status)}>{earningStatusLabel(row.status)}</span>
+                        {row.status === 'pending' ? (
+                          <span className="mt-0.5 block max-w-[16rem] text-[11px] leading-snug text-[#52525b]">
+                            {pendingEligibilityReason({
+                              status: row.status,
+                              held: row.held,
+                              holdReason: row.holdReason,
+                              eligibleAt: row.eligibleAt,
+                              serviceCompletedAt: row.serviceCompletedAt,
+                              fulfillmentStatus: row.fulfillmentStatus,
+                              isTour: row.isTour,
+                            })}
+                          </span>
+                        ) : null}
                         {row.held ? (
                           <span className="ml-1 tv-income-status tv-income-status--failed">Held</span>
                         ) : null}
@@ -1543,6 +1558,19 @@ export default function SupplierEarnings() {
                       <span className="tv-money-row__ref block">{row.reference}</span>
                       <span className="mt-0.5 block truncate text-[12px] text-[color:var(--tv-income-muted,#475569)]">{row.experience} · {incomeDate(row.activityDate)}</span>
                       <span className={`mt-1 ${earningStatusClass(row.status)}`}>{earningStatusLabel(row.status)}</span>
+                      {row.status === 'pending' ? (
+                        <span className="mt-0.5 block text-[12px] leading-snug text-[#52525b]">
+                          {pendingEligibilityReason({
+                            status: row.status,
+                            held: row.held,
+                            holdReason: row.holdReason,
+                            eligibleAt: row.eligibleAt,
+                            serviceCompletedAt: row.serviceCompletedAt,
+                            fulfillmentStatus: row.fulfillmentStatus,
+                            isTour: row.isTour,
+                          })}
+                        </span>
+                      ) : null}
                     </span>
                     <span className="tv-money-row__amount">{formatIncomeMoney(row.netMinor / 100, row.currency)}</span>
                   </button>
@@ -1763,7 +1791,10 @@ export default function SupplierEarnings() {
                     status: selectedEarning.status,
                     held: selectedEarning.held,
                     holdReason: selectedEarning.holdReason,
-                    eligibleAt: null,
+                    eligibleAt: selectedEarning.eligibleAt,
+                    serviceCompletedAt: selectedEarning.serviceCompletedAt,
+                    fulfillmentStatus: selectedEarning.fulfillmentStatus,
+                    isTour: selectedEarning.isTour,
                   })
                 : earningStatusExplanation(selectedEarning.status)}
               {selectedEarning.held

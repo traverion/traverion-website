@@ -15,6 +15,11 @@ const mig354 = readFileSync(resolve(root, 'supabase/migrations/354_phase6_transf
 const mig355 = readFileSync(resolve(root, 'supabase/migrations/355_phase6_refund_reversal_queue.sql'), 'utf8');
 const mig356 = readFileSync(resolve(root, 'supabase/migrations/356_phase6_payable_identity_hardening.sql'), 'utf8');
 const mig357 = readFileSync(resolve(root, 'supabase/migrations/357_phase6_recovery_hold_release.sql'), 'utf8');
+const mig358 = readFileSync(resolve(root, 'supabase/migrations/358_phase6_tour_completion_eligibility.sql'), 'utf8');
+const reminders = readFileSync(resolve(root, 'supabase/functions/send-booking-reminders/index.ts'), 'utf8');
+const supplierNotify = readFileSync(resolve(root, 'supabase/functions/notify-supplier-event/index.ts'), 'utf8');
+const incomePage = readFileSync(resolve(root, 'src/pages/supplier/SupplierEarnings.tsx'), 'utf8');
+const dashboard = readFileSync(resolve(root, 'src/pages/supplier/SupplierDashboard.tsx'), 'utf8');
 const payoutWorkspace = readFileSync(resolve(root, 'src/components/admin/AdminPayoutWorkspace.tsx'), 'utf8');
 const config = readFileSync(resolve(root, 'supabase/config.toml'), 'utf8');
 const reversal = readFileSync(resolve(root, 'supabase/functions/execute-supplier-transfer-reversals/index.ts'), 'utf8');
@@ -96,6 +101,15 @@ describe('Phase 6 payout infrastructure', () => {
         fulfillmentStatus: 'scheduled',
       })
     ).toMatch(/does not release earnings/);
+    expect(mig358).toContain('Unattested tours stay pending with null completion clocks');
+    expect(mig358).toContain('item_eligible_at');
+    expect(mig358).toContain('Duration alone never completes a tour');
+    expect(reminders).toContain('tour_outcome_reminder');
+    expect(reminders).toContain('list_overdue_tour_completions');
+    expect(supplierNotify).toContain('tour_outcome_reminder');
+    expect(incomePage).toContain('eligibleAt: selectedEarning.eligibleAt');
+    expect(incomePage).toContain('isTour: selectedEarning.isTour');
+    expect(dashboard).toContain('Tour completion overdue');
   });
 
   it('does not call a prepared or transferred payout Paid', () => {

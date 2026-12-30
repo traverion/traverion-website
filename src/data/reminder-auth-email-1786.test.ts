@@ -14,7 +14,7 @@ describe('Phase 1786: reminder/review auth email fallback', () => {
     expect(src).toContain('auth.admin.getUserById');
     expect(src).toMatch(/const email = await resolveGuestEmail\(admin,\s*row\)/);
     expect(src).toMatch(
-      /reviewCandidates \+= 1;\s*const email = await resolveGuestEmail\(admin/
+      /reviewCandidates \+= 1;\s*(?:if \(dryRun\) continue;\s*)?const email = await resolveGuestEmail\(admin/
     );
   });
 });

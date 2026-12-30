@@ -82,6 +82,7 @@ serve(async (req) => {
   // query to those bookings so a certification run cannot email other guests.
   const rawBody = await req.text();
   let onlyBookingIds: string[] | null = null;
+  let dryRun = false;
   if (rawBody.trim()) {
     let parsed: unknown;
     try {
@@ -93,6 +94,7 @@ serve(async (req) => {
       parsed && typeof parsed === 'object' && Array.isArray((parsed as { onlyBookingIds?: unknown }).onlyBookingIds)
         ? (parsed as { onlyBookingIds: unknown[] }).onlyBookingIds
         : null;
+    dryRun = Boolean(parsed && typeof parsed === 'object' && (parsed as { dryRun?: unknown }).dryRun === true);
     if (requested) {
       const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
       if (
@@ -156,6 +158,7 @@ serve(async (req) => {
   for (const row of reminderRows ?? []) {
     if (!shouldSendExperienceReminder(row, nowMs)) continue;
     reminderCandidates += 1;
+    if (dryRun) continue;
     const email = await resolveGuestEmail(admin, row);
     if (!email) continue;
     const diffs: { label: string; before: string; after: string }[] = [];
@@ -242,6 +245,7 @@ serve(async (req) => {
     if (alreadyReturned.has(row.id)) continue;
     if (!shouldSendRentalReturnReminder(row, nowMs)) continue;
     returnReminderCandidates += 1;
+    if (dryRun) continue;
     const email = await resolveGuestEmail(admin, row);
     if (!email) continue;
     try {
@@ -310,6 +314,7 @@ serve(async (req) => {
     for (const window of pickupWindows) {
       if (!shouldSendPickupLocationReminder(row, window, nowMs)) continue;
       pickupLocationReminderCandidates += 1;
+      if (dryRun) continue;
       const email = await resolveGuestEmail(admin, row);
       if (!email) continue;
       try {
@@ -351,6 +356,7 @@ serve(async (req) => {
   if (onlyBookingIds) pendingPickupQuery = pendingPickupQuery.in('booking_id', onlyBookingIds);
   const { data: pendingPickupRows } = await pendingPickupQuery;
   for (const change of pendingPickupRows ?? []) {
+    if (dryRun) continue;
     const { data: booking } = await admin
       .from('bookings')
       .select(
@@ -511,6 +517,7 @@ serve(async (req) => {
   for (const row of reviewById.values()) {
     if (!shouldSendReviewRequest(row as Parameters<typeof shouldSendReviewRequest>[0], nowMs)) continue;
     reviewCandidates += 1;
+    if (dryRun) continue;
     const email = await resolveGuestEmail(admin, {
       id: String(row.id ?? ''),
       guest_email: typeof row.guest_email === 'string' ? row.guest_email : null,
@@ -552,18 +559,69 @@ serve(async (req) => {
     }
   }
 
+  const overdue = await admin.rpc('list_overdue_tour_completions', { p_now: now.toISOString() });
+  if (overdue.error) {
+    errors.push(`tour_completion_list: ${overdue.error.message}`);
+  }
+  let overdueRows = Array.isArray(overdue.data) ? overdue.data : [];
+  if (onlyBookingIds) {
+    const allowed = new Set(onlyBookingIds);
+    overdueRows = overdueRows.filter((row: { booking_id?: string }) => allowed.has(String(row.booking_id ?? '')));
+  }
+  const tourCompletionReminderCandidates = overdueRows.length;
+  let tourCompletionRemindersSent = 0;
+  if (!dryRun) {
+    for (const row of overdueRows as Array<{ booking_id?: string; supplier_id?: string }>) {
+      const bookingId = String(row.booking_id ?? '').trim();
+      const supplierId = String(row.supplier_id ?? '').trim();
+      if (!bookingId || !supplierId) continue;
+      const { data: booking } = await admin
+        .from('bookings')
+        .select('id, listing_id, booking_date, public_reference')
+        .eq('id', bookingId)
+        .maybeSingle();
+      if (!booking?.listing_id) continue;
+      try {
+        const res = await fetch(notifySupplierUrl, {
+          method: 'POST',
+          headers,
+          body: JSON.stringify({
+            supplierId,
+            eventType: 'tour_outcome_reminder',
+            listingId: booking.listing_id,
+            bookingId,
+            bookingDate: booking.booking_date,
+            publicReference: booking.public_reference,
+            idempotencyKey: `supplier:tour_outcome_reminder:${bookingId}`,
+          }),
+        });
+        const body = await res.json().catch(() => ({}));
+        if (res.ok && (body?.success || body?.skipped)) {
+          tourCompletionRemindersSent += 1;
+        } else {
+          errors.push(`tour_completion ${bookingId}: ${body?.error ?? res.status}`);
+        }
+      } catch (e) {
+        errors.push(`tour_completion ${bookingId}: ${e instanceof Error ? e.message : 'fail'}`);
+      }
+    }
+  }
+
   return json({
     ok: true,
     candidateWindow: { fromYmd, toYmd },
     scopedToBookingIds: onlyBookingIds?.length ?? 0,
+    dryRun,
     reminderCandidates,
     returnReminderCandidates,
     pickupLocationReminderCandidates,
     reviewCandidates,
-    remindersSent,
-    returnRemindersSent,
-    pickupLocationRemindersSent,
-    reviewsSent,
+    tourCompletionReminderCandidates,
+    remindersSent: dryRun ? 0 : remindersSent,
+    returnRemindersSent: dryRun ? 0 : returnRemindersSent,
+    pickupLocationRemindersSent: dryRun ? 0 : pickupLocationRemindersSent,
+    reviewsSent: dryRun ? 0 : reviewsSent,
+    tourCompletionRemindersSent: dryRun ? 0 : tourCompletionRemindersSent,
     errors: errors.length ? errors : undefined,
   });
 });

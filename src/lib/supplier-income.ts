@@ -23,6 +23,10 @@ export type IncomeEarningRow = {
   bookingStatus?: string | null;
   paymentStatus?: string | null;
   refundChoice?: string | null;
+  eligibleAt?: string | null;
+  serviceCompletedAt?: string | null;
+  fulfillmentStatus?: string | null;
+  isTour?: boolean;
 };
 
 export type IncomeBookingInput = {
@@ -38,7 +42,29 @@ export type IncomeBookingInput = {
   status?: string | null;
   payment_status?: string | null;
   refund_choice?: string | null;
+  service_fulfillment_status?: string | null;
+  listing_inventory_family?: string | null;
+  check_out?: string | null;
+  nights?: number | null;
+  purchase_snapshot?: unknown;
 };
+
+function incomeBookingIsTour(booking: IncomeBookingInput): boolean {
+  const family = String(booking.listing_inventory_family ?? '')
+    .trim()
+    .toLowerCase();
+  if (family) return family === 'tour';
+  const snap =
+    booking.purchase_snapshot && typeof booking.purchase_snapshot === 'object'
+      ? (booking.purchase_snapshot as { inventoryFamily?: unknown })
+      : null;
+  const snapFamily = String(snap?.inventoryFamily ?? '')
+    .trim()
+    .toLowerCase();
+  if (snapFamily) return snapFamily === 'tour';
+  if (booking.check_out || Number(booking.nights ?? 0) >= 1) return false;
+  return true;
+}
 
 export type IncomeSnapshotInput = {
   booking_id: string;
@@ -60,6 +86,7 @@ export type IncomeItemInput = {
   experience_at?: string | null;
   sold_at?: string | null;
   service_completed_at?: string | null;
+  eligible_at?: string | null;
   gross_minor?: number | null;
   commission_minor?: number | null;
   commission_bps?: number | null;
@@ -169,6 +196,10 @@ export function buildIncomeEarningRows(input: {
       bookingStatus: booking.status ?? null,
       paymentStatus: booking.payment_status ?? null,
       refundChoice: booking.refund_choice ?? null,
+      eligibleAt: item?.eligible_at ?? null,
+      serviceCompletedAt: item?.service_completed_at ?? null,
+      fulfillmentStatus: booking.service_fulfillment_status ?? null,
+      isTour: incomeBookingIsTour(booking),
     });
   }
   return rows;

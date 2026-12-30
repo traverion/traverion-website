@@ -416,9 +416,12 @@ export type PartnerIncomeHistoryRow = {
   item_experience_at: string | null;
   item_sold_at: string | null;
   item_service_completed_at: string | null;
+  item_eligible_at: string | null;
   item_gross_minor: number | null;
   item_commission_minor: number | null;
   item_commission_bps: number | null;
+  service_fulfillment_status: string | null;
+  listing_inventory_family: string | null;
   total_count: number;
 };
 

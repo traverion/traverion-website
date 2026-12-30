@@ -78,6 +78,12 @@ import { PARTNER_INBOX_MESSAGE_FETCH_CAP } from '../../lib/partner-inbox-cap';
 import { partnerInboxLastMessageIsUnread } from '../../lib/partner-inbox-unread';
 import { parseListingExtras, materializedBookingOptions } from '../../types/listingExtras';
 import {
+  tourCompletionIsOutstanding,
+  tourCompletionOverdue,
+  tourDepartureStartedAt,
+  tourExpectedCompletionIso,
+} from '../../lib/tour-completion-ops';
+import {
   displayFulfillmentFromPurchase,
   displayListingTitleFromPurchase,
   displayOptionLabelFromPurchase,
@@ -571,12 +577,56 @@ export default function SupplierDashboard() {
     [supplierBookings]
   );
 
+  const overdueCompletions = useMemo(() => {
+    const nowMs = Date.now();
+    return supplierBookings.filter((booking) => {
+      if (bookingIsRental(booking) || bookingIsStayNight(booking)) return false;
+      const snapshot =
+        booking.purchase_snapshot && typeof booking.purchase_snapshot === 'object'
+          ? (booking.purchase_snapshot as { duration?: unknown; departureTimezone?: unknown })
+          : null;
+      const startHm = pgTimeToHm(booking.start_time) || pgTimeToHm(booking.pickup_time) || null;
+      const expectedCompletionAt = tourExpectedCompletionIso({
+        bookingDate: booking.booking_date,
+        startTimeHm: startHm,
+        duration: typeof snapshot?.duration === 'string' ? snapshot.duration : null,
+        timeZone: typeof snapshot?.departureTimezone === 'string' ? snapshot.departureTimezone : null,
+      });
+      if (expectedCompletionAt) {
+        return tourCompletionOverdue({
+          paymentStatus: booking.payment_status,
+          bookingStatus: booking.status,
+          fulfillmentStatus: booking.service_fulfillment_status,
+          expectedCompletionAt,
+        });
+      }
+      return (
+        tourCompletionIsOutstanding({
+          paymentStatus: booking.payment_status,
+          bookingStatus: booking.status,
+          fulfillmentStatus: booking.service_fulfillment_status,
+          departureStarted: tourDepartureStartedAt({
+            bookingDate: booking.booking_date,
+            startTimeHm: startHm,
+            timeZone: typeof snapshot?.departureTimezone === 'string' ? snapshot.departureTimezone : null,
+            nowMs,
+          }),
+        }) &&
+        Boolean(booking.booking_date && booking.booking_date < new Date(nowMs).toISOString().slice(0, 10))
+      );
+    });
+  }, [supplierBookings]);
+
+  const overdueCompletionCount = overdueCompletions.length;
+  const firstOverdueCompletion = overdueCompletions[0] ?? null;
+
   const attentionCount =
     pendingBookings.length +
     (draftListingsCount ?? 0) +
     pickupGaps.length +
     openCancelCount +
     refundDueCount +
+    overdueCompletionCount +
     (unreadMessageCount ?? 0) +
     (unrepliedReviewCount ?? 0) +
     (unreadReviewCount ?? 0);
@@ -1325,6 +1375,29 @@ export default function SupplierDashboard() {
                         ? partnerBookingDeskFamily(firstCancelBooking)
                         : 'tour',
                       extraSearch: { ops: 'cancel' },
+                    })
+                  )
+                }
+              />
+            )}
+            {overdueCompletionCount > 0 && (
+              <AttentionItem
+                tone="warn"
+                title={
+                  overdueCompletionCount === 1
+                    ? 'Tour completion overdue'
+                    : `${overdueCompletionCount} tour completions overdue`
+                }
+                detail={
+                  firstOverdueCompletion
+                    ? `${bookingLabel(firstOverdueCompletion, listingTitlesById)} · Mark the tour completed so earnings can start the 48-hour hold`
+                    : 'Scheduled duration alone does not release earnings'
+                }
+                onClick={() =>
+                  navigateSupplierUrl(
+                    partnerBookingDeskPath({
+                      family: 'tour',
+                      bookingId: firstOverdueCompletion?.id,
                     })
                   )
                 }

@@ -66,7 +66,9 @@ type EventType =
   /** Stripe has no outstanding requirements. Payouts may still be closed. */
   | 'verification_complete'
   /** Submitted account still has provider requirements. */
-  | 'verification_action_required';
+  | 'verification_action_required'
+  /** Overdue tour completion reminder. Duration alone does not complete a tour. */
+  | 'tour_outcome_reminder';
 
 type Payload = {
   supplierId: string;
@@ -246,6 +248,9 @@ function eventSubject(payload: Payload): string {
   if (payload.eventType === 'partial_refund_recorded') {
     return ref ? `Partial refund · ${ref}` : `Partial refund recorded · ${listing}`;
   }
+  if (payload.eventType === 'tour_outcome_reminder') {
+    return ref ? `Mark tour completed · ${ref}` : `Mark tour completed · ${listing}`;
+  }
   if (payload.eventType === 'new_review') {
     return 'You received a new review on Traverion';
   }
@@ -334,6 +339,26 @@ function eventBody(payload: Payload): string {
   }
   const listing = payload.listingTitle ?? 'Listing';
   const lines: string[] = [];
+  if (payload.eventType === 'tour_outcome_reminder') {
+    const base = siteBase(payload);
+    return [
+      'A paid tour departure has ended and is still waiting for completion.',
+      '',
+      `Listing: ${listing}`,
+      payload.bookingDate ? `Date: ${payload.bookingDate}` : '',
+      payload.publicReference ? `Booking reference: ${payload.publicReference}` : '',
+      '',
+      'Open Partner Bookings and mark the tour completed. The scheduled duration alone does not release earnings. After you mark it completed, the 48-hour financial hold starts.',
+      '',
+      payload.bookingId
+        ? `Open booking: ${base}/partner/bookings/${encodeURIComponent(payload.bookingId)}`
+        : `Open bookings: ${base}/partner/bookings`,
+      '',
+      '— Traverion',
+    ]
+      .filter((line) => line !== '')
+      .join('\n');
+  }
   if (payload.eventType === 'host_schedule_updated') {
     lines.push('Schedule update confirmation (saved by you)');
     lines.push(`Listing: ${listing}`);
@@ -650,6 +675,10 @@ function eventHtml(payload: Payload): string {
     sub = payload.cancelledRefundDue
       ? 'The booking is already cancelled (Refund due). Stripe recorded a partial refund and reduced the remaining charge. The booking stays cancelled.'
       : 'Stripe recorded a partial refund. The booking stays paid for the remaining amount.';
+  } else if (payload.eventType === 'tour_outcome_reminder') {
+    headline = 'Mark this tour completed';
+    sub =
+      'The scheduled departure has ended and this paid tour is still waiting for completion. Open Bookings and mark it completed. The scheduled duration alone does not release earnings. After completion, the 48-hour financial hold starts.';
   } else if (payload.eventType === 'new_review') {
     headline = 'You received a new review';
     const greeting = (payload.supplierGreetingName ?? '').trim();
@@ -908,7 +937,8 @@ const handler = async (req: Request): Promise<Response> => {
       payload.eventType === 'payout_ready' ||
       payload.eventType === 'verification_complete' ||
       payload.eventType === 'verification_action_required' ||
-      payload.eventType === 'pickup_location_updated'
+      payload.eventType === 'pickup_location_updated' ||
+      payload.eventType === 'tour_outcome_reminder'
     ) {
       const authHeader = req.headers.get('Authorization');
       if (
@@ -1209,6 +1239,7 @@ const handler = async (req: Request): Promise<Response> => {
           public_reference?: string | null;
           payment_status?: string | null;
           status?: string | null;
+          service_fulfillment_status?: string | null;
           refund_choice?: string | null;
           purchase_snapshot?: unknown;
           amount_paid?: number | null;
@@ -1246,7 +1277,7 @@ const handler = async (req: Request): Promise<Response> => {
           const { data } = await admin
             .from('bookings')
             .select(
-              'id, listing_id, guest_name, guest_email, booking_date, check_out, nights, guests, booking_number, public_reference, payment_status, status, purchase_snapshot, refund_choice, amount_paid, currency, special_requests'
+              'id, listing_id, guest_name, guest_email, booking_date, check_out, nights, guests, booking_number, public_reference, payment_status, status, purchase_snapshot, refund_choice, amount_paid, currency, special_requests, service_fulfillment_status'
             )
             .eq('id', bookingId)
             .maybeSingle();
@@ -1314,6 +1345,31 @@ const handler = async (req: Request): Promise<Response> => {
     });
     if (!lifecycleGate.ok) {
       return json({ success: false, error: lifecycleGate.error }, lifecycleGate.status);
+    }
+
+    if (payload.eventType === 'tour_outcome_reminder') {
+      const bookingId = String(payload.bookingId ?? '').trim();
+      const pay = String(bookingRow?.payment_status ?? '').toLowerCase();
+      const status = String(bookingRow?.status ?? '').toLowerCase();
+      const fulfillment = String(bookingRow?.service_fulfillment_status ?? 'scheduled').toLowerCase();
+      const { data: isTour } = bookingId
+        ? await admin.rpc('booking_is_tour', { p_booking_id: bookingId })
+        : { data: false };
+      const { data: completionAt } = bookingId
+        ? await admin.rpc('booking_service_completion_at', { p_booking_id: bookingId })
+        : { data: null };
+      const completionMs = typeof completionAt === 'string' ? Date.parse(completionAt) : NaN;
+      if (
+        !bookingId ||
+        isTour !== true ||
+        !['paid', 'complete', 'succeeded'].includes(pay) ||
+        ['cancelled', 'refunded'].includes(status) ||
+        ['completed', 'no_show', 'disputed'].includes(fulfillment) ||
+        !Number.isFinite(completionMs) ||
+        completionMs > Date.now()
+      ) {
+        return json({ success: true, skipped: true, reason: 'tour_completion_not_outstanding', notified: 0 });
+      }
     }
 
     const effectivePayload: Payload = { ...payload, ...resolved.overrides };

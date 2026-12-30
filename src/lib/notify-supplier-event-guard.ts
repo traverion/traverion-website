@@ -45,7 +45,9 @@ export type SupplierEventType =
   /** Phase 1733: Stripe full refund recorded — Money/ledger reversed. */
   | 'refund_completed'
   /** Phase 1735: Stripe partial refund — Collected shrinks, stays paid. */
-  | 'partial_refund_recorded';
+  | 'partial_refund_recorded'
+  /** Overdue tour completion reminder. Duration alone does not complete a tour. */
+  | 'tour_outcome_reminder';
 
 /** These claim to be about a specific booking. */
 export function isBookingTiedSupplierEvent(eventType: SupplierEventType): boolean {
@@ -58,7 +60,8 @@ export function isBookingTiedSupplierEvent(eventType: SupplierEventType): boolea
     eventType === 'cancellation_accepted' ||
     eventType === 'cancellation_declined' ||
     eventType === 'refund_completed' ||
-    eventType === 'partial_refund_recorded'
+    eventType === 'partial_refund_recorded' ||
+    eventType === 'tour_outcome_reminder'
   );
 }
 

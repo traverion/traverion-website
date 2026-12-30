@@ -125,6 +125,7 @@ export type BookingRow = {
   service_fulfillment_status?: string | null;
   service_fulfilled_at?: string | null;
   service_fulfillment_note?: string | null;
+  listing_inventory_family?: string | null;
   checkout_session_id?: string | null;
   payment_intent_id?: string | null;
   total_amount?: number | null;
