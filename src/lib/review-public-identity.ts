@@ -68,7 +68,8 @@ export function supplierReviewCustomerName(row: {
   return 'Traveler';
 }
 
-export const SUPPLIER_ANONYMOUS_PUBLIC_NOTE = 'Posted anonymously to the public';
+export const SUPPLIER_ANONYMOUS_PUBLIC_NOTE =
+  'This traveler chose to appear anonymously on the public listing.';
 
 export function reviewIdentityFromRow(row: {
   is_anonymous?: boolean | null;

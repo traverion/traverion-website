@@ -8,6 +8,14 @@ import { fetchListingSupplierMetaForParty } from './supabase-listings';
 import { inventoryFamilyFromListing, type InventoryFamily } from '../lib/inventory';
 import { parseListingExtras } from '../types/listingExtras';
 import { reviewHasWrittenFeedback } from '../lib/review-feedback';
+import {
+  SUPPLIER_REVIEW_REPORT_MAX_CHARS,
+  SUPPLIER_REVIEW_REPORT_MIN_CHARS,
+  reviewReportCharCount,
+  type SupplierReviewReportReason,
+} from '../lib/review-report';
+
+export type { SupplierReviewReportReason };
 
 export type ReviewRow = {
   id: string;
@@ -40,9 +48,12 @@ export type SupplierReviewDisplay = ReviewDisplay &
     listing_family?: InventoryFamily;
     listing_image?: string | null;
     booking_guests?: number | null;
+    booking_guest_breakdown?: { label?: string; quantity?: number; kind?: string; categoryId?: string }[] | null;
     hidden_at?: string | null;
     unread?: boolean;
     reported_by_me?: boolean;
+    report_reference?: string | null;
+    report_status?: string | null;
   };
 
 export type SupplierReviewsOverview = {
@@ -79,10 +90,13 @@ export type SupplierReviewsQuery = {
   limit?: number;
   offset?: number;
   highlightId?: string;
+  unreadOnly?: boolean;
+  reportedOnly?: boolean;
+  ratingOnly?: boolean;
 };
 
 export const REVIEW_REPLY_MAX_CHARS = 2000;
-export const SUPPLIER_REVIEW_REPORT_MIN_CHARS = 20;
+export { SUPPLIER_REVIEW_REPORT_MIN_CHARS, SUPPLIER_REVIEW_REPORT_MAX_CHARS };
 
 export function sanitizeReviewReplyText(text: string): string {
   return text.replace(/<[^>]*>/g, '').replace(/\s+\n/g, '\n').trim().slice(0, REVIEW_REPLY_MAX_CHARS);
@@ -146,7 +160,8 @@ export async function getReviewAggregateForListing(listingId: string): Promise<{
   const { data, error } = await supabase
     .from('reviews')
     .select('rating')
-    .eq('listing_id', listingId);
+    .eq('listing_id', listingId)
+    .is('hidden_at', null);
   // Phase 1097: query failure ≠ zero reviews.
   if (error) throw new Error(error.message);
   if (!data?.length) return { rating: 0, count: 0 };
@@ -164,7 +179,11 @@ export async function getReviewAggregatesForListingIds(
   const chunkSize = 120;
   for (let i = 0; i < unique.length; i += chunkSize) {
     const chunk = unique.slice(i, i + chunkSize);
-    const { data, error } = await supabase.from('reviews').select('listing_id, rating').in('listing_id', chunk);
+    const { data, error } = await supabase
+      .from('reviews')
+      .select('listing_id, rating')
+      .in('listing_id', chunk)
+      .is('hidden_at', null);
     // Phase 1097: chunk failure must not silently omit ratings (looks like “no reviews”).
     if (error) throw new Error(error.message);
     const buckets = new Map<string, number[]>();
@@ -480,31 +499,44 @@ export async function deleteReviewReply(
   return { success: true };
 }
 
-export type SupplierReviewReportReason =
-  | 'offensive'
-  | 'spam'
-  | 'personal_info'
-  | 'unrelated'
-  | 'fraudulent'
-  | 'other';
+export type SupplierReviewReport = {
+  id: string;
+  public_reference: string | null;
+  reason: string;
+  details: string | null;
+  status: string;
+  created_at: string;
+  resolved_at: string | null;
+  resolution_action: string | null;
+  supplier_resolution_message: string | null;
+};
 
 export async function supplierReportReview(params: {
   supplierId: string;
   reviewId: string;
   reason: SupplierReviewReportReason;
   details: string;
-}): Promise<{ success: boolean; reportId?: string; error?: string }> {
+}): Promise<{
+  success: boolean;
+  reportId?: string;
+  publicReference?: string;
+  status?: string;
+  error?: string;
+}> {
   if (!supabase) return { success: false, error: 'Supabase not configured' };
   const details = params.details.trim();
-  if (details.length < SUPPLIER_REVIEW_REPORT_MIN_CHARS) {
+  if (reviewReportCharCount(details) < SUPPLIER_REVIEW_REPORT_MIN_CHARS) {
     return { success: false, error: `Add at least ${SUPPLIER_REVIEW_REPORT_MIN_CHARS} characters explaining the report.` };
+  }
+  if (reviewReportCharCount(details) > SUPPLIER_REVIEW_REPORT_MAX_CHARS) {
+    return { success: false, error: `Keep the explanation to ${SUPPLIER_REVIEW_REPORT_MAX_CHARS} characters.` };
   }
   const ownerSupplierId = await resolveSupplierId(params.supplierId);
   const { data, error } = await supabase.rpc('supplier_report_review', {
     p_supplier_id: ownerSupplierId,
     p_review_id: params.reviewId,
     p_reason: params.reason,
-    p_details: details.slice(0, 2000),
+    p_details: details,
   });
   if (error) {
     const msg = error.message || 'Could not submit report';
@@ -514,9 +546,54 @@ export async function supplierReportReview(params: {
     if (/details_required/i.test(msg)) {
       return { success: false, error: `Add at least ${SUPPLIER_REVIEW_REPORT_MIN_CHARS} characters explaining the report.` };
     }
+    if (/invalid_details/i.test(msg)) {
+      return { success: false, error: `Keep the explanation to ${SUPPLIER_REVIEW_REPORT_MAX_CHARS} characters.` };
+    }
+    if (/duplicate_report|23505/i.test(msg)) {
+      return { success: false, error: 'You already have an open report for this review.' };
+    }
     return { success: false, error: msg };
   }
-  return { success: true, reportId: typeof data === 'string' ? data : undefined };
+  const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+  return {
+    success: true,
+    reportId: payload && typeof payload.id === 'string' ? payload.id : typeof data === 'string' ? data : undefined,
+    publicReference: payload && typeof payload.public_reference === 'string' ? payload.public_reference : undefined,
+    status: payload && typeof payload.status === 'string' ? payload.status : 'submitted',
+  };
+}
+
+export async function fetchSupplierReviewReport(
+  supplierId: string,
+  reviewId: string
+): Promise<SupplierReviewReport | null> {
+  if (!supabase) return null;
+  const ownerSupplierId = await resolveSupplierId(supplierId);
+  const { data, error } = await supabase.rpc('supplier_get_review_report', {
+    p_supplier_id: ownerSupplierId,
+    p_review_id: reviewId,
+  });
+  if (error) {
+    const msg = error.message || 'Could not load that report';
+    if (/not_authorized|42501/i.test(msg)) return null;
+    throw new Error(msg);
+  }
+  if (!data || typeof data !== 'object') return null;
+  const raw = data as Record<string, unknown>;
+  const id = String(raw.id ?? '').trim();
+  if (!id) return null;
+  return {
+    id,
+    public_reference: typeof raw.public_reference === 'string' ? raw.public_reference : null,
+    reason: String(raw.reason ?? ''),
+    details: typeof raw.details === 'string' ? raw.details : null,
+    status: String(raw.status ?? 'submitted'),
+    created_at: String(raw.created_at ?? ''),
+    resolved_at: typeof raw.resolved_at === 'string' ? raw.resolved_at : null,
+    resolution_action: typeof raw.resolution_action === 'string' ? raw.resolution_action : null,
+    supplier_resolution_message:
+      typeof raw.supplier_resolution_message === 'string' ? raw.supplier_resolution_message : null,
+  };
 }
 
 function asNumber(value: unknown, fallback = 0): number {
@@ -559,9 +636,14 @@ function mapWorkspaceRow(raw: Record<string, unknown>): {
           : 'tour',
     listing_image: typeof raw.listing_image === 'string' ? raw.listing_image : null,
     booking_guests: raw.booking_guests == null ? null : asNumber(raw.booking_guests, 0) || null,
+    booking_guest_breakdown: Array.isArray(raw.booking_guest_breakdown)
+      ? (raw.booking_guest_breakdown as SupplierReviewDisplay['booking_guest_breakdown'])
+      : null,
     hidden_at: typeof raw.hidden_at === 'string' ? raw.hidden_at : null,
     unread: Boolean(raw.unread),
     reported_by_me: Boolean(raw.reported_by_me),
+    report_reference: typeof raw.report_reference === 'string' ? raw.report_reference : null,
+    report_status: typeof raw.report_status === 'string' ? raw.report_status : null,
   };
   const replyText = typeof raw.reply_text === 'string' ? raw.reply_text : '';
   const reply: ReviewReplyRow | null = raw.reply_id
@@ -654,6 +736,9 @@ export async function fetchSupplierReviewsWorkspace(
     p_limit: query.limit ?? 20,
     p_offset: query.offset ?? 0,
     p_highlight_id: query.highlightId || null,
+    p_unread_only: Boolean(query.unreadOnly),
+    p_reported_only: Boolean(query.reportedOnly),
+    p_rating_only: Boolean(query.ratingOnly),
   });
   if (error) throw new Error(error.message);
   const payload = (data ?? {}) as Record<string, unknown>;

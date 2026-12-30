@@ -15,14 +15,18 @@ describe('Partner Reviews Center', () => {
     const src = readFileSync(resolve(__dirname, 'SupplierReviews.tsx'), 'utf8');
     expect(src).toContain('Mark all as read');
     expect(src).toContain('Mark as read');
-    expect(src).toContain('New review');
+    expect(src).toContain('Unread');
     expect(src).toContain('Reply publicly');
-    expect(src).toContain('Publish response');
+    expect(src).toContain('Publish reply');
     expect(src).toContain('Report review');
+    expect(src).toContain('View report');
     expect(src).toContain('fetchSupplierReviewsWorkspace');
     expect(src).toContain('Booking reference');
     expect(src).toContain('tv-reviews-booking-link');
     expect(src).toContain('partnerBookingHrefFromReview');
+    expect(src).toContain('Copy booking reference');
+    expect(src).not.toContain('Open listing');
+    expect(src).not.toContain('View booking');
     expect(src).not.toContain('Translate');
   });
 
@@ -50,5 +54,25 @@ describe('Partner Reviews Center', () => {
     expect(sql).toContain('supplier_report_review');
     expect(sql).toContain('from public.reviews r');
     expect(sql).not.toContain('create table if not exists public.partner_reviews');
+  });
+
+  it('routes supplier reports into content_reports with duplicate protection and a 500 character cap', () => {
+    const sql = readFileSync(
+      resolve(__dirname, '../../../supabase/migrations/352_review_reports_moderation.sql'),
+      'utf8'
+    );
+    const modal = readFileSync(
+      resolve(__dirname, '../../components/supplier/ReportReviewModal.tsx'),
+      'utf8'
+    );
+    expect(sql).toContain('duplicate_report');
+    expect(sql).toContain('char_length(v_details) > 500');
+    expect(sql).toContain('RR-');
+    expect(sql).toContain('content_report_events');
+    expect(sql).not.toContain('info@traverion.com');
+    expect(modal).toContain('Select a reason');
+    expect(modal).toContain('SUPPLIER_REVIEW_REPORT_MAX_CHARS');
+    expect(modal).toContain('{count} / {SUPPLIER_REVIEW_REPORT_MAX_CHARS}');
+    expect(modal).not.toContain('mailto:');
   });
 });

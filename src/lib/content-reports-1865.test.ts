@@ -36,8 +36,11 @@ describe('content reports + review hide (founder readiness)', () => {
     expect(adminEdge).toContain("action === 'content_reports_list'");
     expect(adminEdge).toContain("action === 'resolve_content_report'");
     expect(adminEdge).toContain("action === 'hide_review'");
+    expect(adminEdge).toContain("action === 'restore_review'");
+    expect(adminEdge).toContain("action === 'moderate_content_report'");
     expect(adminDash).toContain('AdminShell');
     expect(adminShell).toContain('AdminContentReportsPanel');
     expect(adminShell).toContain("'reports'");
+    expect(adminShell).toContain('unresolvedReports');
   });
 });

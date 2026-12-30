@@ -188,6 +188,8 @@ type Body = {
     | 'content_reports_list'
     | 'resolve_content_report'
     | 'hide_review'
+    | 'restore_review'
+    | 'moderate_content_report'
     | 'support_cases_list'
     | 'support_case_resolve'
     | 'support_case_action'
@@ -271,6 +273,9 @@ type Body = {
   reportResolutionNote?: string | null;
   reviewId?: string;
   hideReviewReason?: string;
+  reportAction?: string;
+  reportInternalNote?: string | null;
+  reportSupplierMessage?: string | null;
   commercialPlanCode?: string;
   commercialCommissionBps?: number;
   commercialPayoutCadence?: string;
@@ -570,7 +575,7 @@ serve(async (req) => {
         .eq('status', 'cancelled')
         .eq('payment_status', 'paid')
         .neq('refund_choice', 'no_refund'),
-      admin.from('content_reports').select('*', { count: 'exact', head: true }).eq('status', 'open'),
+      admin.from('content_reports').select('*', { count: 'exact', head: true }).in('status', ['open', 'submitted', 'under_review']),
       admin.from('contact_inquiries').select('*', { count: 'exact', head: true }).eq('status', 'new'),
       admin.from('supplier_payout_periods').select('*', { count: 'exact', head: true }).eq('status', 'ready'),
       admin.from('booking_financial_holds').select('*', { count: 'exact', head: true }).eq('active', true),
@@ -1478,52 +1483,137 @@ serve(async (req) => {
     const { data: rows, error } = await admin
       .from('content_reports')
       .select(
-        'id, reporter_user_id, target_type, target_id, reason, details, status, created_at, resolved_at, resolution_note'
+        'id, public_reference, reporter_user_id, target_type, target_id, reason, details, status, created_at, resolved_at, resolution_note, supplier_id, assigned_admin_id, supplier_resolution_message, resolution_action'
       )
       .order('created_at', { ascending: false })
-      .limit(200);
+      .limit(300);
     if (error) return json({ error: error.message }, 500);
 
-    const reviewIds = (rows ?? [])
+    const reportRows = rows ?? [];
+    const reviewIds = reportRows
       .filter((r: { target_type?: string }) => r.target_type === 'review')
       .map((r: { target_id: string }) => r.target_id);
+    const reportIds = reportRows.map((r: { id: string }) => r.id);
     const reviewMeta = new Map<
       string,
-      { listing_id: string | null; guest_name: string | null; rating: number | null; comment: string | null; hidden_at: string | null }
+      {
+        listing_id: string | null;
+        guest_name: string | null;
+        rating: number | null;
+        comment: string | null;
+        hidden_at: string | null;
+        created_at: string | null;
+        booking_id: string | null;
+      }
     >();
+    const listingMeta = new Map<string, { title: string | null; supplier_id: string | null; family: string | null }>();
+    const supplierNames = new Map<string, string>();
+    const bookingMeta = new Map<string, { public_reference: string | null; option_label: string | null }>();
+    const replyMeta = new Map<string, string>();
+    const eventsByReport = new Map<string, Record<string, unknown>[]>();
+
     if (reviewIds.length > 0) {
       const { data: reviews } = await admin
         .from('reviews')
-        .select('id, listing_id, guest_name, rating, comment, hidden_at')
+        .select('id, listing_id, guest_name, rating, comment, hidden_at, created_at, booking_id')
         .in('id', reviewIds);
+      const listingIds = [...new Set((reviews ?? []).map((rev: { listing_id?: string }) => rev.listing_id).filter(Boolean))];
+      const bookingIds = [...new Set((reviews ?? []).map((rev: { booking_id?: string }) => rev.booking_id).filter(Boolean))];
       for (const rev of reviews ?? []) {
         reviewMeta.set(rev.id, {
           listing_id: rev.listing_id ?? null,
           guest_name: rev.guest_name ?? null,
           rating: typeof rev.rating === 'number' ? rev.rating : null,
-          comment: typeof rev.comment === 'string' ? rev.comment.slice(0, 280) : null,
+          comment: typeof rev.comment === 'string' ? rev.comment : null,
           hidden_at: rev.hidden_at ?? null,
+          created_at: rev.created_at ?? null,
+          booking_id: rev.booking_id ?? null,
         });
+      }
+      if (listingIds.length > 0) {
+        const { data: listings } = await admin
+          .from('listings')
+          .select('id, title, supplier_id, listing_extras')
+          .in('id', listingIds);
+        const supplierIds = [...new Set((listings ?? []).map((l: { supplier_id?: string }) => l.supplier_id).filter(Boolean))];
+        for (const listing of listings ?? []) {
+          const extras = listing.listing_extras && typeof listing.listing_extras === 'object'
+            ? listing.listing_extras as { inventoryFamily?: string }
+            : {};
+          listingMeta.set(listing.id, {
+            title: listing.title ?? null,
+            supplier_id: listing.supplier_id ?? null,
+            family: extras.inventoryFamily === 'stay' || extras.inventoryFamily === 'rental' ? extras.inventoryFamily : 'tour',
+          });
+        }
+        if (supplierIds.length > 0) {
+          const { data: suppliers } = await admin
+            .from('supplier_profiles')
+            .select('id, display_name')
+            .in('id', supplierIds);
+          for (const supplier of suppliers ?? []) {
+            supplierNames.set(supplier.id, supplier.display_name ?? 'Supplier');
+          }
+        }
+      }
+      if (bookingIds.length > 0) {
+        const { data: bookings } = await admin
+          .from('bookings')
+          .select('id, public_reference, purchase_snapshot')
+          .in('id', bookingIds);
+        for (const booking of bookings ?? []) {
+          const snap = booking.purchase_snapshot && typeof booking.purchase_snapshot === 'object'
+            ? booking.purchase_snapshot as { optionLabel?: string }
+            : {};
+          bookingMeta.set(booking.id, {
+            public_reference: booking.public_reference ?? null,
+            option_label: typeof snap.optionLabel === 'string' ? snap.optionLabel : null,
+          });
+        }
+      }
+      const { data: replies } = await admin
+        .from('review_replies')
+        .select('review_id, reply_text')
+        .in('review_id', reviewIds);
+      for (const reply of replies ?? []) {
+        if (typeof reply.reply_text === 'string') replyMeta.set(reply.review_id, reply.reply_text);
       }
     }
 
-    const items = (rows ?? []).map(
-      (r: {
-        id: string;
-        reporter_user_id: string;
-        target_type: string;
-        target_id: string;
-        reason: string;
-        details: string | null;
-        status: string;
-        created_at: string;
-        resolved_at: string | null;
-        resolution_note: string | null;
-      }) => ({
+    if (reportIds.length > 0) {
+      const { data: events } = await admin
+        .from('content_report_events')
+        .select('id, report_id, actor_email, action, reason, internal_note, supplier_message, created_at')
+        .in('report_id', reportIds)
+        .order('created_at', { ascending: true });
+      for (const event of events ?? []) {
+        const list = eventsByReport.get(event.report_id) ?? [];
+        list.push(event);
+        eventsByReport.set(event.report_id, list);
+      }
+    }
+
+    const items = reportRows.map((r: Record<string, unknown>) => {
+      const review = r.target_type === 'review' ? reviewMeta.get(String(r.target_id)) ?? null : null;
+      const listing = review?.listing_id ? listingMeta.get(review.listing_id) ?? null : null;
+      const booking = review?.booking_id ? bookingMeta.get(review.booking_id) ?? null : null;
+      const supplierId = (typeof r.supplier_id === 'string' && r.supplier_id) || listing?.supplier_id || null;
+      return {
         ...r,
-        review: r.target_type === 'review' ? reviewMeta.get(r.target_id) ?? null : null,
-      })
-    );
+        status: r.status === 'open' ? 'submitted' : r.status,
+        supplier_id: supplierId,
+        supplier_name: supplierId ? supplierNames.get(supplierId) ?? null : null,
+        listing_id: review?.listing_id ?? null,
+        listing_title: listing?.title ?? null,
+        listing_family: listing?.family ?? null,
+        option_label: booking?.option_label ?? null,
+        booking_id: review?.booking_id ?? null,
+        booking_reference: booking?.public_reference ?? null,
+        reply_text: review ? replyMeta.get(String(r.target_id)) ?? null : null,
+        review,
+        events: eventsByReport.get(String(r.id)) ?? [],
+      };
+    });
     return json({ items });
   }
 
@@ -1570,7 +1660,153 @@ serve(async (req) => {
       })
       .eq('id', reviewId);
     if (error) return json({ error: error.message }, 500);
+    await recordAdminAudit(admin, adminEmail, 'hide_review', reviewId, { reason });
     return json({ ok: true, skipped: false });
+  }
+
+  if (body.action === 'restore_review') {
+    const reviewId = typeof body.reviewId === 'string' ? body.reviewId.trim() : '';
+    const reason =
+      typeof body.hideReviewReason === 'string' ? body.hideReviewReason.trim() : '';
+    if (!reviewId) return json({ error: 'reviewId required' }, 400);
+    if (reason.length < 3) return json({ error: 'A restore reason of at least 3 characters is required' }, 400);
+    const { data: existing, error: findErr } = await admin
+      .from('reviews')
+      .select('id, hidden_at')
+      .eq('id', reviewId)
+      .maybeSingle();
+    if (findErr) return json({ error: findErr.message }, 500);
+    if (!existing) return json({ error: 'Review not found' }, 404);
+    if (!existing.hidden_at) return json({ ok: true, skipped: true });
+    const { error } = await admin
+      .from('reviews')
+      .update({ hidden_at: null, hidden_reason: null })
+      .eq('id', reviewId);
+    if (error) return json({ error: error.message }, 500);
+    await recordAdminAudit(admin, adminEmail, 'restore_review', reviewId, { reason });
+    return json({ ok: true, skipped: false });
+  }
+
+  if (body.action === 'moderate_content_report') {
+    const reportId = typeof body.reportId === 'string' ? body.reportId.trim() : '';
+    const reportAction = typeof body.reportAction === 'string' ? body.reportAction.trim() : '';
+    const reason =
+      typeof body.reportResolutionNote === 'string' ? body.reportResolutionNote.trim() : '';
+    const internalNote =
+      typeof body.reportInternalNote === 'string' ? body.reportInternalNote.trim() : '';
+    const supplierMessage =
+      typeof body.reportSupplierMessage === 'string' ? body.reportSupplierMessage.trim() : '';
+    const allowed = new Set([
+      'start_investigation',
+      'internal_note',
+      'request_information',
+      'keep_published',
+      'hide_review',
+      'restore_review',
+      'resolve',
+      'dismiss',
+    ]);
+    if (!reportId) return json({ error: 'reportId required' }, 400);
+    if (!allowed.has(reportAction)) return json({ error: 'Unknown moderation action' }, 400);
+    if (
+      ['keep_published', 'hide_review', 'restore_review', 'resolve', 'dismiss', 'request_information'].includes(reportAction) &&
+      reason.length < 3
+    ) {
+      return json({ error: 'A moderation reason of at least 3 characters is required' }, 400);
+    }
+    if (reportAction === 'internal_note' && internalNote.length < 3) {
+      return json({ error: 'Add an internal note of at least 3 characters' }, 400);
+    }
+
+    const { data: report, error: reportErr } = await admin
+      .from('content_reports')
+      .select('id, target_type, target_id, status, supplier_id, reporter_user_id')
+      .eq('id', reportId)
+      .maybeSingle();
+    if (reportErr) return json({ error: reportErr.message }, 500);
+    if (!report) return json({ error: 'Report not found' }, 404);
+
+    if (reportAction === 'hide_review' || reportAction === 'restore_review') {
+      if (report.target_type !== 'review') return json({ error: 'Only review reports can change visibility' }, 400);
+      if (reportAction === 'hide_review') {
+        const { data: existing } = await admin.from('reviews').select('id, hidden_at').eq('id', report.target_id).maybeSingle();
+        if (!existing) return json({ error: 'Review not found' }, 404);
+        if (!existing.hidden_at) {
+          const { error: hideErr } = await admin
+            .from('reviews')
+            .update({ hidden_at: new Date().toISOString(), hidden_reason: reason.slice(0, 2000) })
+            .eq('id', report.target_id);
+          if (hideErr) return json({ error: hideErr.message }, 500);
+        }
+      } else {
+        const { error: restoreErr } = await admin
+          .from('reviews')
+          .update({ hidden_at: null, hidden_reason: null })
+          .eq('id', report.target_id);
+        if (restoreErr) return json({ error: restoreErr.message }, 500);
+      }
+    }
+
+    const closing = reportAction === 'resolve' || reportAction === 'dismiss' || reportAction === 'keep_published';
+    const investigating =
+      reportAction === 'start_investigation' ||
+      reportAction === 'request_information' ||
+      reportAction === 'internal_note' ||
+      reportAction === 'restore_review' ||
+      reportAction === 'hide_review';
+    const nextStatus = investigating
+      ? report.status === 'under_review'
+        ? 'under_review'
+        : 'under_review'
+      : reportAction === 'dismiss'
+        ? 'dismissed'
+        : closing
+          ? 'resolved'
+          : report.status;
+
+    const patch: Record<string, unknown> = {
+      status: nextStatus === 'open' ? 'submitted' : nextStatus,
+      assigned_admin_id: adminUserId,
+      updated_at: new Date().toISOString(),
+    };
+    if (closing || reportAction === 'dismiss') {
+      patch.resolved_at = new Date().toISOString();
+      patch.resolved_by = adminUserId;
+      patch.resolution_note = reason.slice(0, 2000);
+      patch.resolution_action = reportAction;
+      patch.supplier_resolution_message = (supplierMessage || reason).slice(0, 500);
+    }
+    const { error: updateErr } = await admin.from('content_reports').update(patch).eq('id', reportId);
+    if (updateErr) return json({ error: updateErr.message }, 500);
+
+    await admin.from('content_report_events').insert({
+      report_id: reportId,
+      actor_user_id: adminUserId,
+      actor_email: adminEmail,
+      action: reportAction,
+      reason: reason ? reason.slice(0, 2000) : null,
+      internal_note: internalNote ? internalNote.slice(0, 2000) : null,
+      supplier_message: supplierMessage ? supplierMessage.slice(0, 500) : null,
+    });
+    await recordAdminAudit(admin, adminEmail, `content_report_${reportAction}`, reportId, {
+      reason: reason.slice(0, 240),
+    });
+
+    if ((closing || reportAction === 'dismiss') && report.supplier_id && report.target_type === 'review') {
+      const { error: notifyErr } = await admin.from('supplier_activity_notifications').insert({
+        supplier_id: report.supplier_id,
+        event_type: 'review_report_resolved',
+        title: 'Review report resolved',
+        body: 'Traverion has finished investigating a review report.',
+        review_id: report.target_id,
+        href_path: `/partner/reviews?highlight=${report.target_id}`,
+      });
+      if (notifyErr && !/duplicate|unique/i.test(notifyErr.message)) {
+        console.error('review_report_resolved notification failed', notifyErr.message);
+      }
+    }
+
+    return json({ ok: true, status: patch.status });
   }
 
   if (body.action === 'traveler_checkout_get') {

@@ -50,13 +50,15 @@ describe('Supplier reviews compact + email-first notify', () => {
     const page = readFileSync(resolve(__dirname, '../pages/supplier/SupplierReviews.tsx'), 'utf8');
     expect(page).toContain('startEditingReply');
     expect(page).toContain('toggleDetails');
-    expect(page).toContain('Hide details');
+    expect(page).toContain('View details');
     expect(page).toContain('tv-reviews-details');
     expect(page).toContain('tv-reviews-overview');
     expect(page).toContain('tv-reviews-avatar');
     expect(page).toContain('ReviewCommentClamp');
-    expect(page).toContain('View booking');
+    expect(page).toContain('tv-reviews-booking-link');
     expect(page).toMatch(/detailsOpen[\s\S]*booking_reference/);
+    expect(page).not.toContain('View booking');
+    expect(page).not.toContain('Open listing');
     expect(page).not.toContain('tv-reviews-card--needs-reply');
     const css = readFileSync(resolve(__dirname, '../index.css'), 'utf8');
     expect(css).toContain('.tv-reviews-details');

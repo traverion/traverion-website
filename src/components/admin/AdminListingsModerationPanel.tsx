@@ -36,8 +36,14 @@ export default function AdminListingsModerationPanel() {
   const [events, setEvents] = useState<ModerationEvent[]>([]);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
-  const [searchInput, setSearchInput] = useState('');
-  const [search, setSearch] = useState('');
+  const initialSearch = (() => {
+    if (typeof window === 'undefined') return '';
+    const raw = window.location.hash.replace(/^#/, '');
+    const query = raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '';
+    return new URLSearchParams(query).get('q') ?? '';
+  })();
+  const [searchInput, setSearchInput] = useState(initialSearch);
+  const [search, setSearch] = useState(initialSearch);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [reasonById, setReasonById] = useState<Record<string, string>>({});
   const [actionMsg, setActionMsg] = useState<string | null>(null);

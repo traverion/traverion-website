@@ -15,7 +15,7 @@ describe('Partner Reviews hierarchy + always-visible toolbar', () => {
   it('keeps guest review content separate from supplier response', () => {
     const src = readFileSync(resolve(__dirname, 'SupplierReviews.tsx'), 'utf8');
     expect(src).toContain('tv-reviews-card');
-    expect(src).toContain('Your response');
+    expect(src).toContain('tv-reviews-reply');
     expect(src).toContain('r.listing_title');
     expect(src).not.toContain('font-display text-[1.05rem]');
   });

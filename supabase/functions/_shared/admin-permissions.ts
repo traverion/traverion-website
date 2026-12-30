@@ -82,6 +82,8 @@ const ACTION_PERMISSION: Record<string, AdminPermission | 'owner'> = {
   content_reports_list: 'reviews',
   resolve_content_report: 'content',
   hide_review: 'reviews',
+  restore_review: 'reviews',
+  moderate_content_report: 'reviews',
   list_contact_inquiries: 'inquiries',
   update_contact_inquiry_status: 'inquiries',
   support_cases_list: 'support',

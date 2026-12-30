@@ -88,6 +88,13 @@ export default function AdminSupplierDirectoryPanel({ initialTab = 'active' }: {
     void load();
   }, [load]);
 
+  useEffect(() => {
+    const raw = window.location.hash.replace(/^#/, '');
+    const query = raw.includes('?') ? raw.slice(raw.indexOf('?') + 1) : '';
+    const supplierId = new URLSearchParams(query).get('supplier');
+    if (supplierId) void openProfile(supplierId);
+  }, []);
+
   const productionItems = useMemo(
     () => items.filter((row) => showTests || !row.test_account),
     [items, showTests]

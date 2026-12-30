@@ -328,6 +328,7 @@ export default function AdminShell() {
   const [role, setRole] = useState<AdminRole>('support');
   const [permissions, setPermissions] = useState<AdminPermission[]>([]);
   const [accessReady, setAccessReady] = useState(false);
+  const [unresolvedReports, setUnresolvedReports] = useState(0);
 
   useEffect(() => {
     void fetchAdminAccess().then((access) => {
@@ -336,6 +337,23 @@ export default function AdminShell() {
       setAccessReady(true);
     });
   }, []);
+
+  useEffect(() => {
+    if (!accessReady || !permissions.includes('reviews') || !isSupabaseConfigured()) return;
+    const refreshUnresolved = () => {
+      void invokeAdminEdgeFunction<{ items?: { status?: string }[] }>({ action: 'content_reports_list' })
+        .then((data) => {
+          const items = Array.isArray(data.items) ? data.items : [];
+          setUnresolvedReports(
+            items.filter((row) => row.status === 'open' || row.status === 'submitted' || row.status === 'under_review').length
+          );
+        })
+        .catch(() => setUnresolvedReports(0));
+    };
+    refreshUnresolved();
+    const timer = window.setInterval(refreshUnresolved, 30000);
+    return () => window.clearInterval(timer);
+  }, [accessReady, permissions, activeTab]);
 
   const owner = role === 'owner';
   const visibleNav = NAV.filter((item) => tabAllowed(item.id, permissions));
@@ -416,6 +434,11 @@ export default function AdminShell() {
                       >
                         <item.icon className="w-4 h-4 shrink-0" aria-hidden />
                         <span className="truncate">{item.label}</span>
+                        {item.id === 'reports' && unresolvedReports > 0 ? (
+                          <span className="ml-auto rounded-full bg-[#073b83] px-1.5 py-0.5 text-[10px] font-semibold text-white tabular-nums">
+                            {unresolvedReports}
+                          </span>
+                        ) : null}
                       </button>
                     </li>
                   );

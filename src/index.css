@@ -7959,21 +7959,32 @@ details:not([open]) > :not(summary) {
 .tv-reviews-overview {
   display: flex;
   flex-wrap: wrap;
-  align-items: center;
+  align-items: stretch;
   gap: 0.15rem 0;
-  border-radius: 10px;
+  border-radius: 12px;
   background: #fff;
   box-shadow: 0 0 0 1px rgba(28, 25, 23, 0.06);
-  padding: 0.55rem 0.35rem;
+  padding: 0.85rem 0.4rem 0.75rem;
 }
 
 .tv-reviews-overview__stat {
   display: flex;
+  flex: 1 1 8rem;
   flex-direction: column;
   align-items: flex-start;
-  min-width: 4.5rem;
-  padding: 0.15rem 0.75rem;
-  border-right: 1px solid rgba(28, 25, 23, 0.06);
+  min-width: 7.5rem;
+  padding: 0.15rem 1rem;
+  border-right: 1px solid rgba(28, 25, 23, 0.08);
+}
+
+.tv-reviews-overview__stat--btn {
+  background: transparent;
+  text-align: left;
+  cursor: pointer;
+}
+
+.tv-reviews-overview__stat--btn:hover .tv-reviews-overview__value {
+  color: var(--tv-reviews-navy);
 }
 
 .tv-reviews-overview__stat:last-of-type {
@@ -7981,10 +7992,13 @@ details:not([open]) > :not(summary) {
 }
 
 .tv-reviews-overview__value {
-  font-size: 1.125rem;
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  font-size: 1.5rem;
   font-weight: 750;
-  letter-spacing: -0.03em;
-  line-height: 1.15;
+  letter-spacing: -0.035em;
+  line-height: 1.1;
   color: var(--tv-reviews-ink);
   font-variant-numeric: tabular-nums;
 }
@@ -7994,12 +8008,11 @@ details:not([open]) > :not(summary) {
 }
 
 .tv-reviews-overview__label {
-  margin-top: 0.1rem;
-  font-size: 0.625rem;
-  font-weight: 650;
-  letter-spacing: 0.06em;
-  text-transform: uppercase;
-  color: #71717a;
+  margin-top: 0.2rem;
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.01em;
+  color: #5a6472;
 }
 
 .tv-reviews-overview__dist-toggle {
@@ -8091,16 +8104,31 @@ details:not([open]) > :not(summary) {
 .tv-reviews-dist {
   display: grid;
   gap: 0.3rem;
-  margin: 0;
-  padding: 0;
+  flex: 1 0 100%;
+  margin: 0.55rem 0 0;
+  padding: 0.55rem 0.75rem 0.15rem;
+  border-top: 1px solid rgba(28, 25, 23, 0.06);
   list-style: none;
 }
 
 .tv-reviews-dist li {
+  display: block;
+}
+
+.tv-reviews-dist__row {
   display: grid;
-  grid-template-columns: 2rem 1fr 1.75rem;
+  grid-template-columns: 5.4rem minmax(0, 1fr) 2rem 2.4rem;
   align-items: center;
   gap: 0.5rem;
+  width: 100%;
+  border-radius: 6px;
+  padding: 0.2rem 0.25rem;
+  text-align: left;
+}
+
+.tv-reviews-dist__row:hover,
+.tv-reviews-dist__row--selected {
+  background: rgba(7, 59, 131, 0.05);
 }
 
 .tv-reviews-dist__label {
@@ -8119,8 +8147,15 @@ details:not([open]) > :not(summary) {
 .tv-reviews-dist__fill {
   height: 100%;
   border-radius: inherit;
-  background: var(--tv-reviews-navy);
+  background: #e8b923;
   min-width: 0;
+}
+
+.tv-reviews-dist__pct {
+  font-size: 11px;
+  font-weight: 600;
+  text-align: right;
+  color: #71717a;
 }
 
 .tv-reviews-dist__count {
@@ -8132,7 +8167,7 @@ details:not([open]) > :not(summary) {
 
 .tv-reviews-filters {
   display: grid;
-  grid-template-columns: minmax(11rem, 1.6fr) repeat(2, minmax(8rem, 1.1fr)) repeat(2, minmax(7rem, 0.9fr));
+  grid-template-columns: minmax(16.5rem, 2.1fr) repeat(4, minmax(6.6rem, 0.85fr)) auto;
   gap: 8px 10px;
   align-items: end;
 }
@@ -8210,11 +8245,13 @@ details:not([open]) > :not(summary) {
 .tv-reviews-search__input {
   flex: 1;
   min-width: 0;
-  border: 0;
+  border: 0 !important;
+  box-shadow: none !important;
   background: transparent;
   font-size: 13.5px;
   color: var(--tv-reviews-ink);
   outline: none;
+  appearance: none;
 }
 
 .tv-reviews-card {
@@ -8272,10 +8309,10 @@ details:not([open]) > :not(summary) {
 .tv-reviews-more-filters {
   display: grid;
   grid-column: 1 / -1;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
-  gap: 0.65rem;
+  grid-template-columns: minmax(0, 1.1fr) minmax(0, 1.1fr) repeat(2, auto);
+  gap: 0.65rem 0.85rem;
   width: 100%;
-  padding-top: 0.35rem;
+  padding: 0.7rem 0.15rem 0.15rem;
 }
 
 .tv-reviews-comments-only {
@@ -8525,6 +8562,165 @@ details:not([open]) > :not(summary) {
 .tv-reviews-booking-link:hover {
   text-decoration: underline;
   text-underline-offset: 2px;
+}
+
+.tv-reviews-field--icon {
+  display: flex;
+  align-items: flex-end;
+}
+
+.tv-reviews-filter-btn {
+  display: inline-flex;
+  height: 40px;
+  min-width: 40px;
+  align-items: center;
+  justify-content: center;
+  gap: 0.3rem;
+  border: 1px solid var(--tv-reviews-border);
+  border-radius: 8px;
+  background: #fff;
+  color: #3f3f46;
+  padding: 0 0.7rem;
+}
+
+.tv-reviews-filter-btn--active {
+  border-color: rgba(7, 59, 131, 0.35);
+  color: #073b83;
+}
+
+.tv-reviews-filter-btn__count {
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.tv-reviews-chips {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.4rem;
+}
+
+.tv-reviews-chip-btn,
+.tv-reviews-reset {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  border-radius: 999px;
+  background: #f4f6f8;
+  padding: 0.2rem 0.55rem;
+  font-size: 12px;
+  font-weight: 600;
+  color: #3f3f46;
+}
+
+.tv-reviews-reset {
+  background: transparent;
+  color: #073b83;
+}
+
+.tv-reviews-icon-btn {
+  display: inline-flex;
+  height: 28px;
+  width: 28px;
+  align-items: center;
+  justify-content: center;
+  border-radius: 6px;
+  color: #52525b;
+}
+
+.tv-reviews-icon-btn:hover {
+  background: #f4f4f5;
+}
+
+.tv-reviews-menu {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 20;
+  min-width: 10.5rem;
+  border-radius: 8px;
+  background: #fff;
+  box-shadow: 0 8px 24px rgba(15, 23, 42, 0.12);
+  padding: 0.3rem;
+}
+
+.tv-reviews-menu button {
+  display: block;
+  width: 100%;
+  border-radius: 6px;
+  padding: 0.4rem 0.55rem;
+  text-align: left;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #18181b;
+}
+
+.tv-reviews-menu button:hover {
+  background: #f4f6f8;
+}
+
+.tv-reviews-experience {
+  display: flex;
+  align-items: flex-start;
+  gap: 0.65rem;
+  margin-top: 0.85rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid rgba(28, 25, 23, 0.06);
+}
+
+.tv-reviews-copy {
+  display: inline-flex;
+  margin-left: 0.25rem;
+  vertical-align: middle;
+  color: #71717a;
+}
+
+.tv-reviews-copy:hover {
+  color: #073b83;
+}
+
+.tv-reviews-footer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.85rem;
+  margin-top: 0.75rem;
+}
+
+.tv-reviews-footer__action {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  font-size: 12.5px;
+  font-weight: 650;
+  color: #073b83;
+}
+
+.tv-reviews-footer__action--muted {
+  color: #52525b;
+}
+
+.tv-reviews-composer {
+  margin-top: 0.75rem;
+  border-radius: 8px;
+  background: #f8fafc;
+  padding: 0.75rem 0.8rem;
+}
+
+.tv-reviews-report-status {
+  font-size: 11.5px;
+  font-weight: 600;
+  color: #5a6472;
+}
+
+.tv-reviews-details__ref {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.tv-reviews-details__grid {
+  grid-template-columns: repeat(2, minmax(0, 1fr));
 }
 
 /* Public Tour / Stay review cards */

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Bell } from 'lucide-react';
 import { useDialogFocus } from '../../hooks/useDialogFocus';
 import { useSupplierPortalAnnouncements } from '../../hooks/useSupplierPortalAnnouncements';
@@ -9,6 +9,13 @@ import {
   unreadAnnouncementCount,
 } from '../../lib/supplier-portal-announcements';
 import { announcementTypeLabel } from '../../lib/admin-supplier-announcements';
+import {
+  fetchSupplierActivityNotifications,
+  markSupplierActivityNotificationRead,
+  type SupplierActivityNotificationRow,
+} from '../../data/supabase-supplier-activity-notifications';
+import { navigateSupplierUrl } from '../../lib/supplierPortalNavigation';
+import { PARTNER_APP_BASE } from '../../lib/partnerPortalPaths';
 
 type Props = {
   enabled: boolean;
@@ -31,9 +38,19 @@ export default function PartnerAnnouncementBell({ enabled }: Props) {
   const [open, setOpen] = useState(false);
   const panelRef = useRef<HTMLDivElement>(null);
   const { rows, loading, error, load, markRead, markCurrentRead } = useSupplierPortalAnnouncements(enabled);
-  const unread = unreadAnnouncementCount(rows);
+  const [activity, setActivity] = useState<SupplierActivityNotificationRow[]>([]);
+  const unread = unreadAnnouncementCount(rows) + activity.filter((row) => !row.read_at).length;
   const current = currentAnnouncements(rows);
   const previous = previousAnnouncements(rows);
+
+  const loadActivity = useCallback(async () => {
+    if (!enabled) return;
+    try {
+      setActivity(await fetchSupplierActivityNotifications(25));
+    } catch {
+      setActivity([]);
+    }
+  }, [enabled]);
 
   useDialogFocus(open, panelRef, () => setOpen(false));
 
@@ -51,9 +68,37 @@ export default function PartnerAnnouncementBell({ enabled }: Props) {
   markCurrentReadRef.current = markCurrentRead;
 
   useEffect(() => {
+    if (!enabled) return;
+    void loadActivity();
+    const id = window.setInterval(() => void loadActivity(), 60_000);
+    return () => window.clearInterval(id);
+  }, [enabled, loadActivity]);
+
+  useEffect(() => {
     if (!open) return;
     void markCurrentReadRef.current();
-  }, [open]);
+    void loadActivity();
+  }, [open, loadActivity]);
+
+  const openActivity = async (row: SupplierActivityNotificationRow) => {
+    if (!row.read_at) {
+      await markSupplierActivityNotificationRead(row.id);
+      setActivity((prev) =>
+        prev.map((item) => (item.id === row.id ? { ...item, read_at: new Date().toISOString() } : item))
+      );
+    }
+    setOpen(false);
+    const path = (row.href_path ?? '').trim();
+    if (path.startsWith('/partner')) {
+      navigateSupplierUrl(path);
+      return;
+    }
+    if (row.review_id) {
+      navigateSupplierUrl(`${PARTNER_APP_BASE}/reviews?highlight=${encodeURIComponent(row.review_id)}`);
+      return;
+    }
+    navigateSupplierUrl(`${PARTNER_APP_BASE}/reviews`);
+  };
 
   if (!enabled) return null;
 
@@ -67,7 +112,10 @@ export default function PartnerAnnouncementBell({ enabled }: Props) {
         aria-haspopup="dialog"
         onClick={() => {
           setOpen((value) => !value);
-          if (!open) void load();
+          if (!open) {
+            void load();
+            void loadActivity();
+          }
         }}
       >
         <Bell className="h-4 w-4" aria-hidden />
@@ -90,10 +138,30 @@ export default function PartnerAnnouncementBell({ enabled }: Props) {
               <p className="partner-announcement-center__empty">Loading…</p>
             ) : error ? (
               <p className="partner-announcement-center__empty">{error}</p>
-            ) : current.length === 0 && previous.length === 0 ? (
+            ) : current.length === 0 && previous.length === 0 && activity.length === 0 ? (
               <p className="partner-announcement-center__empty">No announcements yet.</p>
             ) : (
               <>
+                {activity.length > 0 ? (
+                  <section>
+                    <p className="partner-announcement-center__label">Updates</p>
+                    <ul>
+                      {activity.map((row) => (
+                        <li key={row.id}>
+                          <button
+                            type="button"
+                            className={`partner-announcement-center__item${row.read_at ? '' : ' is-unread'}`}
+                            onClick={() => void openActivity(row)}
+                          >
+                            <span className="partner-announcement-center__meta">{formatWhen(row.created_at)}</span>
+                            <span className="partner-announcement-center__title">{row.title}</span>
+                            <span className="partner-announcement-center__message">{row.body}</span>
+                          </button>
+                        </li>
+                      ))}
+                    </ul>
+                  </section>
+                ) : null}
                 {current.length > 0 ? (
                   <section>
                     <p className="partner-announcement-center__label">Current</p>
