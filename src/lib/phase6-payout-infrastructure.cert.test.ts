@@ -170,6 +170,8 @@ describe('Phase 6 payout infrastructure', () => {
     expect(readFileSync(resolve(root, 'supabase/functions/_shared/stripe-webhook-coverage.ts'), 'utf8')).toContain('capability.updated');
     expect(readFileSync(resolve(root, 'supabase/functions/_shared/stripe-webhook-coverage.ts'), 'utf8')).toContain('payout.canceled');
     expect(adminFn).toContain("body.action === 'payout_readiness_status'");
+    expect(adminFn).toContain("eq('company_legal_name', 'EM Global Oy')");
+    expect(adminFn).toContain("eq('stripe_transfers_status', 'active')");
     expect(commercialPanel).toContain('Payout readiness');
     expect(commercialPanel).toContain('Webhook health');
     expect(commercialPanel).toContain('Minimum payout requirement');

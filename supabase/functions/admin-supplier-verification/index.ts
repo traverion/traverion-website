@@ -2310,7 +2310,7 @@ serve(async (req) => {
         'live_payout_pilot_execution_enabled',
         'payout_hold_hours',
       ]),
-      admin.from('supplier_profiles').select('id, display_name, company_legal_name, verification_status, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_account_livemode, payout_threshold_min').eq('display_name', 'Royal Nordic').maybeSingle(),
+      admin.from('supplier_profiles').select('id, display_name, company_legal_name, verification_status, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_account_livemode, payout_threshold_min').eq('display_name', 'Royal Nordic').eq('company_legal_name', 'EM Global Oy').eq('connect_account_livemode', true).eq('verification_status', 'verified').eq('connect_onboarding_status', 'complete').eq('stripe_transfers_status', 'active').eq('connect_payouts_enabled', true).is('connect_disabled_reason', null).maybeSingle(),
       admin.from('supplier_earning_items').select('amount_minor, status, currency').eq('status', 'eligible'),
       admin.from('stripe_webhook_events').select('id, event_type, status, error_message, received_at').eq('status', 'failed').order('received_at', { ascending: false }).limit(10),
       admin.from('stripe_webhook_events').select('id, event_type, status, received_at').eq('status', 'received').lt('received_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).limit(10),
