@@ -37,6 +37,14 @@ import {
   type V2AccountSnapshot,
 } from '../_shared/accounts-v2-config.ts';
 import { applyAuthoritativeV2Status } from '../_shared/accounts-v2-webhook.ts';
+import {
+  ACCOUNTS_V2_WEBHOOK_EVENTS,
+  CONNECT_WEBHOOK_EVENTS,
+  PLATFORM_WEBHOOK_EVENTS,
+  mergeWebhookEvents,
+  missingWebhookEvents,
+  webhookHost,
+} from '../_shared/stripe-webhook-coverage.ts';
 import { STRIPE_RECIPIENT_AGREEMENT } from '../_shared/stripe-recipient-agreement.ts';
 import { onboardingRefusalStatus } from '../_shared/onboarding-refusal.ts';
 
@@ -100,7 +108,9 @@ type Body = {
     /** Service-role read-only retrieve of Connect readiness. Does not write. */
     | 'inspect_readiness'
     /** Service-role read-only list of webhook endpoint coverage. Does not write. */
-    | 'inspect_webhook_coverage';
+    | 'inspect_webhook_coverage'
+    /** Service-role: add missing required events on existing Traverion endpoints. Never rotates secrets. */
+    | 'update_webhook_coverage';
   supplier_id?: string;
   /** Non-sensitive payout wizard draft — stripped server-side before write. */
   wizard_draft?: Record<string, unknown>;
@@ -925,55 +935,182 @@ serve(async (req) => {
       });
     }
 
+    const expectedWebhookHost = (() => {
+      try { return new URL(supabaseUrl).host; } catch { return ''; }
+    })();
+
+    async function listV2EventDestinations() {
+      try {
+        const listed = await stripeV2('GET', '/v2/core/event_destinations?limit=20') as {
+          data?: Array<{
+            id?: string;
+            status?: string;
+            enabled_events?: string[];
+            event_payload?: string;
+            events_from?: string[] | string;
+            webhook_endpoint?: { url?: string | null } | null;
+          }>;
+        };
+        return (listed.data ?? []).filter((row) => {
+          const id = String(row.id ?? '');
+          return row.event_payload === 'thin' || id.startsWith('ed_');
+        });
+      } catch {
+        return [];
+      }
+    }
+
+    async function summarizeWebhookCoverage() {
+      const endpoints = await stripe.webhookEndpoints.list({ limit: 30 });
+      const summarized = endpoints.data.map((endpoint) => {
+        const events = endpoint.enabled_events ?? [];
+        const connect = Boolean((endpoint as { application?: string | null }).application);
+        const required = connect ? CONNECT_WEBHOOK_EVENTS : PLATFORM_WEBHOOK_EVENTS;
+        return {
+          id: endpoint.id,
+          id_prefix: endpoint.id.slice(0, 8),
+          url_host: webhookHost(endpoint.url),
+          status: endpoint.status,
+          livemode: endpoint.livemode === true,
+          connect,
+          enabled_events: events,
+          enabled_event_count: events.length,
+          missing_required_events: missingWebhookEvents(events, required),
+        };
+      });
+      const destinations = await listV2EventDestinations();
+      const v2 = destinations.map((destination) => {
+        const events = destination.enabled_events ?? [];
+        return {
+          id_prefix: String(destination.id ?? '').slice(0, 8),
+          status: destination.status ?? null,
+          payload: destination.event_payload ?? null,
+          url_host: webhookHost(destination.webhook_endpoint?.url ?? null),
+          enabled_events: events,
+          enabled_event_count: events.length,
+          missing_required_events: missingWebhookEvents(events, ACCOUNTS_V2_WEBHOOK_EVENTS),
+        };
+      });
+      const envLive = platformMode === 'live';
+      const active = summarized.filter((row) => row.status === 'enabled' && row.url_host === expectedWebhookHost && row.livemode === envLive);
+      const connectActive = active.filter((row) => row.connect);
+      const platformActive = active.filter((row) => !row.connect);
+      const v2Active = v2.filter((row) => row.status === 'enabled' && (!row.url_host || row.url_host === expectedWebhookHost));
+      return {
+        endpoints: summarized.map((endpoint) => ({
+          id_prefix: endpoint.id_prefix,
+          url_host: endpoint.url_host,
+          status: endpoint.status,
+          livemode: endpoint.livemode,
+          connect: endpoint.connect,
+          enabled_events: endpoint.enabled_events,
+          enabled_event_count: endpoint.enabled_event_count,
+          missing_required_events: endpoint.missing_required_events,
+        })),
+        raw_endpoints: summarized,
+        v2_destinations: v2,
+        connect_missing: connectActive.flatMap((row) => row.missing_required_events),
+        platform_missing: platformActive.flatMap((row) => row.missing_required_events),
+        v2_missing: v2Active.flatMap((row) => row.missing_required_events),
+        connect_enabled: connectActive.length,
+        platform_enabled: platformActive.length,
+        v2_enabled: v2Active.length,
+      };
+    }
+
     // Read-only webhook coverage. Never creates, updates, or disables endpoints.
     if (action === 'inspect_webhook_coverage') {
       if (!serviceRoleAuthorized) {
         return json({ success: false, error: 'Unauthorized' }, 401);
       }
-      const required = [
-        'account.updated',
-        'capability.updated',
-        'payout.created',
-        'payout.updated',
-        'payout.paid',
-        'payout.failed',
-        'transfer.reversed',
-        'charge.dispute.created',
-        'charge.dispute.updated',
-        'charge.dispute.closed',
-        'charge.dispute.funds_withdrawn',
-        'charge.dispute.funds_reinstated',
-      ];
-      const endpoints = await stripe.webhookEndpoints.list({ limit: 30 });
-      const summarized = endpoints.data.map((endpoint) => {
-        const events = endpoint.enabled_events ?? [];
-        const wildcard = events.includes('*');
-        const missing = required.filter((event) => !wildcard && !events.includes(event));
-        return {
-          id_prefix: endpoint.id.slice(0, 8),
-          url_host: (() => {
-            try { return new URL(endpoint.url).host; } catch { return null; }
-          })(),
-          status: endpoint.status,
-          livemode: endpoint.livemode === true,
-          connect: Boolean((endpoint as { application?: string | null }).application),
-          enabled_event_count: events.length,
-          missing_required_events: missing,
-        };
-      });
-      const liveConnect = summarized.filter((row) => row.livemode && row.connect && row.status === 'enabled');
-      const livePlatform = summarized.filter((row) => row.livemode && !row.connect && row.status === 'enabled');
+      const coverage = await summarizeWebhookCoverage();
       return json({
         success: true,
         action: 'inspect_webhook_coverage',
         wrote: false,
         environment: platformMode,
-        required_events: required,
-        endpoints: summarized,
-        live_connect_enabled: liveConnect.length,
-        live_platform_enabled: livePlatform.length,
-        live_connect_missing: liveConnect.flatMap((row) => row.missing_required_events),
-        live_platform_missing: livePlatform.flatMap((row) => row.missing_required_events),
+        platform_required_events: PLATFORM_WEBHOOK_EVENTS,
+        connect_required_events: CONNECT_WEBHOOK_EVENTS,
+        v2_required_events: ACCOUNTS_V2_WEBHOOK_EVENTS,
+        endpoints: coverage.endpoints,
+        v2_destinations: coverage.v2_destinations,
+        connect_enabled: coverage.connect_enabled,
+        platform_enabled: coverage.platform_enabled,
+        v2_enabled: coverage.v2_enabled,
+        connect_missing: coverage.connect_missing,
+        platform_missing: coverage.platform_missing,
+        v2_missing: coverage.v2_missing,
+        live_connect_enabled: platformMode === 'live' ? coverage.connect_enabled : 0,
+        live_platform_enabled: platformMode === 'live' ? coverage.platform_enabled : 0,
+        live_connect_missing: platformMode === 'live' ? coverage.connect_missing : [],
+        live_platform_missing: platformMode === 'live' ? coverage.platform_missing : [],
+      });
+    }
+
+    // Add missing required events on existing Traverion endpoints. Never creates
+    // endpoints, never changes URLs, and never rotates signing secrets.
+    if (action === 'update_webhook_coverage') {
+      if (!serviceRoleAuthorized) {
+        return json({ success: false, error: 'Unauthorized' }, 401);
+      }
+      const before = await summarizeWebhookCoverage();
+      const updates: Array<Record<string, unknown>> = [];
+      for (const endpoint of before.raw_endpoints) {
+        if (endpoint.status !== 'enabled') continue;
+        if (endpoint.url_host !== expectedWebhookHost) continue;
+        if (endpoint.livemode !== (platformMode === 'live')) continue;
+        const required = endpoint.connect ? CONNECT_WEBHOOK_EVENTS : PLATFORM_WEBHOOK_EVENTS;
+        const merged = mergeWebhookEvents(endpoint.enabled_events, required);
+        if (merged.length === endpoint.enabled_events.length && endpoint.missing_required_events.length === 0) {
+          updates.push({ id_prefix: endpoint.id_prefix, connect: endpoint.connect, changed: false });
+          continue;
+        }
+        const updated = await stripe.webhookEndpoints.update(endpoint.id, {
+          enabled_events: merged as Stripe.WebhookEndpointUpdateParams.EnabledEvent[],
+        });
+        updates.push({
+          id_prefix: endpoint.id_prefix,
+          connect: endpoint.connect,
+          changed: true,
+          enabled_event_count: updated.enabled_events?.length ?? merged.length,
+        });
+      }
+      const destinations = await listV2EventDestinations();
+      for (const destination of destinations) {
+        const id = String(destination.id ?? '').trim();
+        if (!id || destination.status !== 'enabled') continue;
+        const host = webhookHost(destination.webhook_endpoint?.url ?? null);
+        if (host && host !== expectedWebhookHost) continue;
+        const enabled = destination.enabled_events ?? [];
+        const missing = missingWebhookEvents(enabled, ACCOUNTS_V2_WEBHOOK_EVENTS);
+        if (missing.length === 0) {
+          updates.push({ id_prefix: id.slice(0, 8), v2: true, changed: false });
+          continue;
+        }
+        await stripeV2('POST', `/v2/core/event_destinations/${id}`, {
+          enabled_events: mergeWebhookEvents(enabled, ACCOUNTS_V2_WEBHOOK_EVENTS),
+        });
+        updates.push({ id_prefix: id.slice(0, 8), v2: true, changed: true });
+      }
+      const after = await summarizeWebhookCoverage();
+      return json({
+        success: true,
+        action: 'update_webhook_coverage',
+        wrote: updates.some((row) => row.changed === true),
+        environment: platformMode,
+        updates,
+        before: {
+          connect_missing: before.connect_missing,
+          platform_missing: before.platform_missing,
+          v2_missing: before.v2_missing,
+        },
+        after: {
+          connect_missing: after.connect_missing,
+          platform_missing: after.platform_missing,
+          v2_missing: after.v2_missing,
+          endpoints: after.endpoints,
+          v2_destinations: after.v2_destinations,
+        },
       });
     }
 

@@ -49,11 +49,11 @@ describe('P8.3 pilot isolation hardening', () => {
     expect(mig).toContain('eligible_other_count');
   });
 
-  it('admin edge exposes preview + dry-run prepare; blocks live execute in P8.3', () => {
+  it('admin edge exposes preview + dry-run prepare; real prepare stays owner-gated', () => {
     expect(adminEdge).toContain("'pilot_payout_preview'");
     expect(adminEdge).toContain("'pilot_payout_prepare'");
-    expect(adminEdge).toContain('pilot_prepare_execution_blocked_in_p83');
-    expect(adminEdge).toContain('p_dry_run: true');
+    expect(adminEdge).toContain('Owner authorization required');
+    expect(adminEdge).toContain('p_dry_run: dryRun');
     expect(adminEdge).toContain('preview is not authorization');
   });
 

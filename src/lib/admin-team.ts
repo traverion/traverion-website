@@ -72,6 +72,7 @@ export function actionAllowed(action: string, role: AdminRole, permissions: read
     live_payout_pilot_status: 'payouts',
     inspect_connect_readiness: 'payouts',
     inspect_connect_webhook_coverage: 'payouts',
+    payout_readiness_status: 'payouts',
     platform_liquidity_status: 'payouts',
     platform_reserve_config_set: 'owner',
     payout_ops_overview: 'payouts',

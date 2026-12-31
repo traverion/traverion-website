@@ -1204,6 +1204,8 @@ serve(async (req) => {
         }
         // Dispute events can arrive before checkout promotion writes payment_intent_id.
         // Charge and PaymentIntent metadata still identify the Traverion booking.
+        let retrievedBookingHint = Boolean(String(dispute.metadata?.booking_id ?? '').trim());
+        let retrieveFailed = false;
         if (!bookingId) {
           const chargeId =
             typeof dispute.charge === 'string' ? dispute.charge : dispute.charge?.id ?? null;
@@ -1217,9 +1219,12 @@ serve(async (req) => {
                     : charge.payment_intent?.id ?? null;
               }
               const chargeBookingId = String(charge.metadata?.booking_id ?? '').trim();
-              if (chargeBookingId) bookingId = chargeBookingId;
+              if (chargeBookingId) {
+                bookingId = chargeBookingId;
+                retrievedBookingHint = true;
+              }
             } catch {
-              /* Retrieve is best-effort; unmatched disputes stay retryable below. */
+              retrieveFailed = true;
             }
           }
         }
@@ -1227,14 +1232,29 @@ serve(async (req) => {
           try {
             const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
             const intentBookingId = String(intent.metadata?.booking_id ?? '').trim();
-            if (intentBookingId) bookingId = intentBookingId;
+            if (intentBookingId) {
+              bookingId = intentBookingId;
+              retrievedBookingHint = true;
+            }
           } catch {
-            /* Retrieve is best-effort; unmatched disputes stay retryable below. */
+            retrieveFailed = true;
           }
         }
-        if (!bookingId) {
+        if (bookingId) {
+          const { data: bookingRow } = await admin
+            .from('bookings')
+            .select('id')
+            .eq('id', bookingId)
+            .maybeSingle();
+          if (!bookingRow?.id) bookingId = null;
+        }
+        if (!bookingId && (retrievedBookingHint || retrieveFailed)) {
           await markProcessed('failed', 'dispute booking not matched yet');
           return json({ success: false, error: 'dispute booking not matched yet', eventId: event.id }, 503);
+        }
+        if (!bookingId) {
+          await markProcessed('ignored', 'dispute_unmatched_unknown_charge');
+          return json({ success: true, ignored: true, eventId: event.id, status: 'dispute_unmatched_unknown_charge' });
         }
         const { data: disputeResult, error: disputeErr } = await admin.rpc(
           'apply_booking_dispute_event',

@@ -82,8 +82,9 @@ describe('unified supplier verification lifecycle', () => {
     expect(approveBlock).toContain('business_approved_at');
     expect(approveBlock).toContain('stripeRecipientVerificationBlockers');
     expect(approveBlock).not.toContain('waiting_for_stripe_verification');
-    expect(admin).not.toContain('payout_execution_enabled');
-    expect(admin).not.toContain('stripe_connect_transfers_enabled');
+    expect(approveBlock).not.toContain('payout_execution_enabled');
+    expect(approveBlock).not.toContain('stripe_connect_transfers_enabled');
+    expect(admin).toContain("body.action === 'payout_readiness_status'");
     const approve = admin.slice(admin.indexOf("body.action === 'approve_business'"), admin.indexOf("body.action === 'reject_business'"));
     expect(approve).toContain('business_approved_at');
     expect(approve).toContain("verification_status: 'verified'");

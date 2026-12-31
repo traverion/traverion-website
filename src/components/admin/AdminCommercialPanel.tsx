@@ -131,6 +131,7 @@ export default function AdminCommercialPanel() {
   const [pilotConfirmRef, setPilotConfirmRef] = useState('');
   const [pilotConfirmAmount, setPilotConfirmAmount] = useState('');
   const [liquidity, setLiquidity] = useState<Record<string, unknown> | null>(null);
+  const [readiness, setReadiness] = useState<Record<string, unknown> | null>(null);
   const [refundReserve, setRefundReserve] = useState('500');
   const [operatingReserve, setOperatingReserve] = useState('1000');
   const [pilotRefundReserve, setPilotRefundReserve] = useState('0');
@@ -140,6 +141,16 @@ export default function AdminCommercialPanel() {
   const owner = adminRoleCanUseOwnerControls(role);
 
   const supplierById = useMemo(() => new Map(suppliers.map((row) => [row.id, row])), [suppliers]);
+
+  const loadReadiness = useCallback(async () => {
+    try {
+      const payload = await invokeAdminEdgeFunction<Record<string, unknown>>({ action: 'payout_readiness_status' });
+      setReadiness(payload);
+    } catch (e) {
+      setReadiness(null);
+      setError(e instanceof Error ? e.message : 'Payout readiness failed');
+    }
+  }, []);
 
   const loadLiquidity = useCallback(async () => {
     try {
@@ -179,8 +190,9 @@ export default function AdminCommercialPanel() {
   useEffect(() => {
     void load();
     void loadLiquidity();
+    void loadReadiness();
     void fetchAdminStaffRole().then(setRole);
-  }, [load, loadLiquidity]);
+  }, [load, loadLiquidity, loadReadiness]);
 
   const outstandingLabel = useMemo(() => {
     if (!earnings) return 'Unavailable';
@@ -436,7 +448,7 @@ export default function AdminCommercialPanel() {
     <div className="admin-commercial space-y-4">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <h1 className="text-xl font-semibold tracking-tight text-[#18181b]">Commercial & Payouts</h1>
-        <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={loading} onClick={() => void load()} aria-label="Refresh commercial">
+        <button type="button" className="tv-btn-secondary h-9 px-3 text-[13px]" disabled={loading} onClick={() => { void load(); void loadLiquidity(); void loadReadiness(); }} aria-label="Refresh commercial">
           {loading ? <Loader2 className="h-4 w-4 animate-spin" /> : <RefreshCw className="h-4 w-4" />}
         </button>
       </div>
@@ -473,6 +485,49 @@ export default function AdminCommercialPanel() {
               <Metric label="Outstanding financial obligations" value={money(Number(((liquidity?.default_reserves as Record<string, unknown> | undefined)?.outstanding_obligations_minor as number | undefined) ?? NaN))} />
               <Metric label="Actual transferable balance" value={money(Number(((liquidity?.default_reserves as Record<string, unknown> | undefined)?.transferable_minor as number | undefined) ?? NaN))} hint={`Royal Nordic pilot transferable ${money(Number(((liquidity?.live_pilot_reserves as Record<string, unknown> | undefined)?.transferable_minor as number | undefined) ?? NaN))}`} />
             </div>
+          </section>
+          <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+            <h2 className="text-sm font-semibold">Payout readiness</h2>
+            <p className="mt-1 text-[12px] text-[#71717a]">
+              Royal Nordic can be paid only when verification, Stripe capabilities, bank payouts, available funds, webhook coverage, and every execution gate are ready.
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              <Metric label="Supplier verification" value={String(((readiness?.royal_nordic as Record<string, unknown> | undefined)?.verification_status) ?? 'Unavailable')} />
+              <Metric label="Stripe transfer readiness" value={(readiness?.royal_nordic as Record<string, unknown> | undefined)?.stripe_transfers_status === 'active' ? 'Active' : 'Not ready'} />
+              <Metric label="Bank payout readiness" value={(readiness?.royal_nordic as Record<string, unknown> | undefined)?.connect_payouts_enabled === true ? 'Ready' : 'Not ready'} />
+              <Metric label="Available Stripe balance" value={money(Number((readiness?.stripe_available_minor as number | undefined) ?? (liquidity?.stripe_available_minor as number | undefined) ?? NaN))} />
+              <Metric label="Refund reserve" value={money(Number(((readiness?.live_pilot_reserves as Record<string, unknown> | undefined)?.reserved_for_refunds_minor as number | undefined) ?? ((liquidity?.live_pilot_reserves as Record<string, unknown> | undefined)?.reserved_for_refunds_minor as number | undefined) ?? NaN))} hint="Royal Nordic pilot" />
+              <Metric label="Operating reserve" value={money(Number(((readiness?.live_pilot_reserves as Record<string, unknown> | undefined)?.reserved_operating_minor as number | undefined) ?? ((liquidity?.live_pilot_reserves as Record<string, unknown> | undefined)?.reserved_operating_minor as number | undefined) ?? NaN))} hint="Royal Nordic pilot" />
+              <Metric label="Outstanding obligations" value={money(Number(((readiness?.live_pilot_reserves as Record<string, unknown> | undefined)?.outstanding_obligations_minor as number | undefined) ?? ((liquidity?.live_pilot_reserves as Record<string, unknown> | undefined)?.outstanding_obligations_minor as number | undefined) ?? NaN))} />
+              <Metric label="Transferable balance" value={money(Number(((readiness?.live_pilot_reserves as Record<string, unknown> | undefined)?.transferable_minor as number | undefined) ?? ((liquidity?.live_pilot_reserves as Record<string, unknown> | undefined)?.transferable_minor as number | undefined) ?? NaN))} hint="Royal Nordic pilot" />
+              <Metric label="Eligible supplier earnings" value={money(Number((readiness?.eligible_earnings_minor as number | undefined) ?? NaN))} />
+              <Metric label="Minimum payout requirement" value={money(Number((readiness?.minimum_payout_minor as number | undefined) ?? 100))} hint="Finland bank payout minimum" />
+              <Metric label="Webhook health" value={(readiness?.webhook as Record<string, unknown> | undefined)?.ok === true && !(((readiness?.webhook as Record<string, unknown> | undefined)?.failed_events as unknown[] | undefined)?.length) ? 'Covered' : 'Needs attention'} />
+            </div>
+            <dl className="mt-3 grid gap-2 sm:grid-cols-3 text-[13px]">
+              <div><dt className="text-[#71717a]">Payout execution gate</dt><dd className="font-medium">{(readiness?.gates as Record<string, unknown> | undefined)?.payout_execution_enabled ? 'On' : 'Off'}</dd></div>
+              <div><dt className="text-[#71717a]">Connect transfer gate</dt><dd className="font-medium">{(readiness?.gates as Record<string, unknown> | undefined)?.stripe_connect_transfers_enabled ? 'On' : 'Off'}</dd></div>
+              <div><dt className="text-[#71717a]">Live pilot gate</dt><dd className="font-medium">{(readiness?.gates as Record<string, unknown> | undefined)?.live_payout_pilot_execution_enabled ? 'On' : 'Off'}</dd></div>
+              <div><dt className="text-[#71717a]">Off-cycle pilot prepare</dt><dd className="font-medium">{(readiness?.gates as Record<string, unknown> | undefined)?.payout_pilot_prepare_enabled ? 'On' : 'Off'}</dd></div>
+              <div><dt className="text-[#71717a]">Automatic preparation</dt><dd className="font-medium">{(readiness?.gates as Record<string, unknown> | undefined)?.payout_auto_prepare_enabled ? 'On' : 'Off'}</dd></div>
+              <div><dt className="text-[#71717a]">Live execution hard block</dt><dd className="font-medium">{(readiness?.gates as Record<string, unknown> | undefined)?.live_hard_block === false ? 'Lifted' : 'Intact'}</dd></div>
+            </dl>
+            {Array.isArray((readiness?.webhook as Record<string, unknown> | undefined)?.failed_events) && (((readiness?.webhook as Record<string, unknown> | undefined)?.failed_events as Array<Record<string, unknown>> | undefined)?.length ?? 0) > 0 ? (
+              <ul className="mt-3 list-disc pl-4 text-[13px] text-[#52525b]">
+                {((readiness?.webhook as Record<string, unknown> | undefined)?.failed_events as Array<Record<string, unknown>>).map((row, index) => (
+                  <li key={`${String(row.event_type)}-${index}`}>{String(row.event_type)} failed: {String(row.error_message || 'processing error')}</li>
+                ))}
+              </ul>
+            ) : null}
+            {Array.isArray(readiness?.blockers) && (readiness?.blockers as unknown[]).length > 0 ? (
+              <ul className="mt-3 list-disc pl-4 text-[13px] text-[#52525b]">
+                {(readiness?.blockers as unknown[]).map((reason) => (
+                  <li key={String(reason)}>{String(reason)}</li>
+                ))}
+              </ul>
+            ) : (
+              <p className="mt-3 text-[13px] text-[#71717a]">{readiness ? 'No payout blockers reported.' : 'Payout readiness unavailable.'}</p>
+            )}
           </section>
           <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
             <h2 className="text-sm font-semibold">Payout system status</h2>

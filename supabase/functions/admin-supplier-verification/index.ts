@@ -31,6 +31,7 @@ import {
 import { partnerSiteOrigin, travelerSiteOrigin } from '../_shared/site-origins.ts';
 import Stripe from 'https://esm.sh/stripe@16.12.0?target=deno';
 import { resolveStripeMoneySecretFromEnv } from '../_shared/resolve-stripe-money-secret.ts';
+import { LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED } from '../_shared/live-supplier-transfer-executor.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -219,6 +220,7 @@ type Body = {
     | 'live_payout_pilot_disable'
     | 'inspect_connect_readiness'
     | 'inspect_connect_webhook_coverage'
+    | 'payout_readiness_status'
     | 'platform_liquidity_status'
     | 'platform_reserve_config_set'
     | 'prepare_runs_list'
@@ -2213,7 +2215,7 @@ serve(async (req) => {
     return json({
       ok: true,
       execution_enabled: Number(gate?.value_int ?? 0) === 1,
-      live_hard_block: true,
+      live_hard_block: LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED !== true,
       authorizations: (rows ?? []).map((row) => ({
         ...row,
         stripe_connected_account_id: row.stripe_connected_account_id
@@ -2258,6 +2260,147 @@ serve(async (req) => {
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) return json({ error: payload.error || 'webhook_inspect_failed' }, res.status);
     return json(payload);
+  }
+
+  if (body.action === 'payout_readiness_status') {
+    const stripeMoney = resolveStripeMoneySecretFromEnv(Deno.env);
+    if (!stripeMoney.ok) return json({ error: stripeMoney.error }, stripeMoney.status);
+    const stripe = new Stripe(stripeMoney.secret);
+    const balance = await stripe.balance.retrieve();
+    const eurAvailable = balance.available.find((row) => row.currency === 'eur')?.amount ?? 0;
+    const eurPending = balance.pending.find((row) => row.currency === 'eur')?.amount ?? 0;
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+    const webhookRes = await fetch(`${supabaseUrl}/functions/v1/connect-supplier-onboarding`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'inspect_webhook_coverage' }),
+    });
+    const webhook = await webhookRes.json().catch(() => ({}));
+    const [
+      { data: defaults },
+      { data: pilot },
+      { data: gates },
+      { data: royal },
+      { data: eligible },
+      { data: failedHooks },
+      { data: stuckHooks },
+    ] = await Promise.all([
+      admin.rpc('compute_platform_transferable_minor', {
+        p_currency: 'EUR',
+        p_stripe_available_minor: eurAvailable,
+        p_reserve_scope: 'default',
+        p_stripe_pending_minor: eurPending,
+      }),
+      admin.rpc('compute_platform_transferable_minor', {
+        p_currency: 'EUR',
+        p_stripe_available_minor: eurAvailable,
+        p_reserve_scope: 'live_pilot',
+        p_stripe_pending_minor: eurPending,
+      }),
+      admin.from('commercial_runtime_config').select('key, value_int').in('key', [
+        'payout_execution_enabled',
+        'stripe_connect_transfers_enabled',
+        'payout_auto_prepare_enabled',
+        'payout_pilot_prepare_enabled',
+        'live_payout_pilot_execution_enabled',
+        'payout_hold_hours',
+      ]),
+      admin.from('supplier_profiles').select('id, display_name, company_legal_name, verification_status, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_account_livemode, payout_threshold_min').eq('display_name', 'Royal Nordic').maybeSingle(),
+      admin.from('supplier_earning_items').select('amount_minor, status, currency').eq('status', 'eligible'),
+      admin.from('stripe_webhook_events').select('id, event_type, status, error_message, received_at').eq('status', 'failed').order('received_at', { ascending: false }).limit(10),
+      admin.from('stripe_webhook_events').select('id, event_type, status, received_at').eq('status', 'received').lt('received_at', new Date(Date.now() - 15 * 60 * 1000).toISOString()).limit(10),
+    ]);
+    const gate = (key: string) => Number((gates ?? []).find((row) => row.key === key)?.value_int ?? 0);
+    const payable = royal?.id
+      ? await admin.rpc('supplier_payable_connect_account', { p_supplier_id: royal.id })
+      : { data: null };
+    const eligibleMinor = (eligible ?? [])
+      .filter((row) => String(row.currency || 'EUR').toUpperCase() === 'EUR')
+      .reduce((sum, row) => sum + Number(row.amount_minor || 0), 0);
+    const blockers: string[] = [];
+    if (gate('payout_execution_enabled') !== 1) blockers.push('Supplier payout execution is off.');
+    if (gate('stripe_connect_transfers_enabled') !== 1) blockers.push('Stripe Connect transfers are off.');
+    if (gate('live_payout_pilot_execution_enabled') !== 1) blockers.push('The live payout pilot gate is off.');
+    if (LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED !== true) {
+      blockers.push('Live transfer execution is hard-blocked in software.');
+    }
+    if (gate('payout_auto_prepare_enabled') !== 1) blockers.push('Automatic monthly preparation is off.');
+    if (gate('payout_pilot_prepare_enabled') !== 1) blockers.push('Off-cycle pilot preparation is off.');
+    if (eurAvailable < 100) blockers.push('Stripe available balance is below the €1.00 minimum payout.');
+    if (Number((pilot as { transferable_minor?: number } | null)?.transferable_minor ?? 0) < 100) {
+      blockers.push('Pilot transferable balance is below the €1.00 minimum payout.');
+    }
+    if (!royal) blockers.push('Royal Nordic supplier profile was not found.');
+    if (royal && royal.verification_status !== 'verified') blockers.push('Royal Nordic is not verified.');
+    if (royal && royal.stripe_transfers_status !== 'active') blockers.push('Royal Nordic transfers are not active.');
+    if (royal && royal.connect_payouts_enabled !== true) blockers.push('Royal Nordic bank payouts are not enabled.');
+    if (payable.data && (payable.data as { ok?: boolean }).ok !== true) {
+      blockers.push('Royal Nordic payable Connect identity is not ready.');
+    }
+    const webhookMissing = [
+      ...((webhook.connect_missing as string[] | undefined) ?? []),
+      ...((webhook.platform_missing as string[] | undefined) ?? []),
+      ...((webhook.v2_missing as string[] | undefined) ?? []),
+    ];
+    if (webhookMissing.length > 0) blockers.push(`Webhook coverage is incomplete: ${webhookMissing.join(', ')}.`);
+    if ((failedHooks ?? []).length > 0) blockers.push('One or more Stripe webhook events failed processing.');
+    if ((stuckHooks ?? []).length > 0) blockers.push('One or more Stripe webhook events are stuck in processing.');
+    if (eligibleMinor > 0 && eligibleMinor < 100) blockers.push('Eligible supplier earnings are below the €1.00 minimum payout.');
+    return json({
+      ok: true,
+      wrote: false,
+      environment: stripeMoney.mode,
+      stripe_available_minor: eurAvailable,
+      stripe_pending_minor: eurPending,
+      default_reserves: defaults ?? null,
+      live_pilot_reserves: pilot ?? null,
+      minimum_payout_minor: 100,
+      eligible_earnings_minor: eligibleMinor,
+      hold_hours: gate('payout_hold_hours') || 48,
+      gates: {
+        payout_execution_enabled: gate('payout_execution_enabled') === 1,
+        stripe_connect_transfers_enabled: gate('stripe_connect_transfers_enabled') === 1,
+        payout_auto_prepare_enabled: gate('payout_auto_prepare_enabled') === 1,
+        payout_pilot_prepare_enabled: gate('payout_pilot_prepare_enabled') === 1,
+        live_payout_pilot_execution_enabled: gate('live_payout_pilot_execution_enabled') === 1,
+        live_hard_block: LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED !== true,
+      },
+      royal_nordic: royal
+        ? {
+            display_name: royal.display_name,
+            company_legal_name: royal.company_legal_name,
+            verification_status: royal.verification_status,
+            stripe_transfers_status: royal.stripe_transfers_status,
+            connect_onboarding_status: royal.connect_onboarding_status,
+            connect_payouts_enabled: royal.connect_payouts_enabled,
+            connect_account_livemode: royal.connect_account_livemode,
+            payable_ok: (payable.data as { ok?: boolean } | null)?.ok === true,
+          }
+        : null,
+      webhook: {
+        ok: webhookRes.ok && webhookMissing.length === 0,
+        connect_missing: webhook.connect_missing ?? [],
+        platform_missing: webhook.platform_missing ?? [],
+        v2_missing: webhook.v2_missing ?? [],
+        failed_events: (failedHooks ?? []).map((row) => ({
+          event_type: row.event_type,
+          error_message: String(row.error_message ?? '')
+            .replace(/\b(?:cs|pi|ch|evt|tr|po|acct)_(?:test_|live_)?[A-Za-z0-9]+/g, '[id]')
+            .slice(0, 240),
+          received_at: row.received_at,
+        })),
+        stuck_events: (stuckHooks ?? []).map((row) => ({
+          event_type: row.event_type,
+          received_at: row.received_at,
+        })),
+      },
+      blockers,
+    });
   }
 
   if (body.action === 'platform_liquidity_status') {
@@ -2384,22 +2527,15 @@ serve(async (req) => {
         400
       );
     }
-    if (!dryRun) {
-      return json(
-        {
-          error:
-            'pilot_prepare_execution_blocked_in_p83 — production READY periods are not created in this mission',
-          dry_run_required: true,
-        },
-        403
-      );
+    if (!dryRun && staffRole !== 'owner') {
+      return json({ error: 'Owner authorization required' }, 403);
     }
     const { data, error } = await admin.rpc('prepare_supplier_payout_pilot', {
       p_pilot_label: label,
       p_confirm_booking_ref: confirmRef,
       p_confirm_amount_minor: confirmAmount,
       p_actor_id: adminUserId,
-      p_dry_run: true,
+      p_dry_run: dryRun,
     });
     if (error) return json({ error: error.message }, 500);
     const result = data as { ok?: boolean; error?: string } | null;

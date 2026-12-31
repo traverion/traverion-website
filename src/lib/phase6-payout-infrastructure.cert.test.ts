@@ -18,6 +18,7 @@ const mig357 = readFileSync(resolve(root, 'supabase/migrations/357_phase6_recove
 const mig358 = readFileSync(resolve(root, 'supabase/migrations/358_phase6_tour_completion_eligibility.sql'), 'utf8');
 const mig359 = readFileSync(resolve(root, 'supabase/migrations/359_phase6e_payout_certification.sql'), 'utf8');
 const mig360 = readFileSync(resolve(root, 'supabase/migrations/360_phase6f_reserve_configuration.sql'), 'utf8');
+const mig361 = readFileSync(resolve(root, 'supabase/migrations/361_phase6g_webhook_pilot_readiness.sql'), 'utf8');
 const commercialPanel = readFileSync(resolve(root, 'src/components/admin/AdminCommercialPanel.tsx'), 'utf8');
 const adminFn = readFileSync(resolve(root, 'supabase/functions/admin-supplier-verification/index.ts'), 'utf8');
 const connectSync = readFileSync(resolve(root, 'supabase/functions/sync-connect-accounts/index.ts'), 'utf8');
@@ -157,6 +158,27 @@ describe('Phase 6 payout infrastructure', () => {
     expect(adminFn).toContain("body.action === 'platform_reserve_config_set'");
     expect(adminFn).toContain("body.action === 'platform_liquidity_status'");
     expect(onboarding).toContain("action === 'inspect_webhook_coverage'");
+    expect(liveExecutor).toContain('export const LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED = false');
+  });
+
+  it('covers destination-correct webhooks and restricted off-cycle pilot prepare', () => {
+    expect(mig361).toContain('below_minimum_payout');
+    expect(mig361).toContain('pilot_supplier_not_authorized');
+    expect(mig361).toContain('supplier_payable_connect_account');
+    expect(onboarding).toContain("action === 'update_webhook_coverage'");
+    expect(onboarding).toContain('CONNECT_WEBHOOK_EVENTS');
+    expect(readFileSync(resolve(root, 'supabase/functions/_shared/stripe-webhook-coverage.ts'), 'utf8')).toContain('capability.updated');
+    expect(readFileSync(resolve(root, 'supabase/functions/_shared/stripe-webhook-coverage.ts'), 'utf8')).toContain('payout.canceled');
+    expect(adminFn).toContain("body.action === 'payout_readiness_status'");
+    expect(commercialPanel).toContain('Payout readiness');
+    expect(commercialPanel).toContain('Webhook health');
+    expect(commercialPanel).toContain('Minimum payout requirement');
+    expect(commercialPanel).toContain('Available Stripe balance');
+    expect(commercialPanel).toContain('Transferable balance');
+    expect(commercialPanel).toContain('Outstanding obligations');
+    expect(webhook).toContain('dispute_unmatched_unknown_charge');
+    expect(webhook).toContain("event.type === 'capability.updated'");
+    expect(webhook).toContain("event.type === 'payout.canceled'");
     expect(liveExecutor).toContain('export const LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED = false');
   });
 

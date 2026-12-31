@@ -63,6 +63,7 @@ const ACTION_PERMISSION: Record<string, AdminPermission | 'owner'> = {
   live_payout_pilot_disable: 'owner',
   inspect_connect_readiness: 'payouts',
   inspect_connect_webhook_coverage: 'payouts',
+  payout_readiness_status: 'payouts',
   platform_liquidity_status: 'payouts',
   platform_reserve_config_set: 'owner',
   approve_payout: 'payouts',
