@@ -29,6 +29,7 @@ export function ListingCreationWorkspace({
   overlay,
   focused,
   wide = false,
+  onboardingColumn = false,
   children,
 }: {
   title: string;
@@ -56,6 +57,8 @@ export function ListingCreationWorkspace({
   focused?: boolean;
   /** Preview & Publish uses a wider traveler layout. */
   wide?: boolean;
+  /** Supplier onboarding uses a wider workspace for the step rail and form. */
+  onboardingColumn?: boolean;
   children: ReactNode;
 }) {
   const headerProps = {
@@ -102,7 +105,7 @@ export function ListingCreationWorkspace({
             wide ? 'listing-creation-content--preview pb-10' : ''
           }`}
         >
-          <ListingCreationColumn wide={wide}>{children}</ListingCreationColumn>
+          <ListingCreationColumn wide={wide} onboarding={onboardingColumn}>{children}</ListingCreationColumn>
         </div>
         <div className="listing-creation-footer relative z-10 shrink-0 border-t border-[#E5E7EB] px-4 py-2.5 pb-[max(0.75rem,env(safe-area-inset-bottom))] sm:px-6 sm:py-3 lg:px-8">
           {footer}

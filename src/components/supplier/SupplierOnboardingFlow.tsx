@@ -2211,6 +2211,7 @@ export default function SupplierOnboardingFlow({
     >
       <ListingCreationWorkspace
         focused
+        onboardingColumn
         title="Get ready to host"
         titleId="supplier-onboarding-title"
         persistLabel={null}
@@ -2303,6 +2304,8 @@ export default function SupplierOnboardingFlow({
         <div className="supplier-onboarding-shell">
           <OnboardingStepper
             phase={meta.phase}
+            screen={screen}
+            screens={route}
             locked={controlsLocked}
             canSelect={(phase) => canRevisitOnboardingPhase(phase, meta.phase, route)}
             onSelect={(phase) => void openPhase(phase)}
@@ -2324,6 +2327,7 @@ export default function SupplierOnboardingFlow({
                 label="Business ID"
                 help={BUSINESS_REGISTRATION_HELP}
                 error={fieldErrors['company-reg']}
+                className="supplier-onboarding-grid__wide"
               >
                 <input className="tv-input" value={companyReg} placeholder={businessRegistrationPlaceholder(companyCountry || profile?.address_country)} aria-invalid={Boolean(fieldErrors['company-reg']) || undefined} onChange={(event) => { companyEdited.current = true; clearFieldError('company-reg'); setError(null); setCompanyReg(event.target.value); }} inputMode="text" />
               </OnboardingField>
