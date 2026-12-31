@@ -808,7 +808,7 @@ serve(async (req) => {
     }
 
     async function claimConnectCreate(targetSupplierId: string): Promise<{
-      action: 'create' | 'reuse' | 'in_progress' | 'refuse';
+      action: 'create' | 'reuse' | 'reauthorize' | 'in_progress' | 'refuse';
       account_id?: string;
       reason?: string;
     }> {
@@ -819,10 +819,30 @@ serve(async (req) => {
         return { action: 'refuse' };
       }
       const row = data as { action?: string; account_id?: string; reason?: string };
-      if (row.action === 'create' || row.action === 'reuse' || row.action === 'in_progress') {
+      if (
+        row.action === 'create' ||
+        row.action === 'reuse' ||
+        row.action === 'reauthorize' ||
+        row.action === 'in_progress'
+      ) {
         return { action: row.action, account_id: row.account_id, reason: row.reason };
       }
       return { action: 'refuse', reason: row.reason };
+    }
+
+    async function reauthorizeRetainedAccount(targetSupplierId: string): Promise<string> {
+      const { data, error } = await admin.rpc('reauthorize_retained_connect_account', {
+        p_supplier_id: targetSupplierId,
+      });
+      if (error) throw new Error(error.message);
+      const row = data as { ok?: boolean; reason?: string; account_id?: string } | null;
+      if (!row?.ok || !row.account_id) {
+        if (row?.reason === 'application_not_submitted') {
+          throw new Error('Submit the supplier application before reauthorizing the existing payout account.');
+        }
+        throw new Error('The existing legal-entity payout account could not be reauthorized. A second live account was not created.');
+      }
+      return row.account_id;
     }
 
     async function releaseConnectCreateClaim(targetSupplierId: string) {
@@ -1204,6 +1224,19 @@ serve(async (req) => {
       const { data: userRow } = await admin.auth.admin.getUserById(targetSupplierId);
       const email = userRow?.user?.email ?? undefined;
       const isIndividual = targetProfile.business_type === 'individual';
+
+      const retained = await admin.rpc('retained_connect_account_for_reapplication', {
+        p_supplier_id: targetSupplierId,
+      });
+      const retainedRow = retained.data as { found?: boolean; reason?: string } | null;
+      if (retainedRow?.found || retainedRow?.reason === 'ambiguous_retained_account') {
+        return json({
+          success: false,
+          error: 'This legal entity already has a retained live payout account. Reauthorize that account instead of creating a second one.',
+          created: false,
+          environment: 'live',
+        }, 409);
+      }
 
       const createGate = await assertLiveCustomCreateAllowed(targetSupplierId);
       if (!createGate.allowed) {
@@ -1623,19 +1656,12 @@ serve(async (req) => {
         );
       }
 
-      if (platformMode === 'live') {
-        const createGate = await assertLiveCustomCreateAllowed(
-          supplierId!,
-          options?.businessApproved === true
-        );
-        if (!createGate.allowed) {
-          throw new Error(createGate.reason);
-        }
-      }
-
       const claim = await claimConnectCreate(supplierId!);
       if (claim.action === 'refuse' && (claim.reason === 'archived' || claim.reason === 'account_closed')) {
         throw new Error('This payout account is closed and remains on the supplier record.');
+      }
+      if (claim.action === 'refuse' && claim.reason === 'ambiguous_retained_account') {
+        throw new Error('More than one archived payout account matches this legal entity. Traverion support must reauthorize the correct account.');
       }
       if (claim.action === 'reuse' && claim.account_id) {
         profile.stripe_connected_account_id = claim.account_id;
@@ -1644,6 +1670,25 @@ serve(async (req) => {
           accountId: claim.account_id,
           accountType: reused.mirror.connect_account_type || (reused.account.type as string) || 'custom',
         };
+      }
+      if (claim.action === 'reauthorize') {
+        const retainedId = await reauthorizeRetainedAccount(supplierId!);
+        profile.stripe_connected_account_id = retainedId;
+        const reused = await syncAccount(retainedId);
+        return {
+          accountId: retainedId,
+          accountType: reused.mirror.connect_account_type || (reused.account.type as string) || 'custom',
+        };
+      }
+
+      if (platformMode === 'live') {
+        const createGate = await assertLiveCustomCreateAllowed(
+          supplierId!,
+          options?.businessApproved === true
+        );
+        if (!createGate.allowed) {
+          throw new Error(createGate.reason);
+        }
       }
       if (claim.action === 'in_progress') {
         throw new Error('Payout account creation is already in progress. Wait a moment and continue.');

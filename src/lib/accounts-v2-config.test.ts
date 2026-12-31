@@ -319,9 +319,12 @@ describe('Accounts v2 TEST recipient configuration', () => {
     const supplierPostAt = supplierPath.indexOf('createAccountsV2Supplier');
     expect(expressAt).toBeGreaterThan(-1);
     expect(supplierGateAt).toBeGreaterThan(expressAt);
-    expect(claimAt).toBeGreaterThan(supplierGateAt);
+    expect(claimAt).toBeGreaterThan(expressAt);
     expect(supplierPostAt).toBeGreaterThan(claimAt);
     expect(supplierPath).toContain("claim.action === 'reuse'");
+    expect(supplierPath).toContain("claim.action === 'reauthorize'");
+    expect(supplierPath).toContain('reauthorizeRetainedAccount');
+    expect(supplierPath.indexOf("claim.action === 'reauthorize'")).toBeLessThan(supplierGateAt);
     expect(supplierPath).toContain("claim.action === 'in_progress'");
     expect(supplierPath).toContain('refusing to create a second LIVE account');
     expect(supplierPath).toContain('releaseConnectCreateClaim');
