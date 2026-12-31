@@ -1009,7 +1009,7 @@ export default function TourDetails({ tourId, onBack, backLabel = 'Tours', onChe
             // Phase 1731: draft/unpublished — hydrate review-only PDP via party ops.
             if (await tryReviewOnlyLoad()) return;
             setTour(null);
-            if (found) setTourLoadError(USER_ERROR.tourMissing);
+            setTourLoadError(USER_ERROR.tourMissing);
             return;
           }
           // Phase 1266: season-ended tours are not a live browse/book PDP.
