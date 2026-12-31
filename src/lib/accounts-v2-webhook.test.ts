@@ -204,6 +204,7 @@ describe('Accounts v2 webhook lifecycle', () => {
 
   it('keeps Express account.updated and verifies v2 events before mirroring', () => {
     expect(webhook).toContain("event.type === 'account.updated'");
+    expect(webhook).toContain("event.type === 'capability.updated'");
     expect(webhook).toContain('constructEventAsync');
     expect(webhook).toContain("snapshotAccount?.type === 'express'");
     expect(webhook).toContain('isAccountsV2LifecycleEvent');

@@ -68,6 +68,11 @@ type Overview = {
   overdueUnavailable?: boolean;
   recoveriesUnavailable?: boolean;
   reversalsUnavailable?: boolean;
+  livePilot?: {
+    execution_enabled?: boolean;
+    live_hard_block?: boolean;
+    authorizations?: Array<{ id: string; status: string; max_amount_minor: number; currency: string; expires_at: string }>;
+  } | null;
 };
 
 type PeriodDetail = {
@@ -113,7 +118,12 @@ export default function AdminPayoutWorkspace({ owner }: { owner: boolean }) {
     setError(null);
     try {
       const payload = await invokeAdminEdgeFunction<Overview>({ action: 'payout_ops_overview' });
-      setData(payload);
+      try {
+        const pilot = await invokeAdminEdgeFunction<Overview['livePilot']>({ action: 'live_payout_pilot_status' });
+        setData({ ...payload, livePilot: pilot });
+      } catch {
+        setData(payload);
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : 'Could not load payout operations');
       setData(null);
@@ -190,6 +200,23 @@ export default function AdminPayoutWorkspace({ owner }: { owner: boolean }) {
         <p className="mt-1 text-[12px] text-[#71717a]">
           Prepared is not approved. Approved is not transferred. Transferred is not paid to bank.
         </p>
+        <p className="mt-1 text-[12px] text-[#71717a]">
+          Live payout pilot: {data?.livePilot?.execution_enabled ? 'execution gate on' : 'disabled'}.
+          {' '}Hard block remains in place. One supplier, one account, one approved period, one amount.
+        </p>
+        {owner ? (
+          <button
+            type="button"
+            className="tv-btn-secondary mt-2 h-8 px-3 text-[13px]"
+            onClick={() => {
+              void invokeAdminEdgeFunction({ action: 'live_payout_pilot_disable', livePilotNote: 'Owner emergency disable' })
+                .then(() => load())
+                .catch((e) => setMessage(e instanceof Error ? e.message : 'Could not disable live pilot'));
+            }}
+          >
+            Emergency disable live pilot
+          </button>
+        ) : null}
         {error ? <NoticeCallout title="Payout operations unavailable" tone="danger">{error}</NoticeCallout> : null}
         {message ? <p className="mt-2 text-[13px] text-[#073b83]">{message}</p> : null}
         <div className="mt-3 flex flex-wrap gap-2">

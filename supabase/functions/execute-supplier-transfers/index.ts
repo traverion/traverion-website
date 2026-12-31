@@ -115,6 +115,157 @@ async function reconcilePendingBankPayouts(
   return { considered: rows?.length ?? 0, marked_paid: markedPaid, failed };
 }
 
+async function retryFailedBankPayouts(
+  admin: ReturnType<typeof createClient>,
+  stripe: Stripe,
+  limit: number
+): Promise<{ considered: number; retried: number; paid: number; failed: number }> {
+  const { data: periods } = await admin
+    .from('supplier_payout_periods')
+    .select('id, supplier_id, currency, amount_minor, status, connect_lifecycle')
+    .eq('status', 'processing')
+    .in('connect_lifecycle', ['transfer_completed', 'bank_payout_failed', 'bank_payout_pending'])
+    .limit(limit);
+  let retried = 0;
+  let paid = 0;
+  let failed = 0;
+  for (const period of periods ?? []) {
+    const { data: paidAttempt } = await admin
+      .from('supplier_bank_payout_attempts')
+      .select('id')
+      .eq('payout_period_id', period.id)
+      .eq('status', 'paid')
+      .maybeSingle();
+    if (paidAttempt?.id) continue;
+    const { data: openAttempt } = await admin
+      .from('supplier_bank_payout_attempts')
+      .select('id, status')
+      .eq('payout_period_id', period.id)
+      .in('status', ['pending', 'in_transit', 'unknown'])
+      .maybeSingle();
+    if (openAttempt?.id) continue;
+    const { data: transfer } = await admin
+      .from('supplier_transfer_attempts')
+      .select('id, stripe_destination_account_id, stripe_transfer_id, status')
+      .eq('payout_period_id', period.id)
+      .eq('status', 'transfer_completed')
+      .order('created_at', { ascending: false })
+      .limit(1)
+      .maybeSingle();
+    const destination = String(transfer?.stripe_destination_account_id ?? '').trim();
+    if (!transfer?.id || !destination || !transfer.stripe_transfer_id) continue;
+    const { count } = await admin
+      .from('supplier_bank_payout_attempts')
+      .select('id', { count: 'exact', head: true })
+      .eq('payout_period_id', period.id);
+    const attemptNumber = Math.max(Number(count ?? 0) + 1, 1);
+    const amount = Number(period.amount_minor) || 0;
+    if (amount <= 0) continue;
+    retried += 1;
+    const { data: bankRow, error: bankInsErr } = await admin
+      .from('supplier_bank_payout_attempts')
+      .insert({
+        transfer_attempt_id: transfer.id,
+        payout_period_id: period.id,
+        supplier_id: period.supplier_id,
+        currency: String(period.currency || 'EUR').toUpperCase(),
+        amount_minor: amount,
+        status: 'pending',
+        idempotency_key: `payout:${period.id}:${attemptNumber}`,
+      })
+      .select('id')
+      .single();
+    if (bankInsErr || !bankRow?.id) {
+      failed += 1;
+      continue;
+    }
+    try {
+      const payout = await stripe.payouts.create(
+        {
+          amount,
+          currency: String(period.currency || 'eur').toLowerCase(),
+          metadata: {
+            traverion_bank_payout_attempt_id: bankRow.id,
+            traverion_payout_period_id: period.id,
+            traverion_environment: 'retry',
+          },
+        },
+        {
+          stripeAccount: destination,
+          idempotencyKey: `payout:${period.id}:${attemptNumber}`,
+        }
+      );
+      let confirmed = payout;
+      if (payout.status !== 'paid') {
+        for (let i = 0; i < 6; i += 1) {
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          confirmed = await stripe.payouts.retrieve(payout.id, { stripeAccount: destination });
+          if (confirmed.status === 'paid' || confirmed.status === 'failed' || confirmed.status === 'canceled') break;
+        }
+      }
+      const bankStatus =
+        confirmed.status === 'paid'
+          ? 'paid'
+          : confirmed.status === 'in_transit'
+            ? 'in_transit'
+            : confirmed.status === 'failed'
+              ? 'failed'
+              : confirmed.status === 'canceled'
+                ? 'canceled'
+                : 'pending';
+      await admin
+        .from('supplier_bank_payout_attempts')
+        .update({
+          stripe_payout_id: confirmed.id,
+          status: bankStatus,
+          arrival_date: confirmed.arrival_date
+            ? new Date(confirmed.arrival_date * 1000).toISOString().slice(0, 10)
+            : null,
+          failure_code: confirmed.failure_code ?? null,
+          failure_message: confirmed.failure_message ?? null,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', bankRow.id);
+      if (bankStatus === 'paid') {
+        await admin.rpc('mark_payout_period_bank_paid', {
+          p_period_id: period.id,
+          p_payment_reference: confirmed.id,
+          p_paid_at: new Date().toISOString(),
+        });
+        paid += 1;
+      } else if (bankStatus === 'failed' || bankStatus === 'canceled') {
+        failed += 1;
+        await admin
+          .from('supplier_payout_periods')
+          .update({ connect_lifecycle: 'bank_payout_failed', latest_bank_payout_attempt_id: bankRow.id })
+          .eq('id', period.id)
+          .neq('status', 'paid');
+      } else {
+        await admin
+          .from('supplier_payout_periods')
+          .update({ connect_lifecycle: 'bank_payout_pending', latest_bank_payout_attempt_id: bankRow.id })
+          .eq('id', period.id);
+      }
+    } catch (bankErr) {
+      failed += 1;
+      await admin
+        .from('supplier_bank_payout_attempts')
+        .update({
+          status: 'failed',
+          failure_message: bankErr instanceof Error ? bankErr.message : 'bank_payout_failed',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', bankRow.id);
+      await admin
+        .from('supplier_payout_periods')
+        .update({ connect_lifecycle: 'bank_payout_failed', latest_bank_payout_attempt_id: bankRow.id })
+        .eq('id', period.id)
+        .neq('status', 'paid');
+    }
+  }
+  return { considered: periods?.length ?? 0, retried, paid, failed };
+}
+
 serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', {
@@ -145,8 +296,9 @@ serve(async (req) => {
   const stripe = new Stripe(stripeSecret);
   // Retrieve existing TEST bank payouts even while execution is disabled.
   // This never creates a transfer or payout.
-  const bankReconciliation =
-    stripeMoney.mode === 'test' ? await reconcilePendingBankPayouts(admin, stripe) : { considered: 0, marked_paid: 0, failed: 0 };
+  // Retrieve existing bank payouts even while execution is disabled.
+  // This never creates a transfer or payout.
+  const bankReconciliation = await reconcilePendingBankPayouts(admin, stripe);
   // Live supplier payouts stay closed until the code approval constant is changed.
   if (stripeMoney.mode !== 'test' && !LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED) {
     return json({
@@ -199,6 +351,9 @@ serve(async (req) => {
   const limit = Math.min(Math.max(Number(body.limit) || 25, 1), 100);
   const createBankPayouts = body.create_bank_payouts === true;
   const dryRun = body.dry_run === true;
+  const bankRetry = !dryRun && createBankPayouts
+    ? await retryFailedBankPayouts(admin, stripe, limit)
+    : { considered: 0, retried: 0, paid: 0, failed: 0 };
 
   // Snapshot platform balance → liquidity helper (never use raw available alone).
   const balance = await stripe.balance.retrieve();
@@ -377,6 +532,42 @@ serve(async (req) => {
           code: 'connected_account_not_payable',
         });
       }
+      try {
+        const include = 'include=configuration.recipient&include=requirements';
+        const v2Res = await fetch(`https://api.stripe.com/v2/core/accounts/${destination}?${include}`, {
+          headers: {
+            Authorization: `Bearer ${stripeSecret}`,
+            'Stripe-Version': '2026-10-28.preview',
+          },
+        });
+        if (v2Res.ok) {
+          const v2 = await v2Res.json() as {
+            configuration?: { recipient?: { capabilities?: { stripe_balance?: { stripe_transfers?: { status?: string } } } } };
+          };
+          const transfers = v2.configuration?.recipient?.capabilities?.stripe_balance?.stripe_transfers?.status ?? 'missing';
+          if (transfers !== 'active') {
+            throw Object.assign(new Error('Connected account transfers are not active'), {
+              code: 'stripe_transfers_inactive',
+            });
+          }
+        }
+      } catch (v2Err) {
+        if (v2Err && typeof v2Err === 'object' && 'code' in v2Err) throw v2Err;
+      }
+      if (stripeMoney.mode === 'live') {
+        const { data: pilot } = await admin.rpc('live_payout_pilot_allows_transfer', {
+          p_payout_period_id: row.payout_period_id,
+          p_supplier_id: row.supplier_id,
+          p_connected_account_id: destination,
+          p_amount_minor: amount,
+          p_currency: row.currency,
+        });
+        if (!(pilot as { ok?: boolean } | null)?.ok) {
+          throw Object.assign(new Error((pilot as { error?: string } | null)?.error || 'live_pilot_not_authorized'), {
+            code: (pilot as { error?: string } | null)?.error || 'live_pilot_not_authorized',
+          });
+        }
+      }
     } catch (accountErr) {
       failed += 1;
       const msg = accountErr instanceof Error ? accountErr.message : 'connected_account_not_payable';
@@ -444,6 +635,22 @@ serve(async (req) => {
           .eq('id', row.payout_period_id);
         remainingLiquidity -= amount;
         succeeded += 1;
+        if (stripeMoney.mode === 'live') {
+          const { data: pilot } = await admin.rpc('live_payout_pilot_allows_transfer', {
+            p_payout_period_id: row.payout_period_id,
+            p_supplier_id: row.supplier_id,
+            p_connected_account_id: destination,
+            p_amount_minor: amount,
+            p_currency: row.currency,
+          });
+          const authorizationId = (pilot as { authorization_id?: string } | null)?.authorization_id;
+          if (authorizationId) {
+            await admin.rpc('consume_live_payout_pilot', {
+              p_authorization_id: authorizationId,
+              p_payout_period_id: row.payout_period_id,
+            });
+          }
+        }
         results.push({
           payout_period_id: row.payout_period_id,
           status: 'transfer_completed',
@@ -492,6 +699,22 @@ serve(async (req) => {
 
       remainingLiquidity -= amount;
       succeeded += 1;
+      if (stripeMoney.mode === 'live') {
+        const { data: pilot } = await admin.rpc('live_payout_pilot_allows_transfer', {
+          p_payout_period_id: row.payout_period_id,
+          p_supplier_id: row.supplier_id,
+          p_connected_account_id: destination,
+          p_amount_minor: amount,
+          p_currency: row.currency,
+        });
+        const authorizationId = (pilot as { authorization_id?: string } | null)?.authorization_id;
+        if (authorizationId) {
+          await admin.rpc('consume_live_payout_pilot', {
+            p_authorization_id: authorizationId,
+            p_payout_period_id: row.payout_period_id,
+          });
+        }
+      }
 
       let bankPayoutId: string | null = null;
       if (createBankPayouts) {
@@ -667,6 +890,7 @@ serve(async (req) => {
     transferable_minor: transferable,
     results,
     summary: { attempted, succeeded, failed },
+    bank_payout_retry: bankRetry,
   };
   await recordFinancialJobRun(admin, {
     jobName: 'execute-supplier-transfers',

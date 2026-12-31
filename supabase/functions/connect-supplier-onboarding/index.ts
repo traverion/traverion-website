@@ -96,7 +96,9 @@ type Body = {
     /** Service role: create the recipient from a saved application without inventing agreement acceptance. */
     | 'provision_saved_application'
     /** Save the application and agreement, then leave Stripe to the background worker. */
-    | 'queue_onboarding';
+    | 'queue_onboarding'
+    /** Service-role read-only retrieve of Connect readiness. Does not write. */
+    | 'inspect_readiness';
   supplier_id?: string;
   /** Non-sensitive payout wizard draft — stripped server-side before write. */
   wizard_draft?: Record<string, unknown>;
@@ -830,6 +832,96 @@ serve(async (req) => {
           (bootstrapSecret.length > 0 && bearer === bootstrapSecret))
     );
 
+    // Read-only Connect retrieve. Never writes the mirror or changes Stripe.
+    if (action === 'inspect_readiness') {
+      if (!serviceRoleAuthorized) {
+        return json({ success: false, error: 'Unauthorized' }, 401);
+      }
+      const targetSupplierId = (body.supplier_id ?? '').trim();
+      if (!targetSupplierId) return json({ success: false, error: 'supplier_id required' }, 400);
+      const { data: inspectProfile, error: inspectErr } = await admin
+        .from('supplier_profiles')
+        .select('id, display_name, company_legal_name, verification_status, stripe_connected_account_id, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_livemode, connect_account_type, connect_last_synced_at, connect_requirements_currently_due, connect_requirements_past_due, payout_iban_last4, archived_at, suspended_at')
+        .eq('id', targetSupplierId)
+        .maybeSingle();
+      if (inspectErr) return json({ success: false, error: inspectErr.message }, 500);
+      if (!inspectProfile) return json({ success: false, error: 'Supplier profile not found' }, 404);
+      const accountId = String(inspectProfile.stripe_connected_account_id ?? '').trim();
+      if (!accountId) {
+        return json({
+          success: true,
+          action: 'inspect_readiness',
+          wrote: false,
+          payable: false,
+          reasons: ['connect_account_missing'],
+        });
+      }
+      const account = await stripe.accounts.retrieve(accountId);
+      const v2 = await stripeV2('GET', v2RetrievePath(accountId)).catch(() => null);
+      const external = await stripe.accounts.listExternalAccounts(accountId, { object: 'bank_account', limit: 3 }).catch(() => null);
+      const balance = await stripe.balance.retrieve();
+      const eurAvailable = balance.available.find((row) => row.currency === 'eur')?.amount ?? 0;
+      const eurPending = balance.pending.find((row) => row.currency === 'eur')?.amount ?? 0;
+      const transfers = v2
+        ? v2StripeTransfersStatus(v2)
+        : (typeof account.capabilities?.transfers === 'string' ? account.capabilities.transfers : null);
+      const bankCount = external?.data?.length ?? 0;
+      return json({
+        success: true,
+        action: 'inspect_readiness',
+        wrote: false,
+        environment: platformMode,
+        supplier: {
+          display_name: inspectProfile.display_name,
+          company_legal_name: inspectProfile.company_legal_name,
+          verification_status: inspectProfile.verification_status,
+          archived: Boolean(inspectProfile.archived_at),
+          suspended: Boolean(inspectProfile.suspended_at),
+        },
+        account: {
+          id_prefix: accountId.slice(0, 8),
+          type: account.type ?? inspectProfile.connect_account_type,
+          livemode: account.livemode === true,
+          details_submitted: account.details_submitted === true,
+          payouts_enabled: account.payouts_enabled === true,
+          charges_enabled: account.charges_enabled === true,
+          country: account.country ?? null,
+          default_currency: account.default_currency ?? null,
+          disabled_reason: account.requirements?.disabled_reason ?? null,
+          currently_due_count: account.requirements?.currently_due?.length ?? 0,
+          past_due_count: account.requirements?.past_due?.length ?? 0,
+          pending_verification_count: account.requirements?.pending_verification?.length ?? 0,
+          v1_transfers: account.capabilities?.transfers ?? null,
+          stripe_transfers_status: transfers,
+          bank_account_count: bankCount,
+          bank_account_configured: bankCount > 0,
+          debit_negative_balances: account.settings?.payouts?.debit_negative_balances === true,
+        },
+        v2: v2
+          ? {
+              dashboard: v2.dashboard ?? null,
+              losses_collector: v2.defaults?.responsibilities?.losses_collector ?? null,
+              fees_collector: v2.defaults?.responsibilities?.fees_collector ?? null,
+              requirements_collector: v2.defaults?.responsibilities?.requirements_collector ?? null,
+              stripe_transfers_status: v2StripeTransfersStatus(v2),
+              payouts_status: v2.configuration?.recipient?.capabilities?.stripe_balance?.payouts?.status ?? null,
+              requirement_entry_count: Array.isArray(v2.requirements?.entries) ? v2.requirements.entries.length : 0,
+            }
+          : null,
+        platform_balance: {
+          eur_available_minor: eurAvailable,
+          eur_pending_minor: eurPending,
+        },
+        stored_mirror: {
+          stripe_transfers_status: inspectProfile.stripe_transfers_status,
+          connect_onboarding_status: inspectProfile.connect_onboarding_status,
+          connect_payouts_enabled: inspectProfile.connect_payouts_enabled,
+          connect_last_synced_at: inspectProfile.connect_last_synced_at,
+          has_iban_last4: Boolean(inspectProfile.payout_iban_last4),
+        },
+      });
+    }
+
     // --- Service-role / bootstrap LIVE Connect ensure (P8.1) ---
     if (action === 'admin_ensure_live_connect') {
       if (!serviceRoleAuthorized) {
@@ -1172,8 +1264,14 @@ serve(async (req) => {
             ? Boolean((account as { livemode?: boolean }).livemode)
             : platformMode === 'live',
       };
-      if (v2 && Array.isArray(v2.requirements?.entries)) {
+      // Accounts v2 is authoritative for recipient transfers. Persist the
+      // Stripe-reported status even when the requirements list is absent.
+      if (v2) {
+        latestStripeTransfersStatus = v2StripeTransfersStatus(v2);
         mirror = applyAuthoritativeV2Status(mirror, v2);
+      } else if (typeof account.capabilities?.transfers === 'string') {
+        latestStripeTransfersStatus = account.capabilities.transfers;
+        mirror = { ...mirror, stripe_transfers_status: account.capabilities.transfers };
       }
       await persistMirror(mirror);
       return { account, mirror };

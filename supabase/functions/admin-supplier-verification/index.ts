@@ -212,6 +212,10 @@ type Body = {
     | 'prepare_due_payouts'
     | 'pilot_payout_preview'
     | 'pilot_payout_prepare'
+    | 'live_payout_pilot_status'
+    | 'live_payout_pilot_authorize'
+    | 'live_payout_pilot_disable'
+    | 'inspect_connect_readiness'
     | 'prepare_runs_list'
     | 'transfer_reversals_list'
     | 'mark_payout_period_paid'
@@ -242,6 +246,8 @@ type Body = {
   stripeVerificationAcknowledged?: boolean;
   confirmLivePilot?: boolean;
   livePilotNote?: string;
+  livePilotExpiresAt?: string;
+  connectedAccountId?: string;
   feedback?: string | null;
   archiveReason?: string | null;
   notificationTitle?: string;
@@ -2191,6 +2197,82 @@ serve(async (req) => {
     if (error) return json({ error: error.message }, 500);
     if (!data) return json({ error: 'exception_not_found' }, 404);
     return json({ ok: true, item: data });
+  }
+
+  if (body.action === 'live_payout_pilot_status') {
+    const [{ data: rows }, { data: gate }, { data: audit }] = await Promise.all([
+      admin.from('live_payout_pilot_authorizations').select('id, supplier_id, stripe_connected_account_id, payout_period_id, currency, max_amount_minor, status, expires_at, consumed_at, disabled_at, note, created_at').order('created_at', { ascending: false }).limit(20),
+      admin.from('commercial_runtime_config').select('key, value_int').eq('key', 'live_payout_pilot_execution_enabled').maybeSingle(),
+      admin.from('live_payout_pilot_audit').select('id, authorization_id, action, created_at, detail').order('created_at', { ascending: false }).limit(20),
+    ]);
+    return json({
+      ok: true,
+      execution_enabled: Number(gate?.value_int ?? 0) === 1,
+      live_hard_block: true,
+      authorizations: (rows ?? []).map((row) => ({
+        ...row,
+        stripe_connected_account_id: row.stripe_connected_account_id
+          ? `${String(row.stripe_connected_account_id).slice(0, 8)}…`
+          : null,
+      })),
+      audit: audit ?? [],
+    });
+  }
+
+  if (body.action === 'inspect_connect_readiness') {
+    const supplierId = typeof body.supplierId === 'string' ? body.supplierId.trim() : '';
+    if (!supplierId) return json({ error: 'supplierId required' }, 400);
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+    const res = await fetch(`${supabaseUrl}/functions/v1/connect-supplier-onboarding`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'inspect_readiness', supplier_id: supplierId }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) return json({ error: payload.error || 'inspect_failed' }, res.status);
+    return json(payload);
+  }
+
+  if (body.action === 'live_payout_pilot_authorize') {
+    if (staffRole !== 'owner') return json({ error: 'Owner authorization required' }, 403);
+    const supplierId = typeof body.supplierId === 'string' ? body.supplierId.trim() : '';
+    const periodId = typeof body.payoutPeriodId === 'string' ? body.payoutPeriodId.trim() : '';
+    const accountId = typeof body.connectedAccountId === 'string' ? body.connectedAccountId.trim() : '';
+    const amount = typeof body.pilotConfirmAmountMinor === 'number' ? body.pilotConfirmAmountMinor : null;
+    const currency = typeof body.payoutCurrency === 'string' ? body.payoutCurrency.trim() : 'EUR';
+    const expiresAt = typeof body.livePilotExpiresAt === 'string' ? body.livePilotExpiresAt.trim() : '';
+    if (!supplierId || !periodId || !accountId || amount == null || !expiresAt) {
+      return json({ error: 'supplierId, payoutPeriodId, connectedAccountId, pilotConfirmAmountMinor and livePilotExpiresAt required' }, 400);
+    }
+    const { data, error } = await admin.rpc('authorize_live_payout_pilot', {
+      p_supplier_id: supplierId,
+      p_connected_account_id: accountId,
+      p_payout_period_id: periodId,
+      p_max_amount_minor: amount,
+      p_currency: currency,
+      p_expires_at: expiresAt,
+      p_actor_id: adminUserId,
+      p_note: typeof body.livePilotNote === 'string' ? body.livePilotNote : null,
+    });
+    if (error) return json({ error: error.message }, 500);
+    const result = data as { ok?: boolean; error?: string } | null;
+    if (!result?.ok) return json({ error: result?.error ?? 'pilot_authorize_failed', result }, 400);
+    return json({ ...result, execution_enabled: false, note: 'Authorization stored. Live execution remains disabled.' });
+  }
+
+  if (body.action === 'live_payout_pilot_disable') {
+    if (staffRole !== 'owner') return json({ error: 'Owner authorization required' }, 403);
+    const { data, error } = await admin.rpc('disable_live_payout_pilot', {
+      p_actor_id: adminUserId,
+      p_reason: typeof body.livePilotNote === 'string' ? body.livePilotNote : 'emergency_disable',
+    });
+    if (error) return json({ error: error.message }, 500);
+    return json(data ?? { ok: false, error: 'pilot_disable_failed' });
   }
 
   if (body.action === 'pilot_payout_preview') {

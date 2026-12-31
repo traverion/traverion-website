@@ -16,6 +16,9 @@ const mig355 = readFileSync(resolve(root, 'supabase/migrations/355_phase6_refund
 const mig356 = readFileSync(resolve(root, 'supabase/migrations/356_phase6_payable_identity_hardening.sql'), 'utf8');
 const mig357 = readFileSync(resolve(root, 'supabase/migrations/357_phase6_recovery_hold_release.sql'), 'utf8');
 const mig358 = readFileSync(resolve(root, 'supabase/migrations/358_phase6_tour_completion_eligibility.sql'), 'utf8');
+const mig359 = readFileSync(resolve(root, 'supabase/migrations/359_phase6e_payout_certification.sql'), 'utf8');
+const connectSync = readFileSync(resolve(root, 'supabase/functions/sync-connect-accounts/index.ts'), 'utf8');
+const onboarding = readFileSync(resolve(root, 'supabase/functions/connect-supplier-onboarding/index.ts'), 'utf8');
 const reminders = readFileSync(resolve(root, 'supabase/functions/send-booking-reminders/index.ts'), 'utf8');
 const supplierNotify = readFileSync(resolve(root, 'supabase/functions/notify-supplier-event/index.ts'), 'utf8');
 const incomePage = readFileSync(resolve(root, 'src/pages/supplier/SupplierEarnings.tsx'), 'utf8');
@@ -63,6 +66,7 @@ describe('Phase 6 payout infrastructure', () => {
     expect(mig355).toContain('booking_has_connect_transfer');
     expect(transfers).toContain('mark_payout_period_bank_paid');
     expect(transfers).toContain('reconcilePendingBankPayouts');
+    expect(transfers).toContain('retryFailedBankPayouts');
     expect(mig357).toContain("recovery-balance:%");
     expect(mig357).toContain('release_recovered_negative_balance_holds');
     expect(payoutWorkspace).toContain('Transfer reversals');
@@ -110,6 +114,28 @@ describe('Phase 6 payout infrastructure', () => {
     expect(incomePage).toContain('eligibleAt: selectedEarning.eligibleAt');
     expect(incomePage).toContain('isTour: selectedEarning.isTour');
     expect(dashboard).toContain('Tour completion overdue');
+  });
+
+  it('keeps the live payout pilot disabled and single-use', () => {
+    expect(mig359).toContain('live_payout_pilot_execution_enabled');
+    expect(mig359).toContain("'authorized', 'consumed', 'expired', 'disabled'");
+    expect(mig359).toContain('live_payout_pilot_allows_transfer');
+    expect(mig359).toContain('consume_live_payout_pilot');
+    expect(mig359).toContain('disable_live_payout_pilot');
+    expect(transfers).toContain('live_payout_pilot_allows_transfer');
+    expect(liveExecutor).toContain('export const LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED = false');
+  });
+
+  it('persists Stripe-reported transfer status and recovers unmatched payouts by retrieve', () => {
+    expect(onboarding).toContain("action === 'inspect_readiness'");
+    expect(onboarding).toContain('applyAuthoritativeV2Status(mirror, v2)');
+    expect(webhook).toContain("event.type === 'capability.updated'");
+    expect(webhook).toContain('stripe.payouts.retrieve');
+    expect(webhook).toContain('dispute booking not matched yet');
+    expect(webhook).toContain('charge.metadata?.booking_id');
+    expect(connectSync).toContain('v2StripeTransfersStatus');
+    expect(connectSync).toContain('Never fabricates');
+    expect(mig359).toContain('collect the same supplier amount twice');
   });
 
   it('does not call a prepared or transferred payout Paid', () => {

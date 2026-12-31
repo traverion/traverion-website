@@ -106,6 +106,10 @@ verify_jwt = false
 # Cron secret auth. Gateway JWT verification rejects the cron bearer as Invalid JWT.
 verify_jwt = false
 
+[functions.sync-connect-accounts]
+# Cron secret auth. Retrieves Stripe Connect accounts and persists reported status.
+verify_jwt = false
+
 [functions.gyg-booking-ingestion]
 # Ingestion stays unapproved. The function returns 503 before any provider call.
 verify_jwt = false

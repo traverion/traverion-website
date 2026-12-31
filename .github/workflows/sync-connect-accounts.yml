@@ -1,0 +1,57 @@
+# Daily Connect account retrieve. Persists Stripe-reported capability status.
+# Never moves money. Auth errors fail the job.
+
+name: Sync Stripe Connect accounts
+
+on:
+  schedule:
+    - cron: '25 5 * * *'
+  workflow_dispatch:
+
+concurrency:
+  group: sync-connect-accounts
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  sync:
+    name: Call sync-connect-accounts
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: POST sync-connect-accounts
+        env:
+          EARNINGS_REFRESH_CRON_SECRET: ${{ secrets.EARNINGS_REFRESH_CRON_SECRET }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+          STRIPE_CONNECT_TRANSFERS_CRON_SECRET: ${{ secrets.STRIPE_CONNECT_TRANSFERS_CRON_SECRET }}
+          FUNCTION_URL: https://xcopqllkulxfkpunetbc.supabase.co/functions/v1/sync-connect-accounts
+        run: |
+          set -euo pipefail
+          SECRET="${STRIPE_CONNECT_TRANSFERS_CRON_SECRET:-${EARNINGS_REFRESH_CRON_SECRET:-${CRON_SECRET:-}}}"
+          if [ -z "${SECRET}" ]; then
+            echo "::error::Set STRIPE_CONNECT_TRANSFERS_CRON_SECRET, EARNINGS_REFRESH_CRON_SECRET, or CRON_SECRET."
+            exit 1
+          fi
+          HTTP_CODE="$(curl -sS -o /tmp/sync-connect-accounts.json -w '%{http_code}' \
+            --connect-timeout 15 \
+            --max-time 120 \
+            -X POST "${FUNCTION_URL}" \
+            -H "Authorization: Bearer ${SECRET}" \
+            -H "Content-Type: application/json" \
+            -d '{"limit":25}')"
+          echo "HTTP status: ${HTTP_CODE}"
+          cat /tmp/sync-connect-accounts.json || true
+          echo
+          case "${HTTP_CODE}" in
+            2??) exit 0 ;;
+            401|403)
+              echo "::error::sync-connect-accounts unauthorized (HTTP ${HTTP_CODE})"
+              exit 1
+              ;;
+            *)
+              echo "::error::sync-connect-accounts failed with HTTP ${HTTP_CODE}"
+              exit 1
+              ;;
+          esac

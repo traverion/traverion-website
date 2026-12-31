@@ -1185,7 +1185,7 @@ serve(async (req) => {
         event.type === 'charge.dispute.funds_reinstated'
       ) {
         const dispute = event.data.object as Stripe.Dispute;
-        const paymentIntentId =
+        let paymentIntentId =
           typeof dispute.payment_intent === 'string'
             ? dispute.payment_intent
             : dispute.payment_intent?.id ?? null;
@@ -1201,6 +1201,40 @@ serve(async (req) => {
         if (!bookingId) {
           const metaBookingId = String(dispute.metadata?.booking_id ?? '').trim();
           if (metaBookingId) bookingId = metaBookingId;
+        }
+        // Dispute events can arrive before checkout promotion writes payment_intent_id.
+        // Charge and PaymentIntent metadata still identify the Traverion booking.
+        if (!bookingId) {
+          const chargeId =
+            typeof dispute.charge === 'string' ? dispute.charge : dispute.charge?.id ?? null;
+          if (chargeId) {
+            try {
+              const charge = await stripe.charges.retrieve(chargeId);
+              if (!paymentIntentId) {
+                paymentIntentId =
+                  typeof charge.payment_intent === 'string'
+                    ? charge.payment_intent
+                    : charge.payment_intent?.id ?? null;
+              }
+              const chargeBookingId = String(charge.metadata?.booking_id ?? '').trim();
+              if (chargeBookingId) bookingId = chargeBookingId;
+            } catch {
+              /* Retrieve is best-effort; unmatched disputes stay retryable below. */
+            }
+          }
+        }
+        if (!bookingId && paymentIntentId) {
+          try {
+            const intent = await stripe.paymentIntents.retrieve(paymentIntentId);
+            const intentBookingId = String(intent.metadata?.booking_id ?? '').trim();
+            if (intentBookingId) bookingId = intentBookingId;
+          } catch {
+            /* Retrieve is best-effort; unmatched disputes stay retryable below. */
+          }
+        }
+        if (!bookingId) {
+          await markProcessed('failed', 'dispute booking not matched yet');
+          return json({ success: false, error: 'dispute booking not matched yet', eventId: event.id }, 503);
         }
         const { data: disputeResult, error: disputeErr } = await admin.rpc(
           'apply_booking_dispute_event',
@@ -1285,13 +1319,19 @@ serve(async (req) => {
 
       // Connect verification. v1 account.updated remains the Express snapshot path.
       // Accounts v2 thin events only identify the account; status is retrieved.
-      if (event.type === 'account.updated' || isAccountsV2LifecycleEvent(event.type)) {
+      if (event.type === 'account.updated' || event.type === 'capability.updated' || isAccountsV2LifecycleEvent(event.type)) {
         const snapshotAccount =
           event.type === 'account.updated' ? (event.data.object as Stripe.Account) : null;
+        const capabilityAccountId =
+          event.type === 'capability.updated'
+            ? String((event.data.object as { account?: string | null }).account ?? event.account ?? '').trim()
+            : '';
         const accountId =
           event.type === 'account.updated'
             ? snapshotAccount?.id ?? ''
-            : v2AccountIdFromThinEvent(event as { related_object?: { id?: string; url?: string }; account?: string }) ?? '';
+            : event.type === 'capability.updated'
+              ? capabilityAccountId
+              : v2AccountIdFromThinEvent(event as { related_object?: { id?: string; url?: string }; account?: string }) ?? '';
         if (!accountId) {
           await markProcessed('ignored', `${event.type} without a connected account id`);
           return json({ success: true, ignored: true, eventId: event.id, status: 'unknown_connect_account' });
@@ -1639,6 +1679,33 @@ serve(async (req) => {
             .eq('id', payout.metadata.traverion_bank_payout_attempt_id)
             .maybeSingle();
           attempt = byMeta;
+        }
+        if (!attempt?.id) {
+          const connectedAccount = String(event.account ?? '').trim();
+          if (connectedAccount && payout.id) {
+            try {
+              const retrieved = await stripe.payouts.retrieve(payout.id, { stripeAccount: connectedAccount });
+              const metaAttempt = String(retrieved.metadata?.traverion_bank_payout_attempt_id ?? '').trim();
+              if (metaAttempt) {
+                const { data: byRetrieve } = await admin
+                  .from('supplier_bank_payout_attempts')
+                  .select('id, payout_period_id, supplier_id, status')
+                  .eq('id', metaAttempt)
+                  .maybeSingle();
+                attempt = byRetrieve;
+              }
+              if (!attempt?.id) {
+                const { data: byPayout } = await admin
+                  .from('supplier_bank_payout_attempts')
+                  .select('id, payout_period_id, supplier_id, status')
+                  .eq('stripe_payout_id', retrieved.id)
+                  .maybeSingle();
+                attempt = byPayout;
+              }
+            } catch {
+              /* Retrieve reconciliation stays best-effort; unmatched events remain visible. */
+            }
+          }
         }
         if (!attempt?.id) {
           await markProcessed('processed', `${event.type} unmatched payout`);
