@@ -130,8 +130,31 @@ export default function AdminCommercialPanel() {
   const [pilotPreview, setPilotPreview] = useState<Record<string, unknown> | null>(null);
   const [pilotConfirmRef, setPilotConfirmRef] = useState('');
   const [pilotConfirmAmount, setPilotConfirmAmount] = useState('');
+  const [liquidity, setLiquidity] = useState<Record<string, unknown> | null>(null);
+  const [refundReserve, setRefundReserve] = useState('500');
+  const [operatingReserve, setOperatingReserve] = useState('1000');
+  const [pilotRefundReserve, setPilotRefundReserve] = useState('0');
+  const [pilotOperatingReserve, setPilotOperatingReserve] = useState('0');
+  const [reserveBusy, setReserveBusy] = useState(false);
+  const [role, setRole] = useState<AdminStaffRole | null>(null);
+  const owner = adminRoleCanUseOwnerControls(role);
 
   const supplierById = useMemo(() => new Map(suppliers.map((row) => [row.id, row])), [suppliers]);
+
+  const loadLiquidity = useCallback(async () => {
+    try {
+      const payload = await invokeAdminEdgeFunction<Record<string, unknown>>({ action: 'platform_liquidity_status' });
+      setLiquidity(payload);
+      const defaults = payload.default_reserves as Record<string, unknown> | undefined;
+      const pilot = payload.live_pilot_reserves as Record<string, unknown> | undefined;
+      if (typeof defaults?.reserved_for_refunds_minor === 'number') setRefundReserve(String(defaults.reserved_for_refunds_minor / 100));
+      if (typeof defaults?.reserved_operating_minor === 'number') setOperatingReserve(String(defaults.reserved_operating_minor / 100));
+      if (typeof pilot?.reserved_for_refunds_minor === 'number') setPilotRefundReserve(String(pilot.reserved_for_refunds_minor / 100));
+      if (typeof pilot?.reserved_operating_minor === 'number') setPilotOperatingReserve(String(pilot.reserved_operating_minor / 100));
+    } catch {
+      setLiquidity(null);
+    }
+  }, []);
 
   const load = useCallback(async () => {
     if (!isSupabaseConfigured()) return;
@@ -155,7 +178,9 @@ export default function AdminCommercialPanel() {
 
   useEffect(() => {
     void load();
-  }, [load]);
+    void loadLiquidity();
+    void fetchAdminStaffRole().then(setRole);
+  }, [load, loadLiquidity]);
 
   const outstandingLabel = useMemo(() => {
     if (!earnings) return 'Unavailable';
@@ -436,6 +461,20 @@ export default function AdminCommercialPanel() {
             <Metric label="Payout system" value={systemOff ? 'Off' : runtime?.payoutExecutionEnabled ? 'On' : 'Unavailable'} hint={runtime?.autoPrepareEnabled ? 'Automatic preparation on' : 'Automatic preparation off'} />
           </section>
           <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+            <h2 className="text-sm font-semibold">Platform liquidity</h2>
+            <p className="mt-1 text-[12px] text-[#71717a]">
+              Transferable balance uses Stripe available funds, configured reserves, and outstanding refunds, disputes, and unpaid supplier amounts. Pending Stripe funds are not transferable.
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2 xl:grid-cols-3">
+              <Metric label="Stripe available balance" value={money(Number((liquidity?.stripe_available_minor as number | undefined) ?? NaN))} />
+              <Metric label="Pending balance" value={money(Number((liquidity?.stripe_pending_minor as number | undefined) ?? NaN))} />
+              <Metric label="Refund reserve" value={money(Number(((liquidity?.default_reserves as Record<string, unknown> | undefined)?.reserved_for_refunds_minor as number | undefined) ?? NaN))} hint="External supplier default" />
+              <Metric label="Operating reserve" value={money(Number(((liquidity?.default_reserves as Record<string, unknown> | undefined)?.reserved_operating_minor as number | undefined) ?? NaN))} hint="External supplier default" />
+              <Metric label="Outstanding financial obligations" value={money(Number(((liquidity?.default_reserves as Record<string, unknown> | undefined)?.outstanding_obligations_minor as number | undefined) ?? NaN))} />
+              <Metric label="Actual transferable balance" value={money(Number(((liquidity?.default_reserves as Record<string, unknown> | undefined)?.transferable_minor as number | undefined) ?? NaN))} hint={`Royal Nordic pilot transferable ${money(Number(((liquidity?.live_pilot_reserves as Record<string, unknown> | undefined)?.transferable_minor as number | undefined) ?? NaN))}`} />
+            </div>
+          </section>
+          <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
             <h2 className="text-sm font-semibold">Payout system status</h2>
             <dl className="mt-2 grid gap-2 sm:grid-cols-4 text-[13px]">
               <div><dt className="text-[#71717a]">Supplier payout execution</dt><dd className="mt-0.5 font-medium">{runtime?.payoutExecutionEnabled == null ? 'Unavailable' : runtime.payoutExecutionEnabled ? 'On' : 'Off'}</dd></div>
@@ -633,6 +672,57 @@ export default function AdminCommercialPanel() {
       {tab === 'owner' ? (
         <div className="space-y-3">
           <AdminCheckoutAccessPanel />
+          <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
+            <h2 className="text-sm font-semibold">Reserve configuration</h2>
+            <p className="mt-1 text-[12px] text-[#71717a]">
+              External suppliers keep the conservative defaults. The Royal Nordic live pilot uses the pilot reserves. Zero fixed reserves still cannot overdraw Stripe available funds or skip outstanding obligations.
+            </p>
+            <div className="mt-3 grid gap-2 sm:grid-cols-2">
+              <label className="text-[13px]">
+                <span className="mb-1 block text-[#71717a]">External refund reserve (€)</span>
+                <input className="tv-input h-9 text-sm" value={refundReserve} onChange={(e) => setRefundReserve(e.target.value)} disabled={!owner} />
+              </label>
+              <label className="text-[13px]">
+                <span className="mb-1 block text-[#71717a]">External operating reserve (€)</span>
+                <input className="tv-input h-9 text-sm" value={operatingReserve} onChange={(e) => setOperatingReserve(e.target.value)} disabled={!owner} />
+              </label>
+              <label className="text-[13px]">
+                <span className="mb-1 block text-[#71717a]">Pilot refund reserve (€)</span>
+                <input className="tv-input h-9 text-sm" value={pilotRefundReserve} onChange={(e) => setPilotRefundReserve(e.target.value)} disabled={!owner} />
+              </label>
+              <label className="text-[13px]">
+                <span className="mb-1 block text-[#71717a]">Pilot operating reserve (€)</span>
+                <input className="tv-input h-9 text-sm" value={pilotOperatingReserve} onChange={(e) => setPilotOperatingReserve(e.target.value)} disabled={!owner} />
+              </label>
+            </div>
+            {owner ? (
+              <button
+                type="button"
+                className="tv-btn-secondary mt-3 h-8 px-3 text-[13px]"
+                disabled={reserveBusy}
+                onClick={() => {
+                  const toMinor = (value: string) => Math.round(Number(value) * 100);
+                  setReserveBusy(true);
+                  void invokeAdminEdgeFunction({
+                    action: 'platform_reserve_config_set',
+                    refundReserveMinor: toMinor(refundReserve),
+                    operatingReserveMinor: toMinor(operatingReserve),
+                    pilotRefundReserveMinor: toMinor(pilotRefundReserve),
+                    pilotOperatingReserveMinor: toMinor(pilotOperatingReserve),
+                    reserveNote: 'Owner updated platform reserve configuration',
+                  })
+                    .then(() => loadLiquidity())
+                    .then(() => setActionMsg('Reserve configuration saved. Live payout execution remains disabled.'))
+                    .catch((e) => setError(e instanceof Error ? e.message : 'Could not save reserves'))
+                    .finally(() => setReserveBusy(false));
+                }}
+              >
+                Save reserve configuration
+              </button>
+            ) : (
+              <p className="mt-2 text-[12px] text-[#71717a]">Only the owner can change reserve amounts.</p>
+            )}
+          </section>
           <section className="rounded-lg border border-[#e5e7eb] bg-white p-3">
             <h2 className="text-sm font-semibold">Payout controls</h2>
             <dl className="mt-2 grid gap-2 sm:grid-cols-3 text-[13px]">

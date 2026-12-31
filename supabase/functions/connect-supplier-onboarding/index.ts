@@ -98,7 +98,9 @@ type Body = {
     /** Save the application and agreement, then leave Stripe to the background worker. */
     | 'queue_onboarding'
     /** Service-role read-only retrieve of Connect readiness. Does not write. */
-    | 'inspect_readiness';
+    | 'inspect_readiness'
+    /** Service-role read-only list of webhook endpoint coverage. Does not write. */
+    | 'inspect_webhook_coverage';
   supplier_id?: string;
   /** Non-sensitive payout wizard draft — stripped server-side before write. */
   wizard_draft?: Record<string, unknown>;
@@ -920,6 +922,58 @@ serve(async (req) => {
           connect_last_synced_at: inspectProfile.connect_last_synced_at,
           has_iban_last4: Boolean(inspectProfile.payout_iban_last4),
         },
+      });
+    }
+
+    // Read-only webhook coverage. Never creates, updates, or disables endpoints.
+    if (action === 'inspect_webhook_coverage') {
+      if (!serviceRoleAuthorized) {
+        return json({ success: false, error: 'Unauthorized' }, 401);
+      }
+      const required = [
+        'account.updated',
+        'capability.updated',
+        'payout.created',
+        'payout.updated',
+        'payout.paid',
+        'payout.failed',
+        'transfer.reversed',
+        'charge.dispute.created',
+        'charge.dispute.updated',
+        'charge.dispute.closed',
+        'charge.dispute.funds_withdrawn',
+        'charge.dispute.funds_reinstated',
+      ];
+      const endpoints = await stripe.webhookEndpoints.list({ limit: 30 });
+      const summarized = endpoints.data.map((endpoint) => {
+        const events = endpoint.enabled_events ?? [];
+        const wildcard = events.includes('*');
+        const missing = required.filter((event) => !wildcard && !events.includes(event));
+        return {
+          id_prefix: endpoint.id.slice(0, 8),
+          url_host: (() => {
+            try { return new URL(endpoint.url).host; } catch { return null; }
+          })(),
+          status: endpoint.status,
+          livemode: endpoint.livemode === true,
+          connect: Boolean((endpoint as { application?: string | null }).application),
+          enabled_event_count: events.length,
+          missing_required_events: missing,
+        };
+      });
+      const liveConnect = summarized.filter((row) => row.livemode && row.connect && row.status === 'enabled');
+      const livePlatform = summarized.filter((row) => row.livemode && !row.connect && row.status === 'enabled');
+      return json({
+        success: true,
+        action: 'inspect_webhook_coverage',
+        wrote: false,
+        environment: platformMode,
+        required_events: required,
+        endpoints: summarized,
+        live_connect_enabled: liveConnect.length,
+        live_platform_enabled: livePlatform.length,
+        live_connect_missing: liveConnect.flatMap((row) => row.missing_required_events),
+        live_platform_missing: livePlatform.flatMap((row) => row.missing_required_events),
       });
     }
 

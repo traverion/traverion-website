@@ -29,6 +29,8 @@ import {
   verificationFinalizePlan,
 } from '../_shared/supplier-onboarding-job.ts';
 import { partnerSiteOrigin, travelerSiteOrigin } from '../_shared/site-origins.ts';
+import Stripe from 'https://esm.sh/stripe@16.12.0?target=deno';
+import { resolveStripeMoneySecretFromEnv } from '../_shared/resolve-stripe-money-secret.ts';
 
 const cors = {
   'Access-Control-Allow-Origin': '*',
@@ -216,6 +218,9 @@ type Body = {
     | 'live_payout_pilot_authorize'
     | 'live_payout_pilot_disable'
     | 'inspect_connect_readiness'
+    | 'inspect_connect_webhook_coverage'
+    | 'platform_liquidity_status'
+    | 'platform_reserve_config_set'
     | 'prepare_runs_list'
     | 'transfer_reversals_list'
     | 'mark_payout_period_paid'
@@ -2236,6 +2241,78 @@ serve(async (req) => {
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) return json({ error: payload.error || 'inspect_failed' }, res.status);
     return json(payload);
+  }
+
+  if (body.action === 'inspect_connect_webhook_coverage') {
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+    const res = await fetch(`${supabaseUrl}/functions/v1/connect-supplier-onboarding`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'inspect_webhook_coverage' }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) return json({ error: payload.error || 'webhook_inspect_failed' }, res.status);
+    return json(payload);
+  }
+
+  if (body.action === 'platform_liquidity_status') {
+    const stripeMoney = resolveStripeMoneySecretFromEnv(Deno.env);
+    if (!stripeMoney.ok) return json({ error: stripeMoney.error }, stripeMoney.status);
+    const stripe = new Stripe(stripeMoney.secret);
+    const balance = await stripe.balance.retrieve();
+    const eurAvailable = balance.available.find((row) => row.currency === 'eur')?.amount ?? 0;
+    const eurPending = balance.pending.find((row) => row.currency === 'eur')?.amount ?? 0;
+    const [{ data: defaults }, { data: pilot }] = await Promise.all([
+      admin.rpc('compute_platform_transferable_minor', {
+        p_currency: 'EUR',
+        p_stripe_available_minor: eurAvailable,
+        p_reserve_scope: 'default',
+        p_stripe_pending_minor: eurPending,
+      }),
+      admin.rpc('compute_platform_transferable_minor', {
+        p_currency: 'EUR',
+        p_stripe_available_minor: eurAvailable,
+        p_reserve_scope: 'live_pilot',
+        p_stripe_pending_minor: eurPending,
+      }),
+    ]);
+    return json({
+      ok: true,
+      wrote: false,
+      environment: stripeMoney.mode,
+      stripe_available_minor: eurAvailable,
+      stripe_pending_minor: eurPending,
+      default_reserves: defaults ?? null,
+      live_pilot_reserves: pilot ?? null,
+    });
+  }
+
+  if (body.action === 'platform_reserve_config_set') {
+    if (staffRole !== 'owner') return json({ error: 'Owner authorization required' }, 403);
+    const refund = typeof body.refundReserveMinor === 'number' ? Math.round(body.refundReserveMinor) : null;
+    const operating = typeof body.operatingReserveMinor === 'number' ? Math.round(body.operatingReserveMinor) : null;
+    const pilotRefund = typeof body.pilotRefundReserveMinor === 'number' ? Math.round(body.pilotRefundReserveMinor) : null;
+    const pilotOperating = typeof body.pilotOperatingReserveMinor === 'number' ? Math.round(body.pilotOperatingReserveMinor) : null;
+    if (refund == null || operating == null || pilotRefund == null || pilotOperating == null) {
+      return json({ error: 'refundReserveMinor, operatingReserveMinor, pilotRefundReserveMinor and pilotOperatingReserveMinor required' }, 400);
+    }
+    const { data, error } = await admin.rpc('set_platform_reserve_configuration', {
+      p_refund_reserve_minor: refund,
+      p_operating_reserve_minor: operating,
+      p_pilot_refund_reserve_minor: pilotRefund,
+      p_pilot_operating_reserve_minor: pilotOperating,
+      p_actor_id: adminUserId,
+      p_note: typeof body.reserveNote === 'string' ? body.reserveNote : 'Owner updated platform reserve configuration',
+    });
+    if (error) return json({ error: error.message }, 500);
+    const result = data as { ok?: boolean; error?: string } | null;
+    if (!result?.ok) return json({ error: result?.error ?? 'reserve_config_failed', result }, 400);
+    return json(result);
   }
 
   if (body.action === 'live_payout_pilot_authorize') {

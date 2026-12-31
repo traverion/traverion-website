@@ -366,9 +366,12 @@ serve(async (req) => {
     balance.pending[0]?.amount ??
     0;
 
+  const reserveScope = stripeMoney.mode === 'live' ? 'live_pilot' : 'default';
   const { data: liquidity, error: liqErr } = await admin.rpc('compute_platform_transferable_minor', {
     p_currency: 'EUR',
     p_stripe_available_minor: eurAvailable,
+    p_reserve_scope: reserveScope,
+    p_stripe_pending_minor: eurPending,
   });
   if (liqErr) {
     return json({ success: false, error: liqErr.message, stage: 'liquidity' }, 500);
@@ -388,6 +391,9 @@ serve(async (req) => {
   });
 
   const transferable = Number((liquidity as { transferable_minor?: number })?.transferable_minor ?? 0);
+  let remainingAvailable = Math.max(eurAvailable, 0);
+  // Per-period checks recompute transferable and exclude that period's own unpaid amount.
+  let remainingLiquidity = remainingAvailable;
 
   const { data: batch, error: batchErr } = await admin
     .from('supplier_transfer_batches')
@@ -420,7 +426,6 @@ serve(async (req) => {
   let attempted = 0;
   let succeeded = 0;
   let failed = 0;
-  let remainingLiquidity = transferable;
 
   for (const row of (dueRows ?? []) as Array<{
     payout_period_id: string;
@@ -432,13 +437,30 @@ serve(async (req) => {
     attempted += 1;
     const amount = Number(row.amount_minor) || 0;
 
-    if (amount > remainingLiquidity) {
+    const { data: rowLiquidity, error: rowLiqErr } = await admin.rpc('compute_platform_transferable_minor', {
+      p_currency: row.currency || 'EUR',
+      p_stripe_available_minor: remainingAvailable,
+      p_reserve_scope: reserveScope,
+      p_exclude_payout_period_id: row.payout_period_id,
+      p_stripe_pending_minor: eurPending,
+    });
+    if (rowLiqErr) {
+      failed += 1;
+      results.push({
+        payout_period_id: row.payout_period_id,
+        status: 'skipped',
+        reason: 'liquidity_unavailable',
+      });
+      continue;
+    }
+    const rowTransferable = Number((rowLiquidity as { transferable_minor?: number })?.transferable_minor ?? 0);
+    if (amount > rowTransferable || amount > remainingAvailable || amount > remainingLiquidity) {
       failed += 1;
       await admin.from('supplier_payout_exceptions').insert({
         supplier_id: row.supplier_id,
         payout_period_id: row.payout_period_id,
         reason_code: 'insufficient_platform_liquidity',
-        detail: `Need ${amount}, transferable remaining ${remainingLiquidity}`,
+        detail: `Need ${amount}, transferable remaining ${Math.min(rowTransferable, remainingLiquidity)}, available remaining ${remainingAvailable}`,
       });
       results.push({
         payout_period_id: row.payout_period_id,
@@ -634,6 +656,7 @@ serve(async (req) => {
           })
           .eq('id', row.payout_period_id);
         remainingLiquidity -= amount;
+        remainingAvailable -= amount;
         succeeded += 1;
         if (stripeMoney.mode === 'live') {
           const { data: pilot } = await admin.rpc('live_payout_pilot_allows_transfer', {
@@ -698,6 +721,7 @@ serve(async (req) => {
         .eq('id', row.payout_period_id);
 
       remainingLiquidity -= amount;
+      remainingAvailable -= amount;
       succeeded += 1;
       if (stripeMoney.mode === 'live') {
         const { data: pilot } = await admin.rpc('live_payout_pilot_allows_transfer', {

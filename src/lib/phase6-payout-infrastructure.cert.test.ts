@@ -17,6 +17,9 @@ const mig356 = readFileSync(resolve(root, 'supabase/migrations/356_phase6_payabl
 const mig357 = readFileSync(resolve(root, 'supabase/migrations/357_phase6_recovery_hold_release.sql'), 'utf8');
 const mig358 = readFileSync(resolve(root, 'supabase/migrations/358_phase6_tour_completion_eligibility.sql'), 'utf8');
 const mig359 = readFileSync(resolve(root, 'supabase/migrations/359_phase6e_payout_certification.sql'), 'utf8');
+const mig360 = readFileSync(resolve(root, 'supabase/migrations/360_phase6f_reserve_configuration.sql'), 'utf8');
+const commercialPanel = readFileSync(resolve(root, 'src/components/admin/AdminCommercialPanel.tsx'), 'utf8');
+const adminFn = readFileSync(resolve(root, 'supabase/functions/admin-supplier-verification/index.ts'), 'utf8');
 const connectSync = readFileSync(resolve(root, 'supabase/functions/sync-connect-accounts/index.ts'), 'utf8');
 const onboarding = readFileSync(resolve(root, 'supabase/functions/connect-supplier-onboarding/index.ts'), 'utf8');
 const reminders = readFileSync(resolve(root, 'supabase/functions/send-booking-reminders/index.ts'), 'utf8');
@@ -137,6 +140,24 @@ describe('Phase 6 payout infrastructure', () => {
     expect(connectSync).toContain('v2StripeTransfersStatus');
     expect(connectSync).toContain('Never fabricates');
     expect(mig359).toContain('collect the same supplier amount twice');
+  });
+
+  it('keeps conservative external reserves and scopes zero reserves to the live pilot', () => {
+    expect(mig360).toContain('live_payout_pilot_refund_reserve_minor');
+    expect(mig360).toContain('live_payout_pilot_operating_reserve_minor');
+    expect(mig360).toContain('platform_refund_reserve_minor');
+    expect(mig360).toContain('50000');
+    expect(mig360).toContain('100000');
+    expect(mig360).toContain('outstanding_obligations_minor');
+    expect(mig360).toContain('least(v_transferable, v_available)');
+    expect(transfers).toContain("stripeMoney.mode === 'live' ? 'live_pilot' : 'default'");
+    expect(transfers).toContain('p_exclude_payout_period_id');
+    expect(commercialPanel).toContain('Actual transferable balance');
+    expect(commercialPanel).toContain('Save reserve configuration');
+    expect(adminFn).toContain("body.action === 'platform_reserve_config_set'");
+    expect(adminFn).toContain("body.action === 'platform_liquidity_status'");
+    expect(onboarding).toContain("action === 'inspect_webhook_coverage'");
+    expect(liveExecutor).toContain('export const LIVE_SUPPLIER_TRANSFER_EXECUTION_APPROVED = false');
   });
 
   it('does not call a prepared or transferred payout Paid', () => {
