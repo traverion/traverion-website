@@ -128,6 +128,7 @@ describe('Phase 6 payout infrastructure', () => {
 
   it('persists Stripe-reported transfer status and recovers unmatched payouts by retrieve', () => {
     expect(onboarding).toContain("action === 'inspect_readiness'");
+    expect(onboarding).toContain('livemode: v2.livemode === true');
     expect(onboarding).toContain('applyAuthoritativeV2Status(mirror, v2)');
     expect(webhook).toContain("event.type === 'capability.updated'");
     expect(webhook).toContain('stripe.payouts.retrieve');

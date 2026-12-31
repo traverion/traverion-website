@@ -899,6 +899,7 @@ serve(async (req) => {
         },
         v2: v2
           ? {
+              livemode: v2.livemode === true,
               dashboard: v2.dashboard ?? null,
               losses_collector: v2.defaults?.responsibilities?.losses_collector ?? null,
               fees_collector: v2.defaults?.responsibilities?.fees_collector ?? null,
