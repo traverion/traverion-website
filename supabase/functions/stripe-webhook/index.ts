@@ -1300,11 +1300,13 @@ serve(async (req) => {
           await markProcessed('ignored', 'account.application.deauthorized without account');
           return json({ success: true, ignored: true, eventId: event.id });
         }
-        const { data: supplier, error: deauthErr } = await admin
+        const { data: supplierRows, error: deauthErr } = await admin
           .from('supplier_profiles')
-          .select('id, stripe_connected_account_id, connect_disabled_reason')
-          .eq('stripe_connected_account_id', accountId)
-          .maybeSingle();
+          .select('id, stripe_connected_account_id, connect_legacy_account_id, connect_disabled_reason, archived_at')
+          .or(`stripe_connected_account_id.eq.${accountId},connect_legacy_account_id.eq.${accountId}`)
+          .order('archived_at', { ascending: true, nullsFirst: true })
+          .limit(5);
+        const supplier = (supplierRows ?? []).find((row) => !row.archived_at) ?? supplierRows?.[0] ?? null;
         if (deauthErr) throw new Error(deauthErr.message);
         if (!supplier) {
           await markProcessed('processed', 'unknown_connect_account');
@@ -1325,8 +1327,7 @@ serve(async (req) => {
             connect_last_synced_at: eventIso,
             updated_at: eventIso,
           })
-          .eq('id', supplier.id)
-          .eq('stripe_connected_account_id', accountId);
+          .eq('id', supplier.id);
         await admin.from('supplier_payout_reconciliation_events').insert({
           supplier_id: supplier.id,
           event_type: 'account.application.deauthorized',
@@ -1356,11 +1357,13 @@ serve(async (req) => {
           await markProcessed('ignored', `${event.type} without a connected account id`);
           return json({ success: true, ignored: true, eventId: event.id, status: 'unknown_connect_account' });
         }
-        const { data: supplier, error: supplierErr } = await admin
+        const { data: supplierRows, error: supplierErr } = await admin
           .from('supplier_profiles')
-          .select('id, verification_status, connect_account_livemode, connect_account_type, connect_last_synced_at, connect_disabled_reason')
-          .eq('stripe_connected_account_id', accountId)
-          .maybeSingle();
+          .select('id, verification_status, connect_account_livemode, connect_account_type, connect_last_synced_at, connect_disabled_reason, stripe_connected_account_id, connect_legacy_account_id, archived_at')
+          .or(`stripe_connected_account_id.eq.${accountId},connect_legacy_account_id.eq.${accountId}`)
+          .order('archived_at', { ascending: true, nullsFirst: true })
+          .limit(5);
+        const supplier = (supplierRows ?? []).find((row) => !row.archived_at) ?? supplierRows?.[0] ?? null;
         if (supplierErr) throw new Error(supplierErr.message);
 
         // Accounts v2 closure is authoritative from the thin event and the
@@ -1408,8 +1411,7 @@ serve(async (req) => {
           const { error: closedErr } = await admin
             .from('supplier_profiles')
             .update(closedConnectPatch(eventIso))
-            .eq('id', supplier.id)
-            .eq('stripe_connected_account_id', accountId);
+            .eq('id', supplier.id);
           if (closedErr) throw new Error(closedErr.message);
           await markProcessed('processed', 'v2 account closed');
           return json({ success: true, eventId: event.id, supplierId: supplier.id, status: 'connect_account_closed' });
@@ -1428,6 +1430,19 @@ serve(async (req) => {
           } catch (err) {
             const message = err instanceof Error ? err.message : String(err);
             if (/no such account|resource_missing|does not exist|does not have access to account/i.test(message)) {
+              if (supplier?.id) {
+                await admin
+                  .from('supplier_profiles')
+                  .update({
+                    connect_last_sync_error: message.slice(0, 240),
+                    connect_disabled_reason:
+                      supplier.connect_disabled_reason === 'account_closed' ? 'account_closed' : 'sync_failed',
+                    updated_at: new Date().toISOString(),
+                  })
+                  .eq('id', supplier.id);
+                await markProcessed('processed', 'connect_sync_failed');
+                return json({ success: true, eventId: event.id, supplierId: supplier.id, status: 'connect_sync_failed' });
+              }
               await markProcessed('processed', 'unknown_connect_account');
               return json({ success: true, eventId: event.id, status: 'unknown_connect_account' });
             }
@@ -1494,7 +1509,7 @@ serve(async (req) => {
           : new Date().toISOString();
         const { data: savedMirror, error: updErr } = await admin
           .from('supplier_profiles')
-          .update({ ...mirror, connect_last_synced_at: eventIso, updated_at: eventIso })
+          .update({ ...mirror, connect_last_synced_at: eventIso, connect_last_sync_error: null, updated_at: eventIso })
           .eq('id', supplier!.id)
           .or(`connect_last_synced_at.is.null,connect_last_synced_at.lte."${eventIso}"`)
           .select('id')

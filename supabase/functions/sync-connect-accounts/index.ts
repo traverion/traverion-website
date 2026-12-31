@@ -62,9 +62,9 @@ serve(async (req) => {
 
   let query = admin
     .from('supplier_profiles')
-    .select('id, stripe_connected_account_id, connect_account_livemode, connect_disabled_reason, archived_at')
-    .not('stripe_connected_account_id', 'is', null)
+    .select('id, stripe_connected_account_id, connect_legacy_account_id, connect_account_livemode, connect_disabled_reason, archived_at, verification_submitted_at')
     .is('archived_at', null)
+    .or('stripe_connected_account_id.not.is.null,verification_submitted_at.not.is.null')
     .order('connect_last_synced_at', { ascending: true, nullsFirst: true })
     .limit(limit);
   if (supplierFilter) query = query.eq('id', supplierFilter);
@@ -84,18 +84,42 @@ serve(async (req) => {
   const results: Array<Record<string, unknown>> = [];
   for (const row of rows ?? []) {
     const accountId = String(row.stripe_connected_account_id ?? '').trim();
-    if (!accountId) continue;
+    if (!accountId) {
+      if (row.verification_submitted_at) {
+        await admin
+          .from('supplier_profiles')
+          .update({
+            connect_last_sync_error: 'Stripe submission is missing a connected account.',
+            connect_disabled_reason:
+              row.connect_disabled_reason === 'account_closed' ? 'account_closed' : 'sync_failed',
+            updated_at: new Date().toISOString(),
+          })
+          .eq('id', row.id);
+        results.push({ supplier_id: row.id, error: 'connect_account_missing' });
+      }
+      continue;
+    }
     if (row.connect_disabled_reason === 'account_closed') {
       results.push({ supplier_id: row.id, skipped: 'account_closed' });
       continue;
     }
     try {
       const account = await stripe.accounts.retrieve(accountId);
-      if (stripeMoney.mode === 'live' && account.livemode === false) {
+      const includePreview = V2_RETRIEVE_INCLUDE.map((item) => `include=${encodeURIComponent(item)}`).join('&');
+      const preview = await fetch(`https://api.stripe.com/v2/core/accounts/${accountId}?${includePreview}`, {
+        headers: {
+          Authorization: `Bearer ${stripeMoney.secret}`,
+          'Stripe-Version': ACCOUNTS_V2_STRIPE_VERSION,
+        },
+      });
+      const previewV2 = preview.ok ? ((await preview.json()) as V2AccountSnapshot) : null;
+      const accountLive = previewV2?.livemode === true || account.livemode === true;
+      const accountTest = previewV2?.livemode === false || (account.livemode === false && previewV2?.livemode !== true);
+      if (stripeMoney.mode === 'live' && accountTest && !accountLive) {
         results.push({ supplier_id: row.id, skipped: 'test_account_on_live' });
         continue;
       }
-      if (stripeMoney.mode === 'test' && account.livemode === true) {
+      if (stripeMoney.mode === 'test' && accountLive) {
         results.push({ supplier_id: row.id, skipped: 'live_account_on_test' });
         continue;
       }
@@ -112,13 +136,16 @@ serve(async (req) => {
         const v2 = (await response.json()) as V2AccountSnapshot;
         transfers = v2StripeTransfersStatus(v2);
         mirror = applyAuthoritativeV2Status(mirror, v2);
+        if (typeof v2.livemode === 'boolean') {
+          mirror = { ...mirror, connect_account_livemode: v2.livemode };
+        }
       } else if (transfers) {
         mirror = { ...mirror, stripe_transfers_status: transfers };
       }
       const nowIso = new Date().toISOString();
       const { error: updErr } = await admin
         .from('supplier_profiles')
-        .update({ ...mirror, connect_last_synced_at: nowIso, updated_at: nowIso })
+        .update({ ...mirror, connect_last_synced_at: nowIso, connect_last_sync_error: null, updated_at: nowIso })
         .eq('id', row.id)
         .eq('stripe_connected_account_id', accountId);
       if (updErr) throw new Error(updErr.message);
@@ -129,9 +156,19 @@ serve(async (req) => {
         connect_payouts_enabled: mirror.connect_payouts_enabled,
       });
     } catch (err) {
+      const message = err instanceof Error ? err.message : 'sync_failed';
+      await admin
+        .from('supplier_profiles')
+        .update({
+          connect_last_sync_error: message.slice(0, 240),
+          connect_disabled_reason:
+            row.connect_disabled_reason === 'account_closed' ? 'account_closed' : 'sync_failed',
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', row.id);
       results.push({
         supplier_id: row.id,
-        error: err instanceof Error ? err.message.slice(0, 180) : 'sync_failed',
+        error: message.slice(0, 180),
       });
     }
   }

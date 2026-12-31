@@ -47,6 +47,12 @@ import {
 } from '../_shared/stripe-webhook-coverage.ts';
 import { STRIPE_RECIPIENT_AGREEMENT } from '../_shared/stripe-recipient-agreement.ts';
 import { onboardingRefusalStatus } from '../_shared/onboarding-refusal.ts';
+import {
+  classifyConnectAdminStatus,
+  isConnectAccountInaccessibleError,
+  maskConnectAccountId,
+  redactStripeSecrets,
+} from '../_shared/stripe-connect-status.ts';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -107,11 +113,15 @@ type Body = {
     | 'queue_onboarding'
     /** Service-role read-only retrieve of Connect readiness. Does not write. */
     | 'inspect_readiness'
+    /** Service-role authoritative retrieve and safe synchronization. Does not approve or move money. */
+    | 'admin_refresh_connect'
     /** Service-role read-only list of webhook endpoint coverage. Does not write. */
     | 'inspect_webhook_coverage'
     /** Service-role: add missing required events on existing Traverion endpoints. Never rotates secrets. */
     | 'update_webhook_coverage';
   supplier_id?: string;
+  /** Service-role inspect only. Retrieves this Connect account without writing. */
+  account_id?: string;
   /** Non-sensitive payout wizard draft — stripped server-side before write. */
   wizard_draft?: Record<string, unknown>;
   /** Timestamp the draft was based on. A newer save from another tab is not overwritten. */
@@ -873,12 +883,22 @@ serve(async (req) => {
       if (!targetSupplierId) return json({ success: false, error: 'supplier_id required' }, 400);
       const { data: inspectProfile, error: inspectErr } = await admin
         .from('supplier_profiles')
-        .select('id, display_name, company_legal_name, verification_status, stripe_connected_account_id, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_livemode, connect_account_type, connect_last_synced_at, connect_requirements_currently_due, connect_requirements_past_due, payout_iban_last4, archived_at, suspended_at')
+        .select('id, display_name, company_legal_name, verification_status, stripe_connected_account_id, connect_legacy_account_id, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_livemode, connect_account_type, connect_last_synced_at, connect_requirements_currently_due, connect_requirements_past_due, payout_iban_last4, archived_at, suspended_at')
         .eq('id', targetSupplierId)
         .maybeSingle();
       if (inspectErr) return json({ success: false, error: inspectErr.message }, 500);
       if (!inspectProfile) return json({ success: false, error: 'Supplier profile not found' }, 404);
-      const accountId = String(inspectProfile.stripe_connected_account_id ?? '').trim();
+      const currentAccountId = String(inspectProfile.stripe_connected_account_id ?? '').trim();
+      const legacyAccountId = String(inspectProfile.connect_legacy_account_id ?? '').trim();
+      const requestedAccountId = String((body as { account_id?: string }).account_id ?? '').trim();
+      const accountId = requestedAccountId || currentAccountId || legacyAccountId;
+      const accountSource = requestedAccountId
+        ? 'requested'
+        : currentAccountId
+          ? 'current'
+          : legacyAccountId
+            ? 'legacy'
+            : 'missing';
       if (!accountId) {
         return json({
           success: true,
@@ -888,7 +908,31 @@ serve(async (req) => {
           reasons: ['connect_account_missing'],
         });
       }
-      const account = await stripe.accounts.retrieve(accountId);
+      let account: Stripe.Account;
+      try {
+        account = await stripe.accounts.retrieve(accountId);
+      } catch (retrieveErr) {
+        const message = retrieveErr instanceof Error ? retrieveErr.message : 'Stripe retrieve failed';
+        return json({
+          success: true,
+          action: 'inspect_readiness',
+          wrote: false,
+          payable: false,
+          account_source: accountSource,
+          reasons: ['stripe_retrieve_failed'],
+          retrieve_error: redactStripeSecrets(message).slice(0, 240),
+          stored_mirror: {
+            stripe_transfers_status: inspectProfile.stripe_transfers_status,
+            connect_onboarding_status: inspectProfile.connect_onboarding_status,
+            connect_payouts_enabled: inspectProfile.connect_payouts_enabled,
+            connect_disabled_reason: inspectProfile.connect_disabled_reason,
+            connect_last_synced_at: inspectProfile.connect_last_synced_at,
+            has_current_account: Boolean(currentAccountId),
+            has_legacy_account: Boolean(legacyAccountId),
+            has_iban_last4: Boolean(inspectProfile.payout_iban_last4),
+          },
+        });
+      }
       const v2 = await stripeV2('GET', v2RetrievePath(accountId)).catch(() => null);
       const external = await stripe.accounts.listExternalAccounts(accountId, { object: 'bank_account', limit: 3 }).catch(() => null);
       const balance = await stripe.balance.retrieve();
@@ -910,8 +954,10 @@ serve(async (req) => {
           archived: Boolean(inspectProfile.archived_at),
           suspended: Boolean(inspectProfile.suspended_at),
         },
+        account_source: accountSource,
         account: {
           id_prefix: accountId.slice(0, 8),
+          id_suffix: accountId.slice(-4),
           type: account.type ?? inspectProfile.connect_account_type,
           livemode: account.livemode === true,
           details_submitted: account.details_submitted === true,
@@ -920,14 +966,26 @@ serve(async (req) => {
           country: account.country ?? null,
           default_currency: account.default_currency ?? null,
           disabled_reason: account.requirements?.disabled_reason ?? null,
+          currently_due: account.requirements?.currently_due ?? [],
+          past_due: account.requirements?.past_due ?? [],
+          pending_verification: account.requirements?.pending_verification ?? [],
+          requirement_errors: (account.requirements?.errors ?? []).map((item) => ({
+            requirement: item.requirement ?? null,
+            code: item.code ?? null,
+            reason: item.reason ?? null,
+          })),
           currently_due_count: account.requirements?.currently_due?.length ?? 0,
           past_due_count: account.requirements?.past_due?.length ?? 0,
           pending_verification_count: account.requirements?.pending_verification?.length ?? 0,
           v1_transfers: account.capabilities?.transfers ?? null,
+          capabilities: account.capabilities ?? null,
           stripe_transfers_status: transfers,
           bank_account_count: bankCount,
           bank_account_configured: bankCount > 0,
           debit_negative_balances: account.settings?.payouts?.debit_negative_balances === true,
+          metadata_supplier_prefix: String(account.metadata?.traverion_supplier_id ?? '').slice(0, 8) || null,
+          metadata_account_api: account.metadata?.traverion_account_api ?? null,
+          company_name: account.company?.name ?? account.business_profile?.name ?? null,
         },
         v2: v2
           ? {
@@ -939,6 +997,14 @@ serve(async (req) => {
               stripe_transfers_status: v2StripeTransfersStatus(v2),
               payouts_status: v2.configuration?.recipient?.capabilities?.stripe_balance?.payouts?.status ?? null,
               requirement_entry_count: Array.isArray(v2.requirements?.entries) ? v2.requirements.entries.length : 0,
+              requirements: Array.isArray(v2.requirements?.entries)
+                ? v2.requirements.entries.map((entry) => ({
+                    description: entry.description ?? null,
+                    status: entry.minimum_deadline?.status ?? null,
+                  }))
+                : [],
+              metadata_supplier_prefix: String(v2.metadata?.traverion_supplier_id ?? '').slice(0, 8) || null,
+              metadata_account_api: v2.metadata?.traverion_account_api ?? null,
             }
           : null,
         platform_balance: {
@@ -949,7 +1015,10 @@ serve(async (req) => {
           stripe_transfers_status: inspectProfile.stripe_transfers_status,
           connect_onboarding_status: inspectProfile.connect_onboarding_status,
           connect_payouts_enabled: inspectProfile.connect_payouts_enabled,
+          connect_disabled_reason: inspectProfile.connect_disabled_reason,
           connect_last_synced_at: inspectProfile.connect_last_synced_at,
+          has_current_account: Boolean(currentAccountId),
+          has_legacy_account: Boolean(legacyAccountId),
           has_iban_last4: Boolean(inspectProfile.payout_iban_last4),
         },
       });
@@ -1323,6 +1392,7 @@ serve(async (req) => {
       (serviceRoleAuthorized &&
         (action === 'submit_stored_application' ||
           action === 'provision_saved_application' ||
+          action === 'admin_refresh_connect' ||
           serviceMirrorRead.has(action)));
     let userId = '';
     let authData: { user: { id: string; email?: string | null } };
@@ -1386,7 +1456,7 @@ serve(async (req) => {
     const { data: profile, error: profileErr } = await admin
       .from('supplier_profiles')
       .select(
-        'id, display_name, company_legal_name, business_type, address_street, address_city, address_postal_code, address_country, contact_phone, company_registration_number, tax_id, verification_status, company_registration_document_path, verification_submitted_at, stripe_connected_account_id, connect_account_type, connect_legacy_account_id, connect_account_livemode, connect_onboarding_status, connect_charges_enabled, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_default_currency, connect_country, connect_debit_negative_balances, connect_last_synced_at, payout_rail, payment_cycle, payout_wizard_draft, payout_wizard_draft_updated_at, archived_at'
+        'id, display_name, company_legal_name, business_type, address_street, address_city, address_postal_code, address_country, contact_phone, company_registration_number, tax_id, verification_status, company_registration_document_path, verification_submitted_at, stripe_connected_account_id, connect_account_type, connect_legacy_account_id, connect_account_livemode, connect_onboarding_status, connect_charges_enabled, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_default_currency, connect_country, connect_debit_negative_balances, connect_last_synced_at, connect_last_sync_error, payout_rail, payment_cycle, payout_wizard_draft, payout_wizard_draft_updated_at, archived_at'
       )
       .eq('id', supplierId)
       .maybeSingle();
@@ -1426,6 +1496,56 @@ serve(async (req) => {
       if (updErr) throw new Error(updErr.message);
     }
 
+    async function recordSyncFailure(message: string, disabledReason = 'sync_failed') {
+      const safe = redactStripeSecrets(message).slice(0, 240);
+      await admin
+        .from('supplier_profiles')
+        .update({
+          connect_last_sync_error: safe,
+          connect_disabled_reason:
+            profile.connect_disabled_reason === 'account_closed' ? 'account_closed' : disabledReason,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', supplierId);
+      profile.connect_disabled_reason = disabledReason;
+      (profile as { connect_last_sync_error?: string | null }).connect_last_sync_error = safe;
+    }
+
+    async function retrieveConnectAccount(accountId: string): Promise<
+      | { ok: true; account: Stripe.Account }
+      | { ok: false; inaccessible: boolean; message: string }
+    > {
+      try {
+        const account = await stripe.accounts.retrieve(accountId);
+        return { ok: true, account };
+      } catch (err) {
+        const message = err instanceof Error ? err.message : String(err);
+        return { ok: false, inaccessible: isConnectAccountInaccessibleError(message), message };
+      }
+    }
+
+    async function markRetainedAccountUnavailable(accountId: string, message: string) {
+      const safe = redactStripeSecrets(message).slice(0, 240);
+      await admin
+        .from('supplier_profiles')
+        .update({
+          connect_legacy_account_id: accountId,
+          stripe_connected_account_id: null,
+          connect_disabled_reason: 'retained_account_unavailable',
+          connect_last_sync_error: safe,
+          connect_account_livemode: false,
+          connect_onboarding_status: 'not_started',
+          connect_payouts_enabled: false,
+          connect_details_submitted: false,
+          updated_at: new Date().toISOString(),
+        })
+        .eq('id', supplierId);
+      profile.stripe_connected_account_id = null;
+      profile.connect_legacy_account_id = accountId;
+      profile.connect_disabled_reason = 'retained_account_unavailable';
+      profile.connect_account_livemode = false;
+    }
+
     async function syncAccount(accountId: string) {
       latestStripeTransfersStatus = undefined;
       let account: Stripe.Account;
@@ -1439,14 +1559,14 @@ serve(async (req) => {
         ) {
           throw new Error('This payout account is closed and remains on the supplier record.');
         }
-        // LIVE platform cannot retrieve TEST accounts — archive and force re-onboard.
-        if (platformMode === 'live') {
-          await archiveLinkedAccount(accountId);
+        if (isConnectAccountInaccessibleError(msg)) {
+          await markRetainedAccountUnavailable(accountId, msg);
           throw new Error(
-            `Connected account ${accountId} is not available on LIVE Stripe (archived). Start LIVE onboarding again.`
+            'The retained Stripe account is not available on this platform. A second account was not created until recovery confirms that.'
           );
         }
-        throw new Error(msg);
+        await recordSyncFailure(msg);
+        throw new Error('Stripe status could not be synchronized. The connected account was left unchanged.');
       }
       // Ownership: only allow accounts tagged to this supplier (or legacy untagged during TEST).
       const metaSupplier = (account.metadata?.traverion_supplier_id ?? '').trim();
@@ -1462,16 +1582,22 @@ serve(async (req) => {
           throw new Error('Connected account is missing supplier ownership metadata');
         }
       }
-      if (platformMode === 'live' && (account as { livemode?: boolean }).livemode === false) {
+      let v2: V2AccountSnapshot | null = null;
+      if (account.metadata?.traverion_account_api === 'v2' || platformMode === 'live' || platformMode === 'test') {
+        v2 = await stripeV2('GET', v2RetrievePath(accountId)).catch(() => null);
+      }
+      const v2Live = v2?.livemode === true;
+      const v2Test = v2?.livemode === false;
+      const v1Live = (account as { livemode?: boolean }).livemode === true;
+      const v1Test = (account as { livemode?: boolean }).livemode === false && !v2Live;
+      if (platformMode === 'live' && (v2Test || (v1Test && !v2))) {
         await archiveLinkedAccount(accountId);
         throw new Error('TEST connected accounts cannot be used on LIVE Traverion. Start LIVE onboarding again.');
       }
-      if (platformMode === 'test' && (account as { livemode?: boolean }).livemode === true) {
+      if (platformMode === 'test' && (v2Live || v1Live)) {
         throw new Error('LIVE connected accounts cannot be used on TEST Traverion.');
       }
-      let v2: V2AccountSnapshot | null = null;
-      if (account.metadata?.traverion_account_api === 'v2') {
-        v2 = await stripeV2('GET', v2RetrievePath(accountId)).catch(() => null);
+      if (account.metadata?.traverion_account_api === 'v2' || v2) {
         if (platformMode === 'test' && v2?.livemode === true) {
           throw new Error('LIVE connected accounts cannot be used on TEST Traverion.');
         }
@@ -1498,7 +1624,16 @@ serve(async (req) => {
         latestStripeTransfersStatus = account.capabilities.transfers;
         mirror = { ...mirror, stripe_transfers_status: account.capabilities.transfers };
       }
+      if (v2?.livemode === true) {
+        mirror = { ...mirror, connect_account_livemode: true };
+      } else if (v2?.livemode === false) {
+        mirror = { ...mirror, connect_account_livemode: false };
+      }
       await persistMirror(mirror);
+      await admin
+        .from('supplier_profiles')
+        .update({ connect_last_sync_error: null, connect_last_synced_at: new Date().toISOString() })
+        .eq('id', supplierId);
       return { account, mirror };
     }
 
@@ -1623,10 +1758,21 @@ serve(async (req) => {
       // A detached legacy account is restored only when it is not a closed payout account.
       const legacyId = (profile.connect_legacy_account_id as string | null) ?? null;
       if (platformMode === 'live' && legacyId && profile.connect_disabled_reason !== 'account_closed') {
-        try {
-          const legacy = await stripe.accounts.retrieve(legacyId);
-          if ((legacy as { livemode?: boolean }).livemode !== false) {
-            const mirror = mirrorConnectAccount(legacy as Parameters<typeof mirrorConnectAccount>[0]);
+        const retrieved = await retrieveConnectAccount(legacyId);
+        if (retrieved.ok) {
+          const v2Legacy = await stripeV2('GET', v2RetrievePath(legacyId)).catch(() => null);
+          const legacyLive = v2Legacy?.livemode === true || (retrieved.account as { livemode?: boolean }).livemode !== false;
+          if (legacyLive) {
+            const owner = (retrieved.account.metadata?.traverion_supplier_id ?? '').trim();
+            if (owner && owner !== supplierId) {
+              await stripe.accounts.update(legacyId, {
+                metadata: {
+                  ...(retrieved.account.metadata ?? {}),
+                  traverion_supplier_id: supplierId!,
+                },
+              });
+            }
+            const mirror = mirrorConnectAccount(retrieved.account as Parameters<typeof mirrorConnectAccount>[0]);
             await admin
               .from('supplier_profiles')
               .update({
@@ -1634,6 +1780,8 @@ serve(async (req) => {
                 connect_account_livemode: true,
                 stripe_connected_account_id: legacyId,
                 connect_legacy_account_id: null,
+                connect_last_sync_error: null,
+                connect_disabled_reason: mirror.connect_disabled_reason,
                 updated_at: new Date().toISOString(),
               })
               .eq('id', supplierId);
@@ -1641,22 +1789,37 @@ serve(async (req) => {
             profile.connect_account_type = mirror.connect_account_type || 'express';
             profile.connect_account_livemode = true;
             profile.connect_legacy_account_id = null;
+            profile.connect_disabled_reason = mirror.connect_disabled_reason;
             return {
               accountId: legacyId,
-              accountType: mirror.connect_account_type || (legacy.type as string) || 'express',
+              accountType: mirror.connect_account_type || (retrieved.account.type as string) || 'express',
             };
           }
-        } catch {
-          // Fall through only if legacy cannot be restored.
+        } else if (!retrieved.inaccessible) {
+          await recordSyncFailure(retrieved.message);
+          throw new Error('Stripe status could not be synchronized. The connected account was left unchanged.');
+        } else {
+          await markRetainedAccountUnavailable(legacyId, retrieved.message);
+          await admin
+            .from('supplier_profiles')
+            .update({
+              connect_disabled_reason: 'retained_account_unavailable',
+              connect_last_sync_error: retrieved.message.slice(0, 240),
+              updated_at: new Date().toISOString(),
+            })
+            .eq('connect_legacy_account_id', legacyId);
+          await admin
+            .from('supplier_profiles')
+            .update({
+              connect_disabled_reason: 'retained_account_unavailable',
+              connect_last_sync_error: retrieved.message.slice(0, 240),
+              updated_at: new Date().toISOString(),
+            })
+            .eq('stripe_connected_account_id', legacyId);
         }
       }
-      if (platformMode === 'live' && legacyId && profile.connect_disabled_reason !== 'account_closed') {
-        throw new Error(
-          'A LIVE connected account already exists for this supplier and must be restored by Traverion support — refusing to create a second LIVE account.'
-        );
-      }
 
-      const claim = await claimConnectCreate(supplierId!);
+      let claim = await claimConnectCreate(supplierId!);
       if (claim.action === 'refuse' && (claim.reason === 'archived' || claim.reason === 'account_closed')) {
         throw new Error('This payout account is closed and remains on the supplier record.');
       }
@@ -1672,13 +1835,65 @@ serve(async (req) => {
         };
       }
       if (claim.action === 'reauthorize') {
-        const retainedId = await reauthorizeRetainedAccount(supplierId!);
-        profile.stripe_connected_account_id = retainedId;
-        const reused = await syncAccount(retainedId);
-        return {
-          accountId: retainedId,
-          accountType: reused.mirror.connect_account_type || (reused.account.type as string) || 'custom',
-        };
+        const candidateId = (claim.account_id ?? '').trim();
+        if (candidateId) {
+          const retrieved = await retrieveConnectAccount(candidateId);
+          if (!retrieved.ok && retrieved.inaccessible) {
+            await admin
+              .from('supplier_profiles')
+              .update({
+                connect_disabled_reason: 'retained_account_unavailable',
+                connect_last_sync_error: retrieved.message.slice(0, 240),
+                updated_at: new Date().toISOString(),
+              })
+              .eq('stripe_connected_account_id', candidateId);
+            await admin
+              .from('supplier_profiles')
+              .update({
+                connect_disabled_reason: 'retained_account_unavailable',
+                connect_last_sync_error: retrieved.message.slice(0, 240),
+                updated_at: new Date().toISOString(),
+              })
+              .eq('connect_legacy_account_id', candidateId)
+              .is('stripe_connected_account_id', null);
+            claim = await claimConnectCreate(supplierId!);
+          } else if (!retrieved.ok) {
+            await recordSyncFailure(retrieved.message);
+            throw new Error('Stripe status could not be synchronized. The connected account was left unchanged.');
+          } else {
+            const v2Candidate = await stripeV2('GET', v2RetrievePath(candidateId)).catch(() => null);
+            const retrievedLive =
+              v2Candidate?.livemode === true || (retrieved.account as { livemode?: boolean }).livemode === true;
+            if (platformMode === 'live' && !retrievedLive) {
+              await admin
+                .from('supplier_profiles')
+                .update({
+                  connect_disabled_reason: 'retained_account_unavailable',
+                  connect_last_sync_error: 'A TEST retained account cannot be reused on LIVE Traverion.',
+                  updated_at: new Date().toISOString(),
+                })
+                .eq('stripe_connected_account_id', candidateId);
+              claim = await claimConnectCreate(supplierId!);
+            } else {
+              const retainedId = await reauthorizeRetainedAccount(supplierId!);
+              profile.stripe_connected_account_id = retainedId;
+              const owner = (retrieved.account.metadata?.traverion_supplier_id ?? '').trim();
+              if (owner && owner !== supplierId) {
+                await stripe.accounts.update(retainedId, {
+                  metadata: {
+                    ...(retrieved.account.metadata ?? {}),
+                    traverion_supplier_id: supplierId!,
+                  },
+                });
+              }
+              const reused = await syncAccount(retainedId);
+              return {
+                accountId: retainedId,
+                accountType: reused.mirror.connect_account_type || (reused.account.type as string) || 'custom',
+              };
+            }
+          }
+        }
       }
 
       if (platformMode === 'live') {
@@ -1836,6 +2051,32 @@ serve(async (req) => {
         now;
       // The draft row is the saved copy. Do not retrieve the payout account on every step.
       return json({ success: true, action: 'save_wizard_draft', wizard_draft_updated_at: now });
+    }
+
+    if (action === 'admin_refresh_connect') {
+      if (!serviceRoleAuthorized) {
+        return json({ success: false, error: 'Unauthorized' }, 401);
+      }
+      if (profile.stripe_connected_account_id) {
+        const { mirror } = await syncAccount(profile.stripe_connected_account_id);
+        const classified = classifyConnectAdminStatus({
+          ...profile,
+          ...mirror,
+          verification_submitted_at: profile.verification_submitted_at as string | null,
+        });
+        return json({
+          success: true,
+          action,
+          wrote: true,
+          account_id_masked: maskConnectAccountId(profile.stripe_connected_account_id as string),
+          status: classified,
+          connect_last_synced_at: new Date().toISOString(),
+          requirements: [
+            ...(mirror.connect_requirements_currently_due ?? []),
+            ...(mirror.connect_requirements_past_due ?? []),
+          ],
+        });
+      }
     }
 
     if (action === 'status' || action === 'refresh') {
@@ -3012,10 +3253,26 @@ serve(async (req) => {
       return json({ success: true, queued: true, created_account: false });
     }
 
-    if (action === 'submit_stored_application' || action === 'provision_saved_application') {
+    if (action === 'submit_stored_application' || action === 'provision_saved_application' || action === 'admin_refresh_connect') {
       let accountId = (profile.stripe_connected_account_id ?? '').trim();
       let createdAccount = false;
-      const replaySaved = action === 'provision_saved_application' && serviceRoleAuthorized;
+      let replaySaved = action === 'provision_saved_application' && serviceRoleAuthorized;
+      if (action === 'admin_refresh_connect' && serviceRoleAuthorized) {
+        const { data: priorAcceptance } = await admin
+          .from('financial_audit_log')
+          .select('id')
+          .eq('supplier_id', supplierId)
+          .eq('action', 'supplier_recipient_agreement_accepted')
+          .limit(1);
+        if (!priorAcceptance?.length) {
+          return json({
+            success: false,
+            error: 'The recipient agreement has not been accepted. Refresh will not invent that acceptance.',
+            created_account: false,
+          }, 409);
+        }
+        replaySaved = true;
+      }
       const supplierConsent = (!serviceRoleAuthorized || Boolean(storedAcceptance)) && !replaySaved;
       if (storedAcceptance) {
         if (storedAcceptance.termsVersion !== SUPPLIER_TERMS_VERSION || storedAcceptance.agreementVersion !== STRIPE_RECIPIENT_AGREEMENT.version) {

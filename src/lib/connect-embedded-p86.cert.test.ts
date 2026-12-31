@@ -33,7 +33,7 @@ describe('P8.6 embedded Connect production certification (unit/source)', () => {
   });
 
   it('refuses second LIVE account and restores legacy LIVE Express', () => {
-    expect(edge).toContain('refusing to create a second LIVE account');
+    expect(edge).toContain('retained_account_unavailable');
     expect(edge).toContain('connect_legacy_account_id');
   });
 
@@ -47,7 +47,8 @@ describe('P8.6 embedded Connect production certification (unit/source)', () => {
   });
 
   it('webhook maps Connect accounts via stripe_connected_account_id (not hardcoded dup)', () => {
-    expect(webhook).toContain("eq('stripe_connected_account_id', accountId)");
+    expect(webhook).toContain('stripe_connected_account_id.eq.');
+    expect(webhook).toContain('connect_legacy_account_id.eq.');
     expect(webhook).not.toContain(DUPLICATE);
     expect(settings).not.toContain(DUPLICATE);
     expect(CANONICAL).toMatch(/^acct_1UcAx/);

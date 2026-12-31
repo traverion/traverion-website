@@ -133,6 +133,8 @@ import {
 import { beginAuthTransition, failAuthTransition, succeedAuthTransition } from '../../lib/auth-transition';
 import { supabase } from '../../lib/supabase';
 import { supplierVerificationState } from '../../lib/supplier-verification-state';
+import { supplierConnectActionCopy } from '../../../supabase/functions/_shared/stripe-connect-status';
+import { onboardingScreenForRequirement } from '../../lib/identity-requirements';
 
 function ReviewSection({ title, onEdit, children }: { title: string; onEdit: () => void; children: ReactNode }) {
   return (
@@ -1969,6 +1971,7 @@ export default function SupplierOnboardingFlow({
   const progressPct = (overall.index / Math.max(overall.total, 1)) * 100;
   const controlsLocked = busy || documentBusy || identityBusy || reviewBusy || submissionLocked || busyTarget !== null;
   const verification = supplierVerificationState(profile);
+  const connectAction = supplierConnectActionCopy(profile);
   const companyPresentation = companyOnboardingPresentation({
     verified: (profile?.verification_status ?? '').toLowerCase() === 'verified',
     pendingReview:
@@ -2917,6 +2920,27 @@ export default function SupplierOnboardingFlow({
                 <p key={item}>{item}</p>
               ))}
               <p className="supplier-onboarding__body">{verification.next}</p>
+              {connectAction ? (
+                <div className="supplier-onboarding__body">
+                  <p>{connectAction.title}</p>
+                  <p>{connectAction.body}</p>
+                  {connectAction.actionLabel ? (
+                    <button
+                      type="button"
+                      className="tv-btn-secondary min-h-11 px-3 text-sm"
+                      onClick={() => {
+                        const due = [
+                          ...(profile?.connect_requirements_currently_due ?? []),
+                          ...(profile?.connect_requirements_past_due ?? []),
+                        ].find((item) => !/pending_verification/i.test(String(item)));
+                        setScreen(due ? onboardingScreenForRequirement(String(due)) : 'status');
+                      }}
+                    >
+                      {connectAction.actionLabel}
+                    </button>
+                  ) : null}
+                </div>
+              ) : null}
             </div>
           ) : null}
           {error ? (

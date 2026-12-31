@@ -73,6 +73,7 @@ export type SupplierProfileRow = {
   connect_country?: string | null;
   connect_debit_negative_balances?: boolean | null;
   connect_last_synced_at?: string | null;
+  connect_last_sync_error?: string | null;
   stripe_transfers_status?: string | null;
   connect_account_closed_at?: string | null;
   welcome_email_sent_at: string | null;

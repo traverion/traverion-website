@@ -326,7 +326,8 @@ describe('Accounts v2 TEST recipient configuration', () => {
     expect(supplierPath).toContain('reauthorizeRetainedAccount');
     expect(supplierPath.indexOf("claim.action === 'reauthorize'")).toBeLessThan(supplierGateAt);
     expect(supplierPath).toContain("claim.action === 'in_progress'");
-    expect(supplierPath).toContain('refusing to create a second LIVE account');
+    expect(supplierPath).toContain('retained_account_unavailable');
+    expect(supplierPath).toContain('retrieveConnectAccount');
     expect(supplierPath).toContain('releaseConnectCreateClaim');
 
     const adminPath = edge.slice(

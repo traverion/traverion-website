@@ -77,7 +77,7 @@ describe('P8.8 unified payout setup wizard (unit/source)', () => {
 
   it('keeps Express auth rules and refuses in-place type change (no RN migration)', () => {
     expect(edge).toContain("ensured.accountType === 'custom'");
-    expect(edge).toContain('refusing to create a second LIVE account');
+    expect(edge).toContain('retained_account_unavailable');
     expect(wizard).not.toContain('acct_1UcBXT2FvgTkBmd2');
     expect(settings).not.toContain('acct_1UcBXT2FvgTkBmd2');
   });

@@ -11,10 +11,11 @@ import StatusChip from '../StatusChip';
 import EmptyState from '../EmptyState';
 import ConfirmDialog from '../feedback/ConfirmDialog';
 import { beginMilestone, failMilestone, succeedMilestone } from '../../lib/feedback';
+import { stripeRecipientVerificationComplete } from '../../../supabase/functions/_shared/stripe-recipient-verification';
 import {
-  stripeRecipientSupplierRequirements,
-  stripeRecipientVerificationComplete,
-} from '../../../supabase/functions/_shared/stripe-recipient-verification';
+  classifyConnectAdminStatus,
+  maskConnectAccountId,
+} from '../../../supabase/functions/_shared/stripe-connect-status';
 
 type QueueRow = {
   id: string;
@@ -30,6 +31,7 @@ type QueueRow = {
   payout_verification_submitted_at: string | null;
   payout_verification_feedback: string | null;
   stripe_connected_account_id?: string | null;
+  connect_legacy_account_id?: string | null;
   connect_onboarding_status?: string | null;
   connect_payouts_enabled?: boolean | null;
   connect_details_submitted?: boolean | null;
@@ -37,6 +39,9 @@ type QueueRow = {
   connect_requirements_currently_due?: string[] | null;
   connect_requirements_past_due?: string[] | null;
   connect_account_livemode?: boolean | null;
+  connect_last_synced_at?: string | null;
+  connect_last_sync_error?: string | null;
+  stripe_transfers_status?: string | null;
   updated_at: string | null;
 };
 
@@ -99,6 +104,27 @@ export default function AdminSupplierVerificationPanel() {
     }
     setExpandedId(id);
     void loadDetail(id);
+  };
+
+  const refreshStripeStatus = async (supplierId: string) => {
+    setError(null);
+    setActingId(supplierId);
+    const milestoneId = beginMilestone('Refreshing Stripe status', 'Retrieving the authoritative Stripe account.');
+    try {
+      await invokeAdminEdgeFunction({ action: 'refresh_connect_status', supplierId });
+      await loadQueue(true);
+      succeedMilestone(milestoneId, true, {
+        title: 'Stripe status refreshed',
+        message: 'The connected account was retrieved from Stripe and synchronized.',
+        page: 'admin',
+      });
+    } catch (e) {
+      const message = e instanceof Error ? e.message : 'Stripe refresh failed';
+      setError(message);
+      failMilestone(milestoneId, message);
+    } finally {
+      setActingId(null);
+    }
   };
 
   const retrySync = async (supplierId: string) => {
@@ -321,7 +347,12 @@ export default function AdminSupplierVerificationPanel() {
             row.verification_status === 'pending' &&
             (row.verification_submitted_at ?? '').trim() !== '';
           const stripeReady = stripeRecipientVerificationComplete(row);
-          const supplierStillNeeded = stripeRecipientSupplierRequirements(row).length > 0;
+          const connectStatus = classifyConnectAdminStatus(row);
+          const maskedAccount = maskConnectAccountId(row.stripe_connected_account_id || row.connect_legacy_account_id);
+          const outstanding = [
+            ...(row.connect_requirements_currently_due ?? []),
+            ...(row.connect_requirements_past_due ?? []),
+          ];
           const payPending =
             row.payout_verification_status === 'pending' &&
             (row.payout_verification_submitted_at ?? '').trim() !== '';
@@ -398,11 +429,32 @@ export default function AdminSupplierVerificationPanel() {
                         placeholder="e.g. Registration document is unreadable — please upload a clearer PDF."
                         className="tv-input w-full text-sm"
                       />
+                      <div className="rounded-lg bg-paper-raised px-2.5 py-2 text-xs text-ink-muted space-y-1">
+                        <p className="font-medium text-ink">{connectStatus.label}</p>
+                        <p>{connectStatus.explanation}</p>
+                        <p>Connected account: {maskedAccount ?? 'None attached'}</p>
+                        <p>
+                          Last successful synchronization:{' '}
+                          {row.connect_last_synced_at
+                            ? new Date(row.connect_last_synced_at).toLocaleString()
+                            : 'Never'}
+                        </p>
+                        {outstanding.length > 0 ? <p>Outstanding requirements: {outstanding.join(', ')}</p> : null}
+                        {row.connect_last_sync_error ? <p>Synchronization error: {row.connect_last_sync_error}</p> : null}
+                        <button
+                          type="button"
+                          className="tv-btn-secondary min-h-11 px-3 text-sm"
+                          disabled={actingId === row.id}
+                          onClick={() => void refreshStripeStatus(row.id)}
+                        >
+                          Refresh Stripe status
+                        </button>
+                      </div>
                       {!businessApproved && !stripeReady ? (
                         <p className="text-xs text-ink-muted">
-                          {supplierStillNeeded
-                            ? 'Stripe still needs details from the supplier. Approval stays closed.'
-                            : 'Stripe is still verifying this supplier. Approval opens when that finishes.'}
+                          {connectStatus.readyForApproval
+                            ? 'Stripe verification is complete. Approval can proceed.'
+                            : `${connectStatus.label}. Approval stays closed.`}
                         </p>
                       ) : null}
                       <div className="flex flex-wrap gap-2 pt-1">

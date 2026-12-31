@@ -219,6 +219,9 @@ type Body = {
     | 'live_payout_pilot_authorize'
     | 'live_payout_pilot_disable'
     | 'inspect_connect_readiness'
+    | 'refresh_connect_status'
+    | 'inspect_supplier_offboarding'
+    | 'permanently_offboard_supplier'
     | 'inspect_connect_webhook_coverage'
     | 'payout_readiness_status'
     | 'platform_liquidity_status'
@@ -252,6 +255,7 @@ type Body = {
   ownerConfirmed?: boolean;
   stripeVerificationAcknowledged?: boolean;
   confirmLivePilot?: boolean;
+  confirmPhrase?: string;
   livePilotNote?: string;
   livePilotExpiresAt?: string;
   connectedAccountId?: string;
@@ -506,7 +510,7 @@ serve(async (req) => {
   }
 
   const listSel =
-    'id, display_name, company_legal_name, business_type, address_country, verification_status, verification_submitted_at, business_approved_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_closed_at, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, created_at, updated_at';
+    'id, display_name, company_legal_name, business_type, address_country, verification_status, verification_submitted_at, business_approved_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, connect_legacy_account_id, stripe_transfers_status, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_account_closed_at, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, connect_last_synced_at, connect_last_sync_error, created_at, updated_at';
 
   const detailSel =
     'id, display_name, contact_phone, company_legal_name, business_type, company_registration_number, managing_directors, business_address, address_street, address_country, address_city, address_postal_code, tax_id, vat_id, payout_iban, payout_bic, payout_method, payout_paypal_email, payout_iban_last4, verification_status, verification_submitted_at, business_verification_feedback, payout_verification_status, payout_verification_submitted_at, payout_verification_feedback, stripe_connected_account_id, connect_onboarding_status, connect_payouts_enabled, connect_details_submitted, connect_disabled_reason, connect_requirements_currently_due, connect_requirements_past_due, connect_account_livemode, identity_document_path, company_registration_document_path, business_logo_url, insurance_policy_number, insurance_coverage, insurance_start, insurance_end, insurance_provider, created_at, updated_at';
@@ -2243,6 +2247,118 @@ serve(async (req) => {
     const payload = await res.json().catch(() => ({}));
     if (!res.ok) return json({ error: payload.error || 'inspect_failed' }, res.status);
     return json(payload);
+  }
+
+  if (body.action === 'refresh_connect_status') {
+    const supplierId = typeof body.supplierId === 'string' ? body.supplierId.trim() : '';
+    if (!supplierId) return json({ error: 'supplierId required' }, 400);
+    const serviceKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') ?? '';
+    const supabaseUrl = Deno.env.get('SUPABASE_URL') ?? '';
+    const res = await fetch(`${supabaseUrl}/functions/v1/connect-supplier-onboarding`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${serviceKey}`,
+        apikey: serviceKey,
+        'Content-Type': 'application/json',
+      },
+      body: JSON.stringify({ action: 'admin_refresh_connect', supplier_id: supplierId }),
+    });
+    const payload = await res.json().catch(() => ({}));
+    if (!res.ok) return json({ error: payload.error || 'refresh_failed', payload }, res.status);
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'refresh_connect_status', supplierId, {});
+    return json(payload);
+  }
+
+  if (body.action === 'inspect_supplier_offboarding' || body.action === 'permanently_offboard_supplier') {
+    if (staffRole !== 'owner') return json({ error: 'Only the owner can permanently offboard a supplier.' }, 403);
+    const supplierId = typeof body.supplierId === 'string' ? body.supplierId.trim() : '';
+    if (!supplierId) return json({ error: 'supplierId required' }, 400);
+    const { data: blocker, error: blockerErr } = await admin.rpc('supplier_offboarding_blockers', {
+      p_supplier_id: supplierId,
+    });
+    if (blockerErr) return json({ error: blockerErr.message }, 500);
+    const { data: profile, error: profileErr } = await admin
+      .from('supplier_profiles')
+      .select('id, archived_at, stripe_connected_account_id, connect_legacy_account_id, connect_disabled_reason')
+      .eq('id', supplierId)
+      .maybeSingle();
+    if (profileErr) return json({ error: profileErr.message }, 500);
+    if (!profile) return json({ error: 'Supplier not found' }, 404);
+    const accountId = String(profile.stripe_connected_account_id || profile.connect_legacy_account_id || '').trim();
+    let stripeBalanceMinor: number | null = null;
+    let stripeBalanceKnown = false;
+    if (accountId) {
+      const stripeMoney = resolveStripeMoneySecretFromEnv(Deno.env);
+      if (stripeMoney.ok) {
+        const balanceRes = await fetch('https://api.stripe.com/v1/balance', {
+          headers: {
+            Authorization: `Bearer ${stripeMoney.secret}`,
+            'Stripe-Account': accountId,
+          },
+        });
+        if (balanceRes.ok) {
+          const balance = await balanceRes.json() as { available?: Array<{ amount?: number }>; pending?: Array<{ amount?: number }> };
+          const available = (balance.available ?? []).reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
+          const pending = (balance.pending ?? []).reduce((sum, row) => sum + Number(row.amount ?? 0), 0);
+          stripeBalanceMinor = available + pending;
+          stripeBalanceKnown = true;
+        }
+      }
+    }
+    const blockers = [
+      typeof blocker === 'string' && blocker ? blocker : null,
+      !profile.archived_at ? 'Archive the supplier before permanent Stripe offboarding.' : null,
+      accountId && !stripeBalanceKnown ? 'The Stripe balance could not be confirmed.' : null,
+      stripeBalanceKnown && stripeBalanceMinor !== 0 ? 'The Stripe connected account still has a balance.' : null,
+    ].filter(Boolean);
+    if (body.action === 'inspect_supplier_offboarding') {
+      return json({
+        ok: blockers.length === 0,
+        blockers,
+        account_retained: Boolean(accountId),
+        stripe_balance_minor: stripeBalanceMinor,
+      });
+    }
+    if (body.ownerConfirmed !== true || body.confirmPhrase !== 'CLOSE STRIPE ACCOUNT') {
+      return json({ error: 'Permanent Stripe closure requires explicit owner confirmation.' }, 400);
+    }
+    if (blockers.length > 0) return json({ error: blockers[0], blockers }, 409);
+    if (!accountId) {
+      if (adminEmail) await recordAdminAudit(admin, adminEmail, 'permanently_offboard_supplier', supplierId, { stripe: 'none' });
+      return json({ ok: true, closed: false, reason: 'no_connect_account' });
+    }
+    const stripeMoney = resolveStripeMoneySecretFromEnv(Deno.env);
+    if (!stripeMoney.ok) return json({ error: stripeMoney.error }, stripeMoney.status);
+    const closeRes = await fetch(`https://api.stripe.com/v2/core/accounts/${accountId}/close`, {
+      method: 'POST',
+      headers: {
+        Authorization: `Bearer ${stripeMoney.secret}`,
+        'Stripe-Version': '2026-10-28.preview',
+        'Content-Type': 'application/json',
+        'Idempotency-Key': `supplier-offboard-${supplierId}-${accountId}`,
+      },
+      body: JSON.stringify({ applied_configurations: ['recipient'] }),
+    });
+    if (!closeRes.ok) {
+      return json({ error: 'Stripe did not close the connected account.', executed: false }, 409);
+    }
+    const closedPayload = await closeRes.json().catch(() => ({})) as { closed?: boolean; id?: string };
+    if (closedPayload.closed !== true && closedPayload.id !== accountId) {
+      return json({ error: 'Stripe closure was not confirmed.', executed: false }, 409);
+    }
+    const nowIso = new Date().toISOString();
+    await admin
+      .from('supplier_profiles')
+      .update({
+        connect_disabled_reason: 'account_closed',
+        connect_onboarding_status: 'rejected',
+        connect_payouts_enabled: false,
+        connect_account_closed_at: nowIso,
+        updated_at: nowIso,
+      })
+      .eq('id', supplierId);
+    if (adminEmail) await recordAdminAudit(admin, adminEmail, 'permanently_offboard_supplier', supplierId, { closed: true, records_preserved: true });
+    return json({ ok: true, closed: true, records_preserved: true });
   }
 
   if (body.action === 'inspect_connect_webhook_coverage') {

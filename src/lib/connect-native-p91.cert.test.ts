@@ -83,7 +83,7 @@ describe('P9.1 native payout onboarding (unit/source)', () => {
   });
 
   it('keeps LIVE Express migration guards in the edge function', () => {
-    expect(edge).toContain('refusing to create a second LIVE account');
+    expect(edge).toContain('retained_account_unavailable');
     expect(edge).toContain('start_native_custom');
     expect(edge).toContain('disable_stripe_user_authentication');
     expect(edge).toContain("type: 'custom'");

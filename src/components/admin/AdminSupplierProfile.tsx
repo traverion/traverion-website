@@ -430,7 +430,7 @@ export default function AdminSupplierProfile({
                   <p className="text-[#52525b]">
                     {detail.closure_blockers.length
                       ? `Close Stripe account and archive is blocked. ${detail.closure_blockers.join(' ')}`
-                      : 'Close Stripe account and archive stays on the existing protected reset flow and is not started from this page while safeguards are being reviewed.'}
+                      : 'Archive keeps the Stripe account, agreement, and audit history. Permanent Stripe closure is a separate owner-confirmed step after archive, and only when no earnings, settlements, transfers, refunds, disputes, recovery debts, balances, or customer obligations remain.'}
                   </p>
                 </div>
               ) : null}
