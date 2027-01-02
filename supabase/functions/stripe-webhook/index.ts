@@ -25,6 +25,7 @@ import {
   webhookSigningSecrets,
 } from '../_shared/stripe-payment-mode.ts';
 import { mirrorConnectAccount } from '../_shared/connect-account-mirror.ts';
+import { readStripeBankLast4 } from '../_shared/stripe-bank-last4.ts';
 import {
   ACCOUNTS_V2_STRIPE_VERSION,
   V2_RETRIEVE_INCLUDE,
@@ -1518,6 +1519,13 @@ serve(async (req) => {
         if (!savedMirror) {
           await markProcessed('processed', 'stale_connect_event');
           return json({ success: true, eventId: event.id, status: 'stale_connect_event' });
+        }
+        const bankLast4 = await readStripeBankLast4(stripe, accountId);
+        if (bankLast4) {
+          await admin
+            .from('supplier_profiles')
+            .update({ payout_iban_last4: bankLast4, updated_at: eventIso })
+            .eq('id', supplier!.id);
         }
         const dueNow = [
           ...(Array.isArray(mirror.connect_requirements_currently_due) ? mirror.connect_requirements_currently_due : []),

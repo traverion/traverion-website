@@ -37,6 +37,7 @@ import {
   type V2AccountSnapshot,
 } from '../_shared/accounts-v2-config.ts';
 import { applyAuthoritativeV2Status } from '../_shared/accounts-v2-webhook.ts';
+import { readStripeBankLast4 } from '../_shared/stripe-bank-last4.ts';
 import {
   ACCOUNTS_V2_WEBHOOK_EVENTS,
   CONNECT_WEBHOOK_EVENTS,
@@ -1630,9 +1631,14 @@ serve(async (req) => {
         mirror = { ...mirror, connect_account_livemode: false };
       }
       await persistMirror(mirror);
+      const bankLast4 = await readStripeBankLast4(stripe, accountId);
       await admin
         .from('supplier_profiles')
-        .update({ connect_last_sync_error: null, connect_last_synced_at: new Date().toISOString() })
+        .update({
+          ...(bankLast4 ? { payout_iban_last4: bankLast4 } : {}),
+          connect_last_sync_error: null,
+          connect_last_synced_at: new Date().toISOString(),
+        })
         .eq('id', supplierId);
       return { account, mirror };
     }

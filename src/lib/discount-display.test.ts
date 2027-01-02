@@ -150,7 +150,7 @@ describe('stay money truth vs leftover listing discounts', () => {
         ],
       ],
     ]);
-    const shown = getDisplayPriceForTour(stay, discounts);
+    const shown = getDisplayPriceForTour(stay, discounts, new Date('2026-06-15T12:00:00.000Z'));
     expect(shown.price).toBe(100);
     expect(shown.originalPrice).toBe(200);
     expect(shown.label).toMatch(/50%/);

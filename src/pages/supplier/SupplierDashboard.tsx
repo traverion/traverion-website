@@ -6,6 +6,7 @@ import { USER_ERROR } from '../../lib/userFacingError';
 import { AlertCircle, Calendar, ChevronRight } from 'lucide-react';
 import { supplierVerificationState } from '../../lib/supplier-verification-state';
 import { partnerOnboardingPresence, supplierSetupResumeHref } from '../../lib/supplier-onboarding-progress';
+import { partnerHomeRequirements } from '../../lib/partner-home-requirements';
 import SupplierVerificationCard from '../../components/supplier/SupplierVerificationCard';
 import { supabase } from '../../lib/supabase';
 import { useSupplierAuth } from '../../contexts/SupplierAuthContext';
@@ -503,19 +504,7 @@ export default function SupplierDashboard() {
     () => (profile ? supplierVerificationState(profile) : null),
     [profile]
   );
-  const [onboardingGaps, setOnboardingGaps] = useState<string[]>([]);
-  useEffect(() => {
-    if (!profile?.id || !supabase || (profile.verification_status ?? '').toLowerCase() !== 'verified') return;
-    let cancelled = false;
-    void supabase.rpc('supplier_onboarding_field_gaps', { p_supplier_id: profile.id }).then(({ data }) => {
-      if (cancelled || !data || typeof data !== 'object') return;
-      const missing = (data as { missing?: unknown }).missing;
-      setOnboardingGaps(Array.isArray(missing) ? missing.filter((item) => typeof item === 'string') : []);
-    });
-    return () => {
-      cancelled = true;
-    };
-  }, [profile?.id, profile?.verification_status]);
+  const homeRequirements = useMemo(() => partnerHomeRequirements(profile), [profile]);
   useEffect(() => {
     if (!user?.id || !supabase) return;
     const client = supabase;
@@ -902,23 +891,35 @@ export default function SupplierDashboard() {
         />
       ) : null}
 
-      {profile?.verification_status === 'verified' && onboardingGaps.length > 0 ? (
-        <section className="partner-home-section" data-onboarding-gaps="1" aria-label="Missing business details">
-          <div className="partner-home__panel px-4 py-4 sm:px-5">
-            <h2 className="text-[0.95rem] font-semibold text-ink">Details to add later</h2>
-            <p className="mt-1 text-[13px] leading-snug text-ink-muted">
-              {onboardingGaps
-                .map((gap) =>
-                  gap === 'contact_phone'
-                    ? 'contact phone'
-                    : gap === 'identity_record'
-                      ? 'identity record'
-                      : gap === 'payout_iban_last4'
-                        ? 'payout account last four'
-                        : gap
-                )
-                .join(', ')}
-            </p>
+      {homeRequirements.length > 0 ? (
+        <section className="partner-home-section" data-onboarding-gaps="1" aria-label="Account requirements">
+          <div className="partner-home__panel space-y-3 px-4 py-4 sm:px-5">
+            {homeRequirements.map((requirement) => (
+              <div key={requirement.id} className="rounded-xl border border-slate-200/80 bg-white px-4 py-3">
+                <p className="text-[11px] font-semibold uppercase tracking-[0.06em] text-ink-muted">
+                  {requirement.kind === 'blocking'
+                    ? 'Needed for payouts'
+                    : requirement.kind === 'in_progress'
+                      ? 'Verification in progress'
+                      : requirement.kind === 'optional'
+                        ? 'Optional'
+                        : 'Needed'}
+                </p>
+                <h2 className="mt-1 text-[0.95rem] font-semibold text-ink">{requirement.title}</h2>
+                <p className="mt-1 text-[13px] leading-snug text-ink-muted">{requirement.description}</p>
+                <p className="mt-1 text-[13px] leading-snug text-ink-muted">{requirement.why}</p>
+                <p className="mt-1 text-[13px] leading-snug text-ink">{requirement.instructions}</p>
+                {requirement.actionLabel && requirement.href ? (
+                  <button
+                    type="button"
+                    className="tv-btn-primary mt-3 inline-flex min-h-10 items-center px-3 text-[13px]"
+                    onClick={() => navigateSupplierUrl(requirement.href!)}
+                  >
+                    {requirement.actionLabel}
+                  </button>
+                ) : null}
+              </div>
+            ))}
           </div>
         </section>
       ) : null}

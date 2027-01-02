@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   isSupplierBusinessProfileComplete,
   isSupplierBusinessProfileCompleteForPublish,
+  isSupplierBankingReadyForPublish,
   isSupplierReadyToPublishTours,
   partnerPayoutVerifiedStatusNote,
 } from './supplierOnboarding';
@@ -68,6 +69,32 @@ describe('verified supplier publish gate', () => {
     const row = profile({ company_registration_document_path: null });
     expect(isSupplierBusinessProfileComplete(row)).toBe(false);
     expect(isSupplierBusinessProfileCompleteForPublish(row)).toBe(true);
+    expect(isSupplierReadyToPublishTours(row)).toBe(true);
+  });
+
+  it('blocks publish when bank details are genuinely missing', () => {
+    const row = profile({
+      payout_iban: null,
+      payout_bic: null,
+      payout_iban_last4: null,
+      payout_verification_status: null,
+      stripe_connected_account_id: 'acct_live',
+      connect_payouts_enabled: false,
+    });
+    expect(isSupplierBankingReadyForPublish(row)).toBe(false);
+    expect(isSupplierReadyToPublishTours(row)).toBe(false);
+  });
+
+  it('does not block publish when only last-four metadata is missing and Connect payouts are enabled', () => {
+    const row = profile({
+      payout_iban: null,
+      payout_bic: null,
+      payout_iban_last4: null,
+      payout_verification_status: null,
+      stripe_connected_account_id: 'acct_live',
+      connect_payouts_enabled: true,
+    });
+    expect(isSupplierBankingReadyForPublish(row)).toBe(true);
     expect(isSupplierReadyToPublishTours(row)).toBe(true);
   });
 

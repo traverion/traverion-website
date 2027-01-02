@@ -44,9 +44,19 @@ export function classifySupplierFinancialReadiness(
   const traverionApplicationApproved = String(input.verification_status ?? '').toLowerCase() === 'verified';
   const identityVerificationComplete = input.connect_details_submitted === true;
   const stripeOnboardingComplete = String(input.connect_onboarding_status ?? '').toLowerCase() === 'complete';
+  const dueRequirements = [
+    ...(Array.isArray(input.connect_requirements_currently_due) ? input.connect_requirements_currently_due : []),
+    ...(Array.isArray(input.connect_requirements_past_due) ? input.connect_requirements_past_due : []),
+  ].map((item) => String(item));
+  const bankRequirementOpen = dueRequirements.some((item) => /external_account|bank_account/i.test(item));
   const bankDetailsSubmitted =
-    Boolean(input.payout_iban_last4) ||
-    ['verified', 'pending'].includes(String(input.payout_verification_status ?? '').toLowerCase());
+    !bankRequirementOpen &&
+    (Boolean(input.payout_iban_last4) ||
+      ['verified', 'pending'].includes(String(input.payout_verification_status ?? '').toLowerCase()) ||
+      input.connect_payouts_enabled === true ||
+      (Boolean(input.stripe_connected_account_id) &&
+        String(input.connect_onboarding_status ?? '').toLowerCase() === 'complete' &&
+        input.connect_details_submitted === true));
   const accountClosed =
     input.connect_disabled_reason === 'account_closed' || Boolean(input.connect_account_closed_at);
   const archived = Boolean(input.archived_at);

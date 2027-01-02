@@ -77,6 +77,7 @@ import {
 } from '../../lib/supplierPortalNavigation';
 import {
   isSupplierBusinessProfileCompleteForPublish,
+  isSupplierBankingReadyForPublish,
   isSupplierPayoutConfigured,
   isSupplierReadyToPublishTours,
 } from '../../lib/supplierOnboarding';
@@ -853,9 +854,7 @@ export default function SupplierListings() {
       if (gen !== profileGateGenRef.current) return;
       const businessCompleteForPublish = isSupplierBusinessProfileCompleteForPublish(profile);
       const payoutConfigured = isSupplierPayoutConfigured(profile);
-      const connectBankOnFile = Boolean(
-        profile?.stripe_connected_account_id?.trim() && profile?.payout_iban_last4?.trim()
-      );
+      const connectBankOnFile = isSupplierBankingReadyForPublish(profile);
       const payoutKnown = payoutConfigured || connectBankOnFile;
       const v = profile?.verification_status ?? null;
       const pv = profile?.payout_verification_status ?? null;
@@ -866,7 +865,7 @@ export default function SupplierListings() {
       setPayoutVerificationStatus(pv);
       setMissingBusinessDetails(!businessCompleteForPublish);
       const businessVerified = v === 'verified';
-      const payoutVerified = (pv ?? '').trim().toLowerCase() === 'verified';
+      const payoutVerified = (pv ?? '').trim().toLowerCase() === 'verified' || connectBankOnFile;
       const businessNeedsAction =
         (v ?? '').trim().toLowerCase() === 'rejected' ||
         ((v ?? '').trim().toLowerCase() === 'pending' && feedback !== '');
@@ -888,7 +887,7 @@ export default function SupplierListings() {
         setProfileGateMessage(PARTNER_LISTINGS_BUSINESS_REVIEW_NOTE);
       } else if (!payoutKnown) {
         setProfileGateMessage(
-          'Business is verified. Add IBAN and BIC in Income settings and save to submit your bank details for verification.'
+          'Business is verified. Review payout details in Income settings so payouts can be processed.'
         );
       } else if ((pv ?? '').trim().toLowerCase() === 'rejected') {
         setProfileGateMessage(
@@ -1482,7 +1481,7 @@ export default function SupplierListings() {
                       ? 'Fix payout details'
                       : payoutOnFile
                         ? 'Income settings'
-                        : 'Add IBAN & BIC'}
+                        : 'Review payout details'}
                   </button>
                 ) : null}
               </div>

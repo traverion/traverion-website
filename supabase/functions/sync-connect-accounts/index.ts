@@ -18,6 +18,7 @@ import {
   type V2AccountSnapshot,
 } from '../_shared/accounts-v2-config.ts';
 import { applyAuthoritativeV2Status } from '../_shared/accounts-v2-webhook.ts';
+import { readStripeBankLast4 } from '../_shared/stripe-bank-last4.ts';
 
 function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), {
@@ -143,9 +144,16 @@ serve(async (req) => {
         mirror = { ...mirror, stripe_transfers_status: transfers };
       }
       const nowIso = new Date().toISOString();
+      const bankLast4 = await readStripeBankLast4(stripe, accountId);
       const { error: updErr } = await admin
         .from('supplier_profiles')
-        .update({ ...mirror, connect_last_synced_at: nowIso, connect_last_sync_error: null, updated_at: nowIso })
+        .update({
+          ...mirror,
+          ...(bankLast4 ? { payout_iban_last4: bankLast4 } : {}),
+          connect_last_synced_at: nowIso,
+          connect_last_sync_error: null,
+          updated_at: nowIso,
+        })
         .eq('id', row.id)
         .eq('stripe_connected_account_id', accountId);
       if (updErr) throw new Error(updErr.message);
